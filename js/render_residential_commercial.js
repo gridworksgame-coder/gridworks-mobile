@@ -8817,7 +8817,7 @@ function _indTreesOver(e, px, py, key, L) {
 // own map, sprites in the same ind_layout / img/ind_<key>.png).
 const _COM_ART_KEY = { fastfood: 'zb', donutshop: 'dd', hotdog: 'cd', pizzeria: 'os', kakery: 'kk', bakery: 'bk', cafe: 'cf', pharmacy: 'ph', gym: 'gy', restaurant: 'bi', coworking: 'cw2', lawoffice: 'lw', savingsloan: 'sl', bank: 'bnk', office: 'to', motel: 'mo', autorepair: 'ar', clinic: 'cl', grocery: 'gr', coldstorage: 'cs', datacenter: 'dc', radio: 'rd', newspaper: 'nw', icerink: 'ir', boutiquehotel: 'hb', hotel: 'gh', mall: 'ml', galleria: 'gl', arcade: 'ar2', movietheater: 'mt', venue: 'ch', hotsprings: 'hs' };
 function _indArtTry(e, px, py, t, sub, keys = _IND_ART_KEY) {
-  if (!IND_ART_LAYOUT || e._ghost || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+  if (!IND_ART_LAYOUT || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   const key = keys[sub], L = key && IND_ART_LAYOUT[key];
   if (!L) return false;
   // Subtypes in ArtFootprints are drawn with e.width/height set to their old
@@ -10688,7 +10688,7 @@ function _indHsArt(e, px, py, t, L, base) {
 // _indArtTry. A Tree-Lined Street turned on end has its own sprite.
 const _PARK_ART_KEY = { smallpark: 'spk', communitygarden: 'cg', treedstreet: 'tst', fountain: 'fn', farmersmarket: 'fm', basketballcourt: 'bb' };
 function _parkArtTry(e, px, py, t) {
-  if (typeof IND_ART_LAYOUT === 'undefined' || e._ghost || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+  if (typeof IND_ART_LAYOUT === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   let key = _PARK_ART_KEY[e.type]; if (!key) return false;
   const def = EntityDefs[e.type] || {}, fw = e.width || 1, fh = e.height || 1, art = typeof ArtFootprints !== 'undefined' ? ArtFootprints.type[e.type] : null;
   let W = def.width || 1, H = def.height || 1, kx = 1, ky = 1;
@@ -10909,7 +10909,7 @@ Object.assign(_PARK_ART_KEY, { communitycenter: 'cc2', greenhouse: 'gh2', farm: 
 // the park-menu store and the 2x2 house-request one alike; four facades,
 // chosen as the painted store chooses its own.
 function _cornerArtTry(e, px, py, W, H, t) {
-  if (typeof IND_ART_LAYOUT === 'undefined' || e._ghost || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+  if (typeof IND_ART_LAYOUT === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   if (Math.round(W / TILE) !== 2 || Math.round(H / TILE) !== 2) return false;
   const v = typeof _cornerStoreHash === 'function' ? Math.floor(_cornerStoreHash(e, 2) * 4) % 4 : 0, key = 'cst' + v;
   const L = IND_ART_LAYOUT[key], base = IndArt.get('ind_' + key); if (!L || !base) return false;
@@ -11005,7 +11005,7 @@ function _indFaArt(e, px, py, t, L, base) {
 // ── Apartment blocks and the school (renderHouse subtypes) ──
 const _HOME_ART_KEY = { apartment: 'ap', birchwood: 'bw', foundry: 'fl', willowbank: 'wb', school: 'sch' };
 function _homeArtTry(e, px, py, t) {
-  if (typeof IND_ART_LAYOUT === 'undefined' || e._ghost || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+  if (typeof IND_ART_LAYOUT === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   const sub = e.commercialSubtype, key = _HOME_ART_KEY[sub]; if (!key) return false;
   const fp = SubtypeFootprints[sub], art = typeof ArtFootprints !== 'undefined' ? ArtFootprints.sub[sub] : null, fw = e.width || 1, fh = e.height || 1;
   if (!fp) return false;

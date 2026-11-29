@@ -7,6 +7,35 @@
 
 const RenderSystem = {};
 
+// ── Sprite arrival (Pierce: buildings showed their old painted look for
+// 1-3 s before the rendered sprite popped in). Sprites load on first use;
+// until one arrives the renderer falls back to the painted version, and the
+// building bitmap cache kept that fallback until its next refresh. Every
+// image under img/ bumps ArtLoad.version when it finishes loading, whichever
+// loader asked for it; the build-menu icons (render_icons.js) rebuild
+// any made while sprites were still loading.
+const ArtLoad = (() => {
+  let version = 0, pending = 0;
+  const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  if (d && d.set) {
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      configurable: true, enumerable: d.enumerable,
+      get() { return d.get.call(this); },
+      set(v) {
+        if (typeof v === 'string' && /(^|\/)img\/[^?]*\.png/.test(v) && !this._artHooked) {
+          this._artHooked = true; pending++;
+          const done = ok => { pending--; if (ok) version++; };
+          this.addEventListener('load', () => done(true), { once: true });
+          this.addEventListener('error', () => done(false), { once: true });
+        }
+        d.set.call(this, v);
+      },
+    });
+  }
+  return { get version() { return version; }, get pending() { return pending; } };
+})();
+
+
 // TEMP perf experiment: strip all grass texture (noise base, procedural
 // blade patterns, photo PNG layers, clutter doodads) down to one flat
 // fill, to isolate how much of the zoom/pan lag is the grass rendering
@@ -860,6 +889,8 @@ let _wireHighlightNetId = -1;
                                   T.PUMPJACK, T.MK4RESEARCH, T.MK5RESEARCH, T.COALMINE2, T.POWERTOWER,
                                   T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3,
                                   T.LAMP, T.CAMERA, T.POLE]);   // were stick-figure line drawings
+  const _ART_GHOST = new Set([T.FIBERHUB, T.BEACON, T.MONITOR, T.ENGOFFICE, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEOWELL,
+                              T.SULFURMINE, T.COKEOVEN, T.GRAPHITEFURNACE, T.COALWASTE]);
 
   function renderGhost(col, row, type, canPlace, rotation = 0, shaftOrientation = 'h') {
     // The fishing rod draws itself (FishingSystem.renderWorld): no tile
@@ -876,8 +907,16 @@ let _wireHighlightNetId = -1;
     ctx.save();
     ctx.globalAlpha = alpha;
 
+    // A stub missing a field the 3D art reads must not take the frame down
+    // with it (ghosts draw the 3D art since 2026-11-29).
+    try {
     if (_GENERIC_GHOST.has(type)) {
       _ghostSprite(type, col, row, x, y, rotation);
+    } else if (_ART_GHOST.has(type)) {
+      // Their branches below built stubs the 3D art turned down, so the
+      // ghost showed the old painted building (Pierce, 2026-11-29: "a lot of
+      // the ghosts also dont match the new designs"). Facing as tryPlace sets it.
+      _ghostSprite(type, col, row, x, y, (type === T.GEOWELL || type === T.SULFURMINE) ? (InputManager.state.placementRotation || 0) % 4 : rotation);
     } else if (type === T.SUBSTATION) {
       const pad = 4;
       drawRoundRect(x+pad, y+pad, TILE*2-pad*2, TILE*2-pad*2, 4, '#060e18', null);
@@ -1336,6 +1375,7 @@ let _wireHighlightNetId = -1;
       // Anything without its own branch above used to draw nothing at all.
       _ghostSprite(type, col, row, x, y, rotation);
     }
+    } catch (_e) { /* fall through to the footprint effects below */ }
 
     ctx.restore();
 

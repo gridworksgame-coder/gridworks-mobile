@@ -1699,7 +1699,7 @@ function _renderEntitySprite(e, x, y, t) {
       }
       break;
     case T.MONITOR:
-      if (!e._ghost && typeof _gmOK === 'function' && _gmOK(e, 'mon1', 2, 2)) { if (e.col * TILE === x && e.row * TILE === y) _mon1Art(e, x, y, t); }
+      if (typeof _gmOK === 'function' && _gmOK(e, 'mon1', 2, 2)) { if (e.col * TILE === x && e.row * TILE === y) _mon1Art(e, x, y, t); }
       else dispatchScaledRender(e, x, y, t, renderMonitor);
       break;
     case T.MONITOR2:        renderMonitor2(e, x, y, t); break;

@@ -130,7 +130,7 @@ function _hqVeil(base) {                                   // the base sprite as
 const _HQ_FLAGCOL = ['#f0c040', '#1e6a9a'];
 function _hqArt(e, px, py, t, v) {
   const L = HQ_LAYOUT;
-  if (!L || e._ghost || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+  if (!L || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   if ((e.width || 40) !== 40 || (e.height || 32) !== 32) return false;
   const base = HqArt.get('hq_base'), litIm = HqArt.get('hq_lit');
   if (!base || !litIm) return false;

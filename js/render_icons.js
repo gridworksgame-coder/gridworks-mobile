@@ -1647,6 +1647,55 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   const SIZE = 112;                       // cached resolution; icons are drawn at 38–64px
   const cache = new Map();
 
+  // Sprites still loading. Most building art loads on first use (or from a
+  // background preload), and until it has, the renderer draws the old
+  // painted fallback. A thumbnail built then would show that for the rest
+  // of the session, and be carried over the reload into the game (Pierce,
+  // 2026-11-29: icons not matching the new designs). ArtLoad (render_core.js)
+  // counts the sprite loads; a thumbnail built while any is pending, or
+  // before the last one finished, is provisional: drawn, but not kept, and
+  // built again once loading settles.
+  const provisional = new Map();          // type -> ArtLoad.version it was built at
+  let settleT = 0;
+  const _artPending = () => typeof ArtLoad !== 'undefined' && ArtLoad.pending > 0;
+  const _artVer = () => typeof ArtLoad !== 'undefined' ? ArtLoad.version : 0;
+  // Settled: nothing pending, or no sprite has arrived for 1.5 s (a few
+  // loads never report back, so pending alone could wait forever).
+  function _watch() {
+    if (settleT) return;
+    let last = _artVer(), quiet = 0;
+    settleT = setInterval(() => {
+      const v = _artVer();
+      if (v !== last) { last = v; quiet = 0; } else quiet++;
+      if (_artPending() && quiet < 3) return;
+      clearInterval(settleT); settleT = 0; _settled();
+    }, 500);
+  }
+  function _settled() {
+    const v = _artVer(), redo = [];
+    for (const [t, at] of provisional) if (at !== v) redo.push(t);
+    provisional.clear();                   // built at the current version: as good as it gets, keep them
+    stored = -1;                           // so _store writes the ones it held back
+    if (!redo.length) { _store().catch(() => {}); return; }
+    for (const t of redo) { cache.delete(t); blobs.delete(t); if (!queue.includes(t)) queue.push(t); }
+    // Rebuild them in idle time, then repaint every icon already on screen
+    idle(function again(deadline) {
+      while (queue.length && deadline.timeRemaining() > 6) { const t = queue.shift(); if (!cache.has(t)) { thumb(t); built++; } }
+      if (queue.length) { idle(again); return; }
+      _store().catch(() => {});
+      _repaint();
+    });
+  }
+  function _repaint() {
+    try {
+      document.querySelectorAll('[data-tool] > canvas').forEach(c => {
+        const t = c.parentElement.dataset.tool;
+        if (t && EntityDefs[t]) RenderSystem.drawIconInto(c.getContext('2d'), t, c.width);
+      });
+      if (typeof syncCategoryState === 'function') syncCategoryState();
+    } catch (_e) {}
+  }
+
   function build(type) {
     if (SKIP.has(type) || !EntityDefs[type] || typeof renderEntityAt !== 'function') return null;
     const off = document.createElement('canvas');
@@ -1700,7 +1749,10 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     return out;
   }
   function thumb(type) {
-    if (!cache.has(type)) cache.set(type, build(type));
+    if (!cache.has(type)) {
+      cache.set(type, build(type));
+      if (_artPending()) { provisional.set(type, _artVer()); _watch(); }
+    }
     return cache.get(type);
   }
 
@@ -1780,10 +1832,10 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     storing = true;
     try {
       const n = built;
-      await Promise.all([...cache].filter(([type, th]) => !blobs.has(type) && !(th && th._noStore)).map(([type, th]) => !th ? blobs.set(type, null)
+      await Promise.all([...cache].filter(([type, th]) => !blobs.has(type) && !provisional.has(type) && !(th && th._noStore)).map(([type, th]) => !th ? blobs.set(type, null)
         : th instanceof HTMLCanvasElement ? new Promise(res => th.toBlob(b => { blobs.set(type, b); res(); }, 'image/png')) : null));
       const items = {};
-      for (const [type, b] of blobs) items[type] = b;
+      for (const [type, b] of blobs) if (!provisional.has(type)) items[type] = b;
       await _tx(await _open(), 'readwrite', st => st.put({ token, items }, 'thumbs'));
       stored = n;
     } finally { storing = false; }

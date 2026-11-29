@@ -3466,7 +3466,7 @@ function _shaftArt(e, px, py, t) {
    lagoon fills and bubbles, the flare (blue pilot when idle), gauge.
    Nameplates and lamps as the painted ones. Default sizes only. */
 function _wfOK(e, key, w, h, imgs) {
-  if (e._ghost || typeof CIV2_LAYOUT === 'undefined' || !CIV2_LAYOUT || !CIV2_LAYOUT[key] || (e.width || w) !== w || (e.height || h) !== h) return false;
+  if (typeof CIV2_LAYOUT === 'undefined' || !CIV2_LAYOUT || !CIV2_LAYOUT[key] || (e.width || w) !== w || (e.height || h) !== h) return false;
   if (typeof AdvNukeArt === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   for (const n of imgs) if (!AdvNukeArt.get(n)) return false;
   return true;

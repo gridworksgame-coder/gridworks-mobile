@@ -2012,7 +2012,7 @@ function renderPowerTower(e, px, py, t) {
 // cabinets, cabled across to the building.
 function renderMonitor2(e, px, py, t) {
   if (!e._ghost && (e.col * TILE !== px || e.row * TILE !== py)) return;
-  if (!e._ghost && _gmOK(e, 'mon2', 4, 4)) return _mon2Art(e, px, py, t);
+  if (_gmOK(e, 'mon2', 4, 4)) return _mon2Art(e, px, py, t);
   const K = _nKit(px, py), { S, X, Y, R, RR, dot, ell, poly, ln, text, glow } = K;
   const on = !!e.powered, night = DayNight.darkness() > 0.3;
   const detail = Camera.zoom > 0.35, fine = Camera.zoom > 0.7;
@@ -4942,7 +4942,7 @@ function renderBattery(e, px, py, t) {
 // (_rodGlowUntil, stamped by LightningDamageSystem).
 // ═══════════════════════════════════════════════════════════════════
 function renderLightningRod(e, px, py, t) {
-  if (!e._ghost && _gmOK(e, 'rod1', 3, 4)) return _rodArt(e, px, py, t, 1);
+  if (_gmOK(e, 'rod1', 3, 4)) return _rodArt(e, px, py, t, 1);
   // Derived from the footprint rather than hardcoded, so resizing the
   // entity in entity_defs.js rescales the whole mast automatically.
   const W = (e.width || 3) * TILE, H = (e.height || 4) * TILE;
@@ -5046,7 +5046,7 @@ function renderLightningRod(e, px, py, t) {
 // so a discharging MK2 is unmistakable from across the map.
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 function renderLightningRod2(e, px, py, t) {
-  if (!e._ghost && _gmOK(e, 'rod2', 4, 5)) return _rodArt(e, px, py, t, 2);
+  if (_gmOK(e, 'rod2', 4, 5)) return _rodArt(e, px, py, t, 2);
   const W = (e.width || 4) * TILE, H = (e.height || 5) * TILE;
   const cx = px + W / 2;
   const baseY = py + H * 0.93;
@@ -5256,7 +5256,7 @@ function _rod3Bolt(x0, y0, x1, y1, jag, segs) {
 }
 
 function renderLightningRod3(e, px, py, t) {
-  if (!e._ghost && _gmOK(e, 'rod3', 5, 6)) return _rodArt(e, px, py, t, 3);
+  if (_gmOK(e, 'rod3', 5, 6)) return _rodArt(e, px, py, t, 3);
   const W = (e.width || 5) * TILE, H = (e.height || 6) * TILE;
   const cx = px + W / 2;
   const baseY = py + H * 0.90;
@@ -6532,7 +6532,7 @@ function _rodArt(e, px, py, t, mk) {
 const AM_LAYOUT = {"lamp":{"lens":[1.78,-0.7,6.36],"pool":[1.6,-0.9,0],"rect":[-0.8,5.256,-4.688,3.926]},"cam":{"jled":[0.2,-0.8,1.66],"pivot":[0.65,-0.7,3.88],"rect":[-0.75,2.88,-3.479,2.483],"heads":[{"lens":[-0.277,-0.16,-0.302],"rec":[0.01,0.006,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[-0.226,-0.226,-0.302],"rec":[0.008,0.008,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[-0.16,-0.277,-0.302],"rec":[0.006,0.01,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[-0.083,-0.309,-0.302],"rec":[0.003,0.011,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[-0.0,-0.32,-0.302],"rec":[0.0,0.011,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[0.083,-0.309,-0.302],"rec":[-0.003,0.011,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[0.16,-0.277,-0.302],"rec":[-0.006,0.01,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[0.226,-0.226,-0.302],"rec":[-0.008,0.008,-0.082],"rect":[-0.85,0.85,-0.85,1.023]},{"lens":[0.277,-0.16,-0.302],"rec":[-0.01,0.006,-0.082],"rect":[-0.85,0.85,-0.85,1.023]}]},"ev":{"bays":[[-3.819,-1.55],[-2.056,-1.55],[-0.294,-1.55],[1.469,-1.55]],"kerb":[-4.65,2.3,-3.55,0.18],"pillars":[{"screen":[-3.969,-3.669,0.79,1.34,1.56],"ring":[-3.819,0.78,1.0],"plug":[-3.519,0.7,0.42]},{"screen":[-2.206,-1.906,0.79,1.34,1.56],"ring":[-2.056,0.78,1.0],"plug":[-1.756,0.7,0.42]},{"screen":[-0.444,-0.144,0.79,1.34,1.56],"ring":[-0.294,0.78,1.0],"plug":[0.006,0.7,0.42]},{"screen":[1.319,1.619,0.79,1.34,1.56],"ring":[1.469,0.78,1.0],"plug":[1.769,0.7,0.42]}],"fascia":[-4.7,2.35,1.32,2.83],"sign":[-1.175,1.33,3.0],"underlight":[-1.175,0.95,0.3],"batt":[3.25,4.25,-1.28,0.4,1.6],"totem":[4.55,-2.99,2.35],"frame":[-5,5,-4,4],"rect":[-5.3,6.589,-5.896,6.205],"cars":[{"port":[0.7,1.55,0.8],"rect":[-1.3,1.866,-3.151,3.287]},{"port":[0.7,1.55,0.8],"rect":[-1.3,1.866,-3.151,3.287]},{"port":[0.7,1.55,0.8],"rect":[-1.3,1.866,-3.151,3.287]},{"port":[0.7,1.55,0.8],"rect":[-1.3,1.866,-3.151,3.287]},{"port":[0.7,1.55,0.8],"rect":[-1.3,1.866,-3.151,3.287]},{"port":[0.7,1.55,0.8],"rect":[-1.3,1.866,-3.151,3.287]}]},"cell":{"doorLight":[-2.7,-2.99,2.1],"leds":[[-2.05,-2.935,2.0],[-1.85,-2.935,2.0],[-1.65,-2.935,2.0],[-1.45,-2.935,2.0]],"acFan":[-1.85,-3.45,1.52,0.26],"batt":[2.12,2.58,-2.83,0.82,1.08],"sectors":[[0.0,-3.13,10.15,-1.571],[1.152,-1.135,10.15,0.524],[-1.152,-1.135,10.15,2.618]],"avLight":[0.0,-1.8,10.23],"frame":[-4,4,-4,4],"rect":[-4.3,8.753,-9.813,10.882]},"fiber":{"trench":{"y":[-1.95,0.145],"x":[1.2,0.145],"hub":[1.2,-1.95,0.145]},"glaze":[-4.2,1.0,-0.6,2.2,2.8],"signboard":[-4.05,-1.05,-0.61,1.07,1.93],"entry":[-0.1,-0.61,1.0],"fans":[[-3.2,3.25,4.82,0.42],[-1.55,3.25,4.82,0.42],[0.1,3.25,4.82,0.42]],"skylights":[[-3.5,1.85,3.59],[-2.6,1.85,3.59],[-1.7,1.85,3.59],[-0.8,1.85,3.59]],"emblem":[-1.7,0.5,3.49],"dishes":[[3.0,3.2,0.9,0.85],[3.0,1.0,0.9,0.85]],"exhaust":[3.85,-0.45,2.15],"genLed":[3.5,-1.33,1.2],"cabs":[[[-3.97,-3.3,0.95],[-3.97,-3.3,0.75],[-3.97,-3.3,0.55]],[[-2.97,-3.3,0.95],[-2.97,-3.3,0.75],[-2.97,-3.3,0.55]],[[-1.97,-3.3,0.95],[-1.97,-3.3,0.75],[-1.97,-3.3,0.55]],[[-0.97,-3.3,0.95],[-0.97,-3.3,0.75],[-0.97,-3.3,0.55]],[[0.03,-3.3,0.95],[0.03,-3.3,0.75],[0.03,-3.3,0.55]]],"board":[[1.9,-4.42,0.36],[4.3,-4.42,0.36],[1.9,-3.641,0.81]],"lights":[[-4.3,-4.3,0.88],[4.3,4.3,0.88],[4.3,-4.3,0.88],[1.6,4.3,0.88]],"frame":[-5,5,-5,5],"rect":[-5.3,7.097,-7.525,7.956]}};
 const _AM_K = 0.5;
 function _amOK(e, key, w, h, imgs) {
-  if (e._ghost || !AM_LAYOUT || !AM_LAYOUT[key] || (e.width || w) !== w || (e.height || h) !== h) return false;
+  if (!AM_LAYOUT || !AM_LAYOUT[key] || (e.width || w) !== w || (e.height || h) !== h) return false;
   if (typeof AdvNukeArt === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   for (const n of imgs) if (!AdvNukeArt.get(n)) return false;
   return true;
@@ -6776,7 +6776,7 @@ function _amFiber(e, px, py, t) {
    ghosts keep the painted art. */
 const OPS_LAYOUT = {"beacon":{"dish":[-2.3,-3.3,4.8,1.25],"headLeds":[[-0.45,-3.91,12.55],[-0.15,-3.91,12.55],[0.15,-3.91,12.55],[0.45,-3.91,12.55]],"beacon":[0.0,-3.3,13.35],"avLight":[0.0,-3.3,14.65],"scope":[-3.3,-5.14,1.5,0.36],"doorLight":[-2.2,-5.16,2.15],"cabLeds":[[2.3,-5.03,1.15],[2.49,-5.03,1.15],[2.68,-5.03,1.15]],"frame":[-5,5,-6,6],"rect":[-5.3,11.081,-13.457,14.845]},"eng":{"dome":[-3.0,1.0,2.9,4.2],"domeWins":[[-4.95,-4.05,1.5],[-3.65,-4.05,1.5],[-2.35,-4.05,1.5],[-1.05,-4.05,1.5]],"map":[3.55,8.45,2.35,5.85,3.36],"fans":[[4.0,1.45,3.9,0.38],[5.3,1.45,3.9,0.38],[6.6,1.45,3.9,0.38],[7.9,1.45,3.9,0.38]],"opsWins":[[3.975,0.44,1.8],[5.325,0.44,1.8],[6.675,0.44,1.8],[8.025,0.44,1.8]],"kiosk":[2.1,2.55,1.3],"radar":[1.85,6.15,4.45],"dish":[-8.2,6.1,0.7,1.05],"pads":[[4.1,-2.4,0.4],[6.0,-2.4,0.4],[7.9,-2.4,0.4]],"hangar":[[4.1,-4.56,1.1],[6.0,-4.56,1.1],[7.9,-4.56,1.1]],"vans":[[-8.3,-5.9,1.58],[-6.85,-5.9,1.58],[-5.4,-5.9,1.58]],"sign":[[-4.95,-7.22,0.21],[2.05,-7.22,0.21],[-4.95,-6.441,0.66]],"frame":[-10,10,-8,8],"rect":[-10.3,12.097,-10.525,10.956],"droneRect":[-0.8,0.8,-0.8,0.944]},"gov":{"dial":[-0.65,-1.5,0.6,0.26],"lamp":[0.75,-1.51,1.45],"fly":[0.0,-0.125,3.05,2.3],"centre":[0,-0.225,0],"frame":[-2,2,-2,2],"rect":[-2.3,3.55,-3.848,4.148]}};
 function _opsOK(e, key, w, h, imgs) {
-  if (e._ghost || !OPS_LAYOUT || !OPS_LAYOUT[key] || (e.width || w) !== w || (e.height || h) !== h) return false;
+  if (!OPS_LAYOUT || !OPS_LAYOUT[key] || (e.width || w) !== w || (e.height || h) !== h) return false;
   if (typeof AdvNukeArt === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   for (const n of imgs) if (!AdvNukeArt.get(n)) return false;
   return true;

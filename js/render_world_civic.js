@@ -6180,7 +6180,7 @@ function renderGovBuilding(e, px, py, t) {
     const hallStyle = e._hallStyle || (typeof CityInfo !== 'undefined' ? CityInfo.getHallStyle() : 'beaux');
     const flagId    = e._flag      || (typeof CityInfo !== 'undefined' ? CityInfo.getFlag()      : 'gridline');
     // The rendered hall (end of this file) when its sprites are in.
-    if (!e._ghost && (e.width||6) === 6 && (e.height||6) === 6 && _hallArt(e, px, py, t, hallStyle, flagId)) return;
+    if ((e.width||6) === 6 && (e.height||6) === 6 && _hallArt(e, px, py, t, hallStyle, flagId)) return;
     const HP = GOV_HALL_PALETTES[hallStyle] || GOV_HALL_PALETTES.beaux;
     const STONE = HP.stone, STONE_SH = HP.stoneSh, TRIM = HP.trim, SLATE = HP.slate, SLATE_HI = HP.slateHi;
     const COPPER = HP.dome, COPPER_SH = HP.domeSh, GOLD = HP.gold;
@@ -9246,7 +9246,7 @@ function renderTree(e, px, py, t) {
    input port (same convention as the Fuel Generator's inlet).
    ═══════════════════════════════════════════════════════════════════ */
 function renderGasStation(e, px, py, t) {
-  if (!e._ghost && CIV2_LAYOUT && (e.width || 6) === 6 && (e.height || 5) === 5 && typeof AdvNukeArt !== 'undefined' && !(typeof _imageFillsOff !== 'undefined' && _imageFillsOff) && AdvNukeArt.get('gas_base')) return _gasArt(e, px, py, t);   // rendered (end of this file)
+  if (CIV2_LAYOUT && (e.width || 6) === 6 && (e.height || 5) === 5 && typeof AdvNukeArt !== 'undefined' && !(typeof _imageFillsOff !== 'undefined' && _imageFillsOff) && AdvNukeArt.get('gas_base')) return _gasArt(e, px, py, t);   // rendered (end of this file)
   // Gas Station — 6×5 truck fuel stop. A concrete forecourt under a lit
   // canopy with three pump islands; a convenience store at the back; the
   // fuel-oil storage tank the refinery pipe network fills (its sight gauge
