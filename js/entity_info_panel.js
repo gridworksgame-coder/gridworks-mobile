@@ -1167,6 +1167,40 @@ const EntityInfoPanel = (() => {
         _repairBtn.onclick = null;
       }
 
+      // "Fix manually" — the splice mini-game (splice_repair.js), a sibling
+      // of "Repair Cable" for an open cable: splice it yourself and a good
+      // splice cuts the price. Created once on first need, then reused.
+      let _fixBtn = document.getElementById('ep-fix-manual-btn');
+      if (!_fixBtn && _repairBtn.parentNode) {
+        _fixBtn = document.createElement('button');
+        _fixBtn.id = 'ep-fix-manual-btn';
+        _fixBtn.className = _repairBtn.className;
+        _fixBtn.style.cssText = _repairBtn.style.cssText;
+        _fixBtn.style.marginTop = '5px';
+        _fixBtn.addEventListener('mousedown', ev => ev.stopPropagation());
+        _repairBtn.parentNode.insertBefore(_fixBtn, _repairBtn.nextSibling);
+      }
+      if (_fixBtn) {
+        if (e._weatherFailed && !e._lightningDamaged && typeof SpliceRepair !== 'undefined') {
+          const _hasMonitor = hasActiveMonitor();
+          const _base = Progression.isUnlocked(T.COALGENERATOR) ? 150 : 75;
+          const _cost = _hasMonitor ? Math.round(_base*0.75) : _base;
+          _fixBtn.style.display = 'block';
+          _fixBtn.style.cursor = 'pointer';
+          _fixBtn.style.color = '#6cb8ff';
+          _fixBtn.style.borderColor = '#2a5a8a';
+          _fixBtn.style.background = '#06121f';
+          _fixBtn.textContent = `🛠 Fix manually: save up to $${Math.round(_cost * 0.5)}`;
+          _fixBtn.onclick = () => {
+            if (!Economy.canAfford(Math.round(_cost * 0.5))) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+            SpliceRepair.open(e, _cost, () => buildContent());
+          };
+        } else {
+          _fixBtn.style.display = 'none';
+          _fixBtn.onclick = null;
+        }
+      }
+
       // "Repair all nearby" — a sibling of the single-repair button above,
       // created once on first need and then reused. A detonation puts a
       // whole block down at once, and the interesting decision is whether

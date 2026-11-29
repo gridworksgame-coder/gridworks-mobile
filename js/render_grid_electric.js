@@ -550,6 +550,10 @@ function _wireSprite(name, cx, cy, frameM) {
   ctx.drawImage(im, cx - fw / 2, cy - fw / 2, fw, fw);
 }
 const _wireLedUp = (z) => (z - WIRE_LAYOUT.z) * _CW_TAN * 20 * (TILE / 40);
+// Load at which a rendered cable starts to glow hot: the sim's at-risk band
+// (WIRE_RISK_STRESS in _wireState). 0 -> 1 across it, full by 0.95.
+const _WIRE_HOT = 0.8;
+const _wireHeat = (lp) => Math.min(1, Math.max(0, (lp - _WIRE_HOT) / 0.15));
 
 // The cable's armoured jacket: a braided texture (a small baked pattern,
 // world-anchored) inside the sheath, lit along its top edge and shaded
@@ -941,12 +945,25 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     if (detail) {
       const ga = (0.16 + 0.07 * Math.sin(t * 2.2)).toFixed(3);
       ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = 9; ctx.strokeStyle = `rgba(120,205,255,${ga})`;
-      for (const g of groups.values()) if (g.pulse) ctx.stroke(g.path);
+      for (const g of groups.values()) if (g.pulse && !(g.loadPct >= _WIRE_HOT)) ctx.stroke(g.path);
+      // Overheating cable (load 0.8+) glows hot instead: orange into red, pulsing faster near tripping.
+      for (const g of groups.values()) {
+        if (!g.pulse || !(g.loadPct >= _WIRE_HOT)) continue;
+        const h = _wireHeat(g.loadPct), p = 0.5 + 0.5 * Math.sin(t * (4 + 10 * h));
+        ctx.strokeStyle = g.core; ctx.globalAlpha = 0.22 + 0.3 * h * p; ctx.stroke(g.path);
+      }
       ctx.restore();
     }
     _wireTexStroke(hP, vP, legs);                                                   // the rendered cable
     ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(8,8,10,0.32)';
     for (const g of groups.values()) if (!g.pulse && g.coreW === 0) ctx.stroke(g.path);
+    // the hot cable's jacket lit red-orange (additive)
+    ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = detail ? 3.2 : 4.5;
+    for (const g of groups.values()) {
+      if (!g.pulse || !(g.loadPct >= _WIRE_HOT)) continue;
+      const h = _wireHeat(g.loadPct), p = 0.5 + 0.5 * Math.sin(t * (4 + 10 * h));
+      ctx.strokeStyle = g.core; ctx.globalAlpha = 0.45 + 0.4 * h - 0.15 * p * h; ctx.stroke(g.path);
+    }
     ctx.restore();
   }
   else {
@@ -6203,31 +6220,84 @@ function _csArt(e, px, py, t, mk) {
   ctx.restore();
 }
 
-// Supply / demand history bars with a net trace, inside (x, y, w, h).
-function _monScreen1(e, x, y, w, h, t, on) {
-  ctx.fillStyle = '#02100c'; ctx.fillRect(x, y, w, h);
-  if (!on) return;
+// ── Monitor screens (2026-11-29, Pierce: "improve the look of the screens
+// on monitoring stations"). Both stations share the panel kit below: a dark
+// bezel, a deep blue-black panel, a soft vignette, scanlines and a glass
+// glare, so each screen reads as a lit display, not a flat box.
+const _MON_GEN = '64,220,255', _MON_CON = '255,176,64', _MON_OK = '80,232,144', _MON_BAD = '255,84,64';
+function _monHistory(e, t, n, dt) {
+  const s = PowerNetwork.stats, g = s.totalGenerated || 0, c = s.totalConsumed || 0;
+  e._monH = e._monH || [];
+  if (!e._monHT || t - e._monHT > dt || t < e._monHT) { e._monHT = t; e._monH.push([g, c]); if (e._monH.length > n) e._monH.shift(); }
+  return { g, c, hist: e._monH.length ? e._monH : [[g, c]] };
+}
+function _monPanel(x, y, w, h, on, bez) {
+  ctx.fillStyle = '#0b0f12'; ctx.fillRect(x - bez, y - bez, w + bez * 2, h + bez * 2);           // bezel
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, on ? '#041a20' : '#06090a'); g.addColorStop(1, on ? '#020d10' : '#040607');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+}
+function _monGlass(x, y, w, h, on) {
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
-  ctx.strokeStyle = 'rgba(64,255,200,0.10)'; ctx.lineWidth = 0.5;
-  for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y + h * i / 4); ctx.lineTo(x + w, y + h * i / 4); ctx.stroke(); }
-  const gen = PowerNetwork.stats.totalGenerated, con = PowerNetwork.stats.totalConsumed;
-  e._monHist = e._monHist || []; e._monHistT = e._monHistT || 0;
-  if (t - e._monHistT > 0.4) { e._monHistT = t; e._monHist.push({ gen, con }); if (e._monHist.length > 10) e._monHist.shift(); }
-  const hist = e._monHist.length ? e._monHist : [{ gen, con }];
-  const maxV = Math.max(1, ...hist.map(q => Math.max(q.gen, q.con))), bh = h - 3, slot = w / hist.length, bw = Math.max(1, slot / 2 - 0.8);
-  hist.forEach((q, i) => {
-    const sx = x + i * slot, gh = (q.gen / maxV) * bh, ch = (q.con / maxV) * bh;
-    ctx.fillStyle = `rgba(0,200,255,${(0.55 + 0.2 * Math.sin(t * 4)).toFixed(3)})`; ctx.fillRect(sx, y + h - 1.5 - gh, bw, gh);
-    ctx.fillStyle = `rgba(255,180,40,${(0.55 + 0.2 * Math.sin(t * 4 + 1)).toFixed(3)})`; ctx.fillRect(sx + bw + 0.8, y + h - 1.5 - ch, bw, ch);
-  });
-  if (hist.length > 1) {
-    ctx.strokeStyle = 'rgba(200,255,240,0.85)'; ctx.lineWidth = 0.8; ctx.beginPath();
-    hist.forEach((q, i) => { const lx = x + i * slot + slot / 2, ly = y + h - 1.5 - ((q.gen - q.con + maxV) / (2 * maxV)) * bh; if (i) ctx.lineTo(lx, ly); else ctx.moveTo(lx, ly); });
-    ctx.stroke();
-  }
-  const scan = (t * 0.7) % 1; ctx.fillStyle = 'rgba(64,255,200,0.18)'; ctx.fillRect(x + w * scan - 3, y, 4, h);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)'; for (let i = 0; i < h; i += 2.5) ctx.fillRect(x, y + i, w, 0.8);
+  if (on) { ctx.fillStyle = 'rgba(0,0,0,0.16)'; for (let i = 0; i < h; i += 1.6) ctx.fillRect(x, y + i, w, 0.55); }   // scanlines
+  const v = ctx.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * 0.2, x + w / 2, y + h / 2, Math.max(w, h) * 0.7);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.35)'); ctx.fillStyle = v; ctx.fillRect(x, y, w, h);   // vignette
+  const gl = ctx.createLinearGradient(x, y, x + w * 0.6, y + h);
+  gl.addColorStop(0, 'rgba(255,255,255,0.14)'); gl.addColorStop(0.35, 'rgba(255,255,255,0.03)'); gl.addColorStop(0.36, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gl; ctx.fillRect(x, y, w, h);                                                    // glare
   ctx.restore();
+}
+// A gen / load area chart with gradient fills and bright traces.
+function _monChart(x, y, w, h, hist, top, t, lw) {
+  const n = hist.length, X = k => x + (n > 1 ? k * w / (n - 1) : w / 2), Y = v => y + h - h * Math.min(1, v / top);
+  ctx.strokeStyle = 'rgba(80,200,220,0.10)'; ctx.lineWidth = Math.max(0.3, lw * 0.4); ctx.beginPath();
+  for (let k = 1; k < 4; k++) { ctx.moveTo(x, y + h * k / 4); ctx.lineTo(x + w, y + h * k / 4); }
+  for (let k = 1; k < 6; k++) { ctx.moveTo(x + w * k / 6, y); ctx.lineTo(x + w * k / 6, y + h); }
+  ctx.stroke();
+  if (n < 2) return;
+  for (const [idx, rgb] of [[0, _MON_GEN], [1, _MON_CON]]) {
+    const fg = ctx.createLinearGradient(0, y, 0, y + h); fg.addColorStop(0, `rgba(${rgb},0.34)`); fg.addColorStop(1, `rgba(${rgb},0.02)`);
+    ctx.fillStyle = fg; ctx.beginPath(); ctx.moveTo(X(0), y + h); hist.forEach((v, k) => ctx.lineTo(X(k), Y(v[idx]))); ctx.lineTo(X(n - 1), y + h); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = `rgb(${rgb})`; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.beginPath(); hist.forEach((v, k) => k ? ctx.lineTo(X(k), Y(v[idx])) : ctx.moveTo(X(k), Y(v[idx]))); ctx.stroke();
+    const [ex, ey] = [X(n - 1), Y(hist[n - 1][idx])];                                              // live head dot
+    ctx.fillStyle = `rgba(${rgb},${(0.6 + 0.4 * Math.sin(t * 5)).toFixed(3)})`; ctx.beginPath(); ctx.arc(ex, ey, lw * 1.4, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function _monText(txt, x, y, px, col, align = 'left', weight = 'bold') {
+  if (px < 2.2) return;
+  ctx.font = `${weight} ${px.toFixed(1)}px monospace`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = col; ctx.fillText(txt, x, y);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+const _monKW = v => (typeof formatPower === 'function' ? formatPower(v, 0) : Math.round(v) + ' kW');
+function _monClock() { const hr = DayNight.hour(), h = Math.floor(hr), m = Math.floor((hr - h) * 60); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; }
+
+// MK1: header (GRID + clock), the gen / load chart, the net readout.
+function _monScreen1(e, x, y, w, h, t, on) {
+  const bez = Math.max(0.6, h * 0.06);
+  _monPanel(x, y, w, h, on, bez);
+  if (on) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    const { g, c, hist } = _monHistory(e, t, 24, 0.5);
+    let top = 1; for (const [a, b] of hist) top = Math.max(top, a, b); top *= 1.15;
+    const hh = h * 0.2, net = g - c, ok = net >= -0.05;
+    ctx.fillStyle = 'rgba(64,220,255,0.12)'; ctx.fillRect(x, y, w, hh);
+    _monText('GRID', x + w * 0.04, y + hh / 2, hh * 0.75, `rgb(${_MON_GEN})`);
+    _monText(_monClock(), x + w * 0.96, y + hh / 2, hh * 0.7, 'rgba(200,240,250,0.8)', 'right', 'normal');
+    _monChart(x + w * 0.04, y + hh + h * 0.06, w * 0.6, h - hh - h * 0.14, hist, top, t, Math.max(0.5, h * 0.035));
+    const rx = x + w * 0.68, rw = w * 0.29;                                                         // readout column
+    ctx.fillStyle = `rgba(${ok ? _MON_OK : _MON_BAD},0.12)`; ctx.fillRect(rx, y + hh + h * 0.06, rw, h - hh - h * 0.14);
+    _monText('NET', rx + rw / 2, y + hh + h * 0.17, h * 0.11, 'rgba(200,240,250,0.7)', 'center', 'normal');
+    const blink = ok || Math.sin(t * 6) > -0.2;
+    if (blink) _monText((net >= 0 ? '+' : '−') + _monKW(Math.abs(net)), rx + rw / 2, y + hh + h * 0.38, Math.min(h * 0.2, rw / 4.2), `rgb(${ok ? _MON_OK : _MON_BAD})`, 'center');
+    for (const [i, rgb, v] of [[0, _MON_GEN, g], [1, _MON_CON, c]]) {                           // two mini bars
+      const by = y + hh + h * 0.52 + i * h * 0.14, bw = rw * 0.84;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(rx + rw * 0.08, by, bw, h * 0.08);
+      ctx.fillStyle = `rgb(${rgb})`; ctx.fillRect(rx + rw * 0.08, by, bw * Math.min(1, v / top), h * 0.08);
+    }
+    const scan = (t * 0.35) % 1; ctx.fillStyle = 'rgba(120,230,255,0.07)'; ctx.fillRect(x + w * scan - w * 0.04, y, w * 0.08, h);
+    ctx.restore();
+  }
+  _monGlass(x, y, w, h, on);
 }
 function _monDish(P, d, t, on, ph) {
   if (typeof RS_LAYOUT === 'undefined') return;
@@ -6241,7 +6311,7 @@ function _mon1Art(e, px, py, t) {
   F.draw(CoalWaterArt.get('mon1_base'));
   const [x0, x1, y0, y1, za, zb] = L.screen, [rx, ry, rw, rh] = _gmRect(P, x0, x1, y0, y1, za, zb);
   _monScreen1(e, rx, ry, rw, rh, t, on);
-  ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + rw * 0.4, ry); ctx.lineTo(rx, ry + rh * 0.6); ctx.closePath(); ctx.fill();
+  if (on && DayNight.darkness() > 0.3) _gmGlow(rx + rw / 2, ry + rh / 2, rw * 0.75, _MON_GEN, 0.16);
   _monDish(P, L.dish, t, on, 0.6);
   const [bx, by] = P(...L.beacon), blink = on && Math.sin(t * 3) > 0.2;
   ctx.fillStyle = blink ? '#ff3020' : '#501810'; ctx.beginPath(); ctx.arc(bx, by, 1.6 * S, 0, TAU); ctx.fill();
@@ -6257,33 +6327,63 @@ function _mon2Art(e, px, py, t) {
   F.draw(CoalWaterArt.get('mon2_base'));
   // the glazed front lit from inside
   if (on) { const [x0, x1, y, z0, z1] = L.windows, [ax, ay] = P(x0, y, z1), [bx, by] = P(x1, y, z0); ctx.fillStyle = night ? 'rgba(170,255,232,0.55)' : 'rgba(120,186,196,0.25)'; ctx.fillRect(ax, ay, bx - ax, by - ay); }
-  // the video wall: supply (filled) and demand traces, bars beside them
+  // the video wall: six tiled monitors (2026-11-29) - a big gen / load chart,
+  // a balance gauge, GEN / LOAD / NET readouts, a network board, a ticker
   {
     const [x0, x1, y0, y1, za, zb] = L.wall, [rx, ry, rw, rh] = _gmRect(P, x0, x1, y0, y1, za, zb);
-    ctx.fillStyle = '#03110d'; ctx.fillRect(rx, ry, rw, rh);
+    const bez = Math.max(0.5, rh * 0.025), gap = bez * 2;
+    ctx.fillStyle = '#080b0d'; ctx.fillRect(rx - bez * 2, ry - bez * 2, rw + bez * 4, rh + bez * 4);   // wall frame
+    const cw = (rw - gap * 2) / 3, chh = (rh - gap) / 2;
+    const tile = (c, r, cs = 1, rs = 1) => [rx + c * (cw + gap), ry + r * (chh + gap), cw * cs + gap * (cs - 1), chh * rs + gap * (rs - 1)];
+    const T1 = tile(0, 0, 2, 1), T2 = tile(2, 0), T3 = tile(0, 1), T4 = tile(1, 1), T5 = tile(2, 1);
+    for (const tt of [T1, T2, T3, T4, T5]) _monPanel(tt[0], tt[1], tt[2], tt[3], on, bez);
     if (on) {
-      const g = s.totalGenerated || 0, c = s.totalConsumed || 0;
-      e._monHist = e._monHist || [];
-      if (!e._monHistT || t - e._monHistT > 0.5 || t < e._monHistT) { e._monHistT = t; e._monHist.push([g, c]); if (e._monHist.length > 32) e._monHist.shift(); }
-      let top = 1; for (const [a, b] of e._monHist) top = Math.max(top, a, b); top *= 1.1;
-      const pw = rw * 0.8, hist = e._monHist, X = k => rx + 2 + k * (pw - 4) / 31, Y = v => ry + rh - 2 - (rh - 4) * v / top;
-      ctx.save(); ctx.beginPath(); ctx.rect(rx, ry, pw, rh); ctx.clip();
-      ctx.strokeStyle = `rgba(${teal},0.13)`; ctx.lineWidth = 0.6; ctx.beginPath();
-      for (let k = 1; k < 4; k++) { ctx.moveTo(rx, ry + rh * k / 4); ctx.lineTo(rx + pw, ry + rh * k / 4); }
-      for (let k = 1; k < 6; k++) { ctx.moveTo(rx + pw * k / 6, ry); ctx.lineTo(rx + pw * k / 6, ry + rh); } ctx.stroke();
-      if (hist.length > 1) {
-        ctx.fillStyle = 'rgba(240,192,64,0.16)'; ctx.beginPath(); ctx.moveTo(X(0), ry + rh); hist.forEach((v, k) => ctx.lineTo(X(k), Y(v[0]))); ctx.lineTo(X(hist.length - 1), ry + rh); ctx.closePath(); ctx.fill();
-        for (const [idx, col] of [[0, '#f0c040'], [1, '#ff9070']]) { ctx.strokeStyle = col; ctx.lineWidth = 1.4 * S; ctx.beginPath(); hist.forEach((v, k) => { if (k) ctx.lineTo(X(k), Y(v[idx])); else ctx.moveTo(X(k), Y(v[idx])); }); ctx.stroke(); }
-      }
-      ctx.restore();
-      const bw = rw * 0.07;
-      for (const [i, v, col] of [[0, g, '#f0c040'], [1, c, '#ff9070']]) {
-        const bx = rx + pw + bw * 0.4 + i * bw * 1.3, h = (rh - 4) * Math.min(1, v / top);
-        ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(bx, ry + 2, bw, rh - 4); ctx.fillStyle = col; ctx.fillRect(bx, ry + rh - 2 - h, bw, h);
-      }
-      if (g < c - 0.05 && Math.sin(t * 6) > 0) { ctx.fillStyle = 'rgba(255,60,40,0.22)'; ctx.fillRect(rx, ry, rw, rh); }
-      _gmGlow(rx + rw / 2, ry + rh / 2, rw * 0.6, teal, night ? 0.18 : 0.06);
+      const { g, c, hist } = _monHistory(e, t, 40, 0.5);
+      let top = 1; for (const [a, b] of hist) top = Math.max(top, a, b); top *= 1.15;
+      const net = g - c, ok = net >= -0.05, lw = Math.max(0.6, rh * 0.012);
+      // T1: the chart, with its legend
+      { const [x, y, w, h] = T1; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+        _monChart(x + w * 0.04, y + h * 0.2, w * 0.92, h * 0.72, hist, top, t, lw * 1.4);
+        _monText('SUPPLY', x + w * 0.04, y + h * 0.1, h * 0.09, `rgb(${_MON_GEN})`); _monText('DEMAND', x + w * 0.24, y + h * 0.1, h * 0.09, `rgb(${_MON_CON})`);
+        _monText(_monClock(), x + w * 0.96, y + h * 0.1, h * 0.09, 'rgba(200,240,250,0.75)', 'right', 'normal'); ctx.restore(); }
+      // T2: balance gauge (arc, needle at load / supply)
+      { const [x, y, w, h] = T2, cx = x + w / 2, cy = y + h * 0.72, r = Math.min(w * 0.4, h * 0.58), f = g > 0 ? Math.min(1.2, c / g) / 1.2 : 1;
+        for (const [a0, a1, rgb] of [[0, 0.62, _MON_OK], [0.62, 0.8, '255,208,64'], [0.8, 1, _MON_BAD]]) {
+          ctx.strokeStyle = `rgba(${rgb},0.85)`; ctx.lineWidth = r * 0.16; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI + a0 * Math.PI, Math.PI + a1 * Math.PI); ctx.stroke(); }
+        const na = Math.PI + f * Math.PI + Math.sin(t * 3) * 0.02;
+        ctx.strokeStyle = '#e8f6f8'; ctx.lineWidth = lw * 1.2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(na) * r * 0.9, cy + Math.sin(na) * r * 0.9); ctx.stroke();
+        ctx.fillStyle = '#e8f6f8'; ctx.beginPath(); ctx.arc(cx, cy, lw * 1.6, 0, Math.PI * 2); ctx.fill();
+        _monText('LOAD', cx, y + h * 0.88, h * 0.12, 'rgba(200,240,250,0.7)', 'center', 'normal'); }
+      // T3: readouts
+      { const [x, y, w, h] = T3;
+        [['GEN', _monKW(g), _MON_GEN], ['LOAD', _monKW(c), _MON_CON], ['NET', (net >= 0 ? '+' : '−') + _monKW(Math.abs(net)), ok ? _MON_OK : _MON_BAD]].forEach(([k, v, rgb], i) => {
+          const yy = y + h * (0.2 + i * 0.3);
+          _monText(k, x + w * 0.06, yy, h * 0.13, 'rgba(200,240,250,0.6)', 'left', 'normal');
+          if (i < 2 || ok || Math.sin(t * 6) > -0.2) _monText(v, x + w * 0.94, yy, Math.min(h * 0.17, w / 7), `rgb(${rgb})`, 'right'); }); }
+      // T4: network board, one row per network
+      { const [x, y, w, h] = T4, order = typeof _gridNetworkOrder === 'function' ? _gridNetworkOrder(s) : [], n = 5, rhh = h / (n + 0.6);
+        _monText('NETWORKS', x + w * 0.06, y + rhh * 0.4, rhh * 0.5, 'rgba(200,240,250,0.6)', 'left', 'normal');
+        for (let k = 0; k < n; k++) {
+          const id = order[k], yy = y + rhh * (k + 1.1); if (id === undefined) break;
+          const gs = (s.genSources || []).find(q => q.netId === id), cs = (s.conSources || []).find(q => q.netId === id);
+          const sup = gs ? gs.supply : 0, dem = cs ? cs.demand : 0, short = sup < dem - 0.05, ld = sup > 0 ? Math.min(1, dem / sup) : (dem > 0 ? 1 : 0);
+          ctx.fillStyle = short ? (Math.sin(t * 6) > 0 ? `rgb(${_MON_BAD})` : '#5a1a12') : `rgb(${_MON_OK})`; ctx.beginPath(); ctx.arc(x + w * 0.09, yy + rhh * 0.35, rhh * 0.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x + w * 0.2, yy + rhh * 0.18, w * 0.72, rhh * 0.34);
+          ctx.fillStyle = short ? `rgb(${_MON_BAD})` : ld > 0.85 ? 'rgb(255,208,64)' : `rgba(${_MON_GEN},0.85)`; ctx.fillRect(x + w * 0.2, yy + rhh * 0.18, w * 0.72 * ld, rhh * 0.34);
+        } }
+      // T5: scrolling ticker over a pulse line
+      { const [x, y, w, h] = T5; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+        ctx.strokeStyle = `rgba(${ok ? _MON_OK : _MON_BAD},0.8)`; ctx.lineWidth = lw; ctx.beginPath();
+        for (let k = 0; k <= 40; k++) { const u = k / 40, ph = (u * 4 + t * 0.8) % 1, spike = ph > 0.45 && ph < 0.55 ? Math.sin((ph - 0.45) * Math.PI * 10) * 0.35 : 0; const xx = x + u * w, yy = y + h * (0.38 - spike);
+          if (k) ctx.lineTo(xx, yy); else ctx.moveTo(xx, yy); } ctx.stroke();
+        const msg = ok ? `  GRID STABLE  ·  RESERVE ${_monKW(net)}  ·  ` : `  SUPPLY SHORT  ·  DEFICIT ${_monKW(-net)}  ·  `, px = h * 0.2;
+        ctx.font = `bold ${px.toFixed(1)}px monospace`; const tw = ctx.measureText(msg).width || 1, off = (t * px * 2.2) % tw;
+        for (let k = -1; k < 3; k++) _monText(msg, x + k * tw - off, y + h * 0.78, px, `rgb(${ok ? _MON_OK : _MON_BAD})`);
+        ctx.restore(); }
+      if (!ok && Math.sin(t * 6) > 0) { ctx.fillStyle = 'rgba(255,60,40,0.12)'; ctx.fillRect(rx, ry, rw, rh); }
+      _gmGlow(rx + rw / 2, ry + rh / 2, rw * 0.6, teal, night ? 0.2 : 0.05);
     }
+    for (const tt of [T1, T2, T3, T4, T5]) _monGlass(tt[0], tt[1], tt[2], tt[3], on);
   }
   // the status rack: one module per network, lamp and load bar
   {

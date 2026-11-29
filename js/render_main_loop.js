@@ -240,6 +240,10 @@ const BuildingSpriteCache = (() => {
     if (sub === 'cornerstore') return 'cst0';                  // park-menu COMMERCIAL or house-request HOUSE (see _artMargin)
     if (e.type === T.HOUSE) return typeof _HOME_ART_KEY !== 'undefined' && _HOME_ART_KEY[sub] || null;
     if (e.type === T.COMMERCIAL) return sub === 'cornerstore' ? 'cst0' : (typeof _COM_ART_KEY !== 'undefined' && _COM_ART_KEY[sub]) || null;
+    // Industrial plants too (Pierce, 2026-11-29: "trees getting cut off on
+    // sprites"): with no key they kept the one-tile margin and anything
+    // standing further over the lot was sliced off flat in the cached bitmap.
+    if (e.type === T.INDUSTRIAL) return _indArtKeyOf(e);
     return typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type] || null;
   }
   function extent(e) {
@@ -272,6 +276,13 @@ const BuildingSpriteCache = (() => {
     }
     return _reach;
   }
+  // A zone-grown plant may carry no subtype of its own: _industrialSub
+  // derives it (as zone_moments.js does).
+  function _indArtKeyOf(e) {
+    if (typeof _IND_ART_KEY === 'undefined') return null;
+    const sub = typeof _industrialSub === 'function' ? _industrialSub(e) : e.commercialSubtype;
+    return _IND_ART_KEY[sub] || null;
+  }
   const _cover = new Map();
   function coverTop(e) {
     if (!e) return 0;
@@ -289,6 +300,7 @@ const BuildingSpriteCache = (() => {
       if (sub === 'cornerstore') key = 'cst0';
       else if (e.type === T.HOUSE) key = typeof _HOME_ART_KEY !== 'undefined' && _HOME_ART_KEY[sub];
       else if (e.type === T.COMMERCIAL) key = sub === 'cornerstore' ? 'cst0' : (typeof _COM_ART_KEY !== 'undefined' && _COM_ART_KEY[sub]);
+      else if (e.type === T.INDUSTRIAL) key = _indArtKeyOf(e);
       else if (typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type]) key = _GOV_ART_KEY[e.type];
     }
     const L = key && IND_ART_LAYOUT[key], f = L && L.frame, r = L && L.rect;

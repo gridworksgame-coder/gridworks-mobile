@@ -2270,7 +2270,7 @@ const PipeFill = (() => {
   return {
     // Once a frame, before pipes draw.
     step() {
-      const now = performance.now() / 1000;
+      const now = performance.now() / 1000, real = now;   // real: the orient timer below (was undefined here: ReferenceError every frame)
       const dt = Math.min(0.1, Math.max(0, now - (lastNow || now)));
       lastNow = now;
       // New or changed lines. Every frame: a logic tick is spread over
@@ -6225,7 +6225,7 @@ function renderSolidStorage(e, px, py, t) {
    belts. Live: the harvester scraping the crust pond (lim_harv), the lithium
    stockpile growing (lim_pile_0..2), ripples on the brine, the shed's
    windows, its stack, the pump lamp, plate, lamp and the OUT dock. */
-const LIM_LAYOUT = {"ponds": [[-3.608, 3.588, 0.45, 6.465, 4.025], [3.607, 3.588, 0.45, 6.465, 4.025], [3.607, -1.188, 0.45, 6.465, 4.025], [-3.608, -1.188, 0.45, 6.465, 4.025]], "pump": [-5.35, 7.58, 0.7], "shedWin": [[-5.923, -8.65, 1.4], [-3.907, -8.65, 1.4], [-1.891, -8.65, 1.4]], "stack": [-1.69, -6.6, 5.4], "pile": [4.16, -8.1], "harv": [-6.34, -1.475, -1.188, 0.5], "frame": [-8, 8, -10, 10], "rect": [-8.3, 10.487, -13.008, 13.533], "pileRect": [1.66, 7.441, -11.167, -4.845], "harvRect": [-1.4, 2.025, -3.162, 0.936]};
+const LIM_LAYOUT = {"ponds":[[-3.608,3.588,0.45,6.465,4.025],[3.607,3.588,0.45,6.465,4.025],[3.607,-1.188,0.45,6.465,4.025],[-3.608,-1.188,0.45,6.465,4.025]],"pump":[-5.35,7.58,0.7],"shedWin":[[-5.923,-8.65,1.4],[-3.907,-8.65,1.4],[-1.891,-8.65,1.4]],"stack":[-1.69,-6.6,5.4],"pile":[4.16,-8.1],"harv":[-6.34,-1.475,-1.188,0.5],"frame":[-8,8,-10,10],"rect":[-8.3,10.487,-13.008,13.533],"pileRect":[1.66,7.441,-11.167,-4.845],"harvRect":[-1.4,2.025,-3.162,0.936]};
 function _limOK(e) {
   return !!LIM_LAYOUT && (e.width || 8) === 8 && (e.height || 10) === 10 && (e._rotation || 0) === 0
     && typeof AdvNukeArt !== 'undefined' && !(typeof _imageFillsOff !== 'undefined' && _imageFillsOff) && !!AdvNukeArt.get('lim_base') && !!AdvNukeArt.get('lim_harv');
