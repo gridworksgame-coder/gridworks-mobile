@@ -89,10 +89,402 @@ function _hqStats() {
   return _hqStat;
 }
 
+/* ── The HQ rendered in Blender ──────────────────────────────────────────
+   scripts/render_hq.py builds the campus in metres (origin the plot's centre,
+   x east, y north, z up; 1 tile = 2 m) and renders it with every other
+   building's camera: hq_base.png by day, and hq_lit.png, only the glass that
+   lights up at night (office bays, lobby, atria, sky lobby, crown,
+   skybridges). Everything that moves or shows data stays live and is placed
+   from HQ_LAYOUT (the script's hq_layout.json, re-pasted after a re-render):
+   the three media walls, the ticker and the name, the emblem and its load
+   gauge, the crown's core, the plasma on the spire, beacons, risers, lifts,
+   floodlights, fountains, flags, the helicopter's rotor, the switchyard,
+   people and traffic. Lights and screens are queued above the night overlay
+   (IndNightLights) so the HQ glows at night.
+
+   Anything on a facade is drawn in that face's plane (onFace): x along the
+   face, heights foreshortened by tan 30 deg exactly as the model's are, so
+   lettering and charts sit on the glass instead of floating flat in front
+   of it. Things lying on the ground (the helipad, the fountain's emblem, the
+   traffic) are drawn true, as the ground is in this view.
+   Until the images load (or with image fills off, ghosted, or another size)
+   the painted HQ below draws. */
+const HQ_LAYOUT = {"roads":{"boulevard":[-27.3,-29.9],"lanes":[-29.25,-28.0],"drives":[-30.4,30.4]},"solar":[[-22.8,26.75,1.0],[-22.8,24.4,1.0],[-22.8,22.05,1.0],[-22.8,19.7,1.0],[-22.8,17.35,1.0],[-22.8,15.0,1.0]],"trafoLeds":[[13.1,16.94,0.6],[19.5,16.94,0.6],[25.9,16.94,0.6]],"bus":[[8.6,27.2,26.4,5.2],[8.6,27.2,23.2,5.2]],"trucks":[[-26.15,0.55],[-26.15,-1.75],[-26.15,-4.05],[-26.15,-6.35],[-26.15,-8.65],[-26.15,-10.95]],"heli":[26.1,-2.5,2.1,3.2],"pad":[26.1,-2.5,0.42,2.25],"pools":[[-26.9,-10.9,-24.5,-19.0,0.44],[10.9,26.9,-24.5,-19.0,0.44]],"fountain":[0.0,-21.9,0.68,2.9,4.5,0.49],"strips":[[-5.3,-27.2,-17.2,0.14],[5.3,-27.2,-17.2,0.14]],"lamps":[[-27.5,-17.2,4.35],[-7.5,-17.2,4.35],[7.5,-17.2,4.35],[27.5,-17.2,4.35],[-27.5,-26.2,4.35],[-7.5,-26.2,4.35],[7.5,-26.2,4.35],[27.5,-26.2,4.35]],"flags":[[-26.9,-26.9,6.9],[-22.1,-26.9,6.9],[-17.3,-26.9,6.9],[-12.5,-26.9,6.9],[-7.7,-26.9,6.9],[7.7,-26.9,6.9],[12.5,-26.9,6.9],[17.3,-26.9,6.9],[22.1,-26.9,6.9],[26.9,-26.9,6.9]],"pylons":[[-6.4,-20.3,4.35],[6.4,-20.3,4.35]],"name":[-13.2,13.2,-16.27,4.1,5.85],"ticker":[-25.3,25.3,-16.33,6.35,7.0],"doors":[-4.2,4.2,-16.1,0.1,2.9],"podium":[-25.5,25.5,-16.0,4.0,7.2],"lobby":[[-24.0,-16.1,1.6],[-21.0,-16.1,1.6],[-18.0,-16.1,1.6],[-15.0,-16.1,1.6],[-12.0,-16.1,1.6],[-9.0,-16.1,1.6],[-6.0,-16.1,1.6],[6.0,-16.1,1.6],[9.0,-16.1,1.6],[12.0,-16.1,1.6],[15.0,-16.1,1.6],[18.0,-16.1,1.6],[21.0,-16.1,1.6],[24.0,-16.1,1.6]],"wallW":[-20.6,-13.4,-12.39,15.0,35.0],"beaconW":[-17.0,-7.0,51.6],"wallE":[13.4,20.6,-12.39,15.0,32.0],"beaconE":[15.0,-6.5,49.35],"wallM":[-6.6,6.6,-13.64,16.0,42.0],"skyLobby":[-6.3,6.3,-11.07,61.85,64.6],"spine":[[-0.75,0.75,-11.11,58.4,72.0],[-0.75,0.75,-9.11,74.0,84.0]],"emblem":[0.0,-9.45,79.0,2.6],"risers":[[-22.0,-12.0,7.2,44.0],[-12.0,-12.0,7.2,44.0],[12.0,-12.0,7.2,40.0],[22.0,-12.0,7.2,40.0],[-8.0,-13.0,7.2,56.0],[8.0,-13.0,7.2,56.0],[-6.4,-11.0,58.4,72.0],[6.4,-11.0,58.4,72.0],[-5.0,-9.0,74.0,84.0],[5.0,-9.0,74.0,84.0]],"core":[0.0,-8.4,87.75],"crown":[[[-5.2,-9.2,84.0],[5.2,-9.2,84.0],[5.2,-2.8,84.0],[-5.2,-2.8,84.0]],[[-2.2,-7.2,91.5],[2.2,-7.2,91.5],[2.2,-4.6,91.5],[-2.2,-4.6,91.5]]],"spire":[0.0,-5.9,92.3,102.5,3.4],"beaconM":[0.0,-5.9,102.6],"bridges":[[-12.0,-8.0,-9.05,28.0,30.4],[8.0,12.0,-10.05,24.0,26.4]],"floods":[[-23.5,-15.2,7.8],[-12.0,-15.2,7.8],[12.0,-15.2,7.8],[23.5,-15.2,7.8]],"masses":[[-25.5,25.5,-16.0,8.446],[-22.0,-12.0,-12.0,27.156],[12.0,22.0,-12.0,23.269],[-8.0,8.0,-13.0,33.332],[-6.4,6.4,-11.0,40.569],[-5.0,5.0,-9.0,49.828]],"rect":[-40.3,40.3,-32.3,55.478],"litRect":[-40.3,40.3,-32.3,55.478]};   // from render_hq.py ("blender stuff"/hq_layout.json)
+const HqArt = (() => {
+  const ims = new Map();
+  function get(name) {
+    let im = ims.get(name);
+    if (!im) { im = new Image(); im._bad = false; im.onerror = () => { im._bad = true; }; im.src = `img/${name}.png`; ims.set(name, im); }
+    return !im._bad && im.complete && im.naturalWidth ? im : null;
+  }
+  return { get };
+})();
+let _hqVeilCv = null;
+function _hqVeil(base) {                                   // the base sprite as a black silhouette (no read-back)
+  if (_hqVeilCv) return _hqVeilCv;
+  const c = document.createElement('canvas'); c.width = base.naturalWidth; c.height = base.naturalHeight;
+  const g = c.getContext('2d'); g.drawImage(base, 0, 0);
+  g.globalCompositeOperation = 'source-in'; g.fillStyle = '#020306'; g.fillRect(0, 0, c.width, c.height);
+  return (_hqVeilCv = c);
+}
+const _HQ_FLAGCOL = ['#f0c040', '#1e6a9a'];
+function _hqArt(e, px, py, t, v) {
+  const L = HQ_LAYOUT;
+  if (!L || e._ghost || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+  if ((e.width || 40) !== 40 || (e.height || 32) !== 32) return false;
+  const base = HqArt.get('hq_base'), litIm = HqArt.get('hq_lit');
+  if (!base || !litIm) return false;
+  const W = 40 * TILE, H = 32 * TILE, cx = px + W / 2, cy = py + H / 2;
+  const M = 20 * (TILE / 40), TN = Math.tan(Math.PI / 6);
+  const P = (x, y, z = 0) => [cx + x * M, cy - (y + z * TN) * M];
+  const img = (im, r) => ctx.drawImage(im, cx + r[0] * M, cy - r[3] * M, (r[1] - r[0]) * M, (r[3] - r[2]) * M);
+  const S = SplitPhase.wantStatic(), A = SplitPhase.wantOver();
+  const zoom = Camera.zoom, detail = zoom > 0.3, fine = zoom > 0.55;
+
+  // ── Under wraps: the massing in black behind a hoarding ──
+  if (v.veiled) {
+    if (S) {
+      ctx.fillStyle = '#06080e'; ctx.fillRect(px, py, W, H);
+      img(_hqVeil(base), L.rect);
+      ctx.strokeStyle = 'rgba(110,160,220,0.3)'; ctx.lineWidth = 1.5;
+      for (const [x0, x1, v0, v1] of L.masses) ctx.strokeRect(cx + x0 * M, cy - v1 * M, (x1 - x0) * M, (v1 - v0) * M);
+      ctx.strokeStyle = 'rgba(255,190,60,0.4)'; ctx.lineWidth = 5; ctx.setLineDash([26, 22]);
+      ctx.strokeRect(px + 6, py + 6, W - 12, H - 12); ctx.setLineDash([]);
+    }
+    return true;
+  }
+
+  const on = e.powered || v.showcase, dark = DayNight.darkness(), hr = DayNight.hour();
+  const night = v.showcase || dark > 0.3, open = on && !night && hr >= 7 && hr < 19;
+  const tt = on ? t : 0;
+  const ACC = '90,220,255', GOLD = '255,206,110', MONO = 'Courier New, monospace';
+  if (S) {
+    img(base, L.rect);
+    if (!on) dimPainted('rgba(6,8,12,0.5)', L.masses.map(([x0, x1, v0, v1]) => [cx + x0 * M, cy - v1 * M, (x1 - x0) * M, (v1 - v0) * M]));
+  }
+  if (!A) return true;
+
+  const st = _hqStats();
+  const CO = ((typeof CityInfo !== 'undefined' && CityInfo.getCompanyName?.()) || 'Gridworks Power Co.').toUpperCase();
+  const CITY = ((typeof CityInfo !== 'undefined' && CityInfo.getCityName?.()) || 'the city').toUpperCase();
+  const glow = (x, y, r, rgb, a) => _anGlow(x, y, r, rgb, a);
+  const glowAt = (p, r, rgb, a) => { const [x, y] = P(...p); glow(x, y, r * M, rgb, a); };
+  const dotAt = (p, r, col) => { const [x, y] = P(...p); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, r * M), 0, Math.PI * 2); ctx.fill(); };
+  const line3 = (a, b, col, w) => { const [ax, ay] = P(...a), [bx, by] = P(...b); ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.5, w * M); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); };
+  // In the plane of a south face [x0, x1, y, z0, z1]: fn(w, h) in decimetres,
+  // origin the face's top-left, down the face; heights foreshortened as the model's.
+  const onFace = ([x0, x1, y, z0, z1], fn) => {
+    const [ax, ay] = P(x0, y, z1);
+    ctx.save(); ctx.translate(ax, ay); ctx.scale(M / 10, M * TN / 10);
+    try { fn((x1 - x0) * 10, (z1 - z0) * 10); } finally { ctx.restore(); }
+  };
+  const ftext = (s, x, y, size, col, align = 'center', fam = 'Arial Black, Arial, sans-serif', maxW = 0) => {
+    ctx.font = `bold ${size}px ${fam}`;
+    if (maxW) { const w = ctx.measureText(s).width; if (w > maxW) { size *= maxW / w; ctx.font = `bold ${size}px ${fam}`; } }
+    ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);
+  };
+  const lights = (fn) => (typeof IndNightLights !== 'undefined' ? IndNightLights.add(fn) : fn());
+
+  // ── Ground level ──
+  // the switchyard: corona creeping along the bus, the transformers' status lights
+  if (on && detail) {
+    L.bus.forEach(([x0, x1, y, z], g) => {
+      for (let k = 0; k < 3; k++) {
+        const u = (tt * 0.7 + k * 0.37 + g * 0.2) % 1;
+        dotAt([x0 + u * (x1 - x0), y + (k - 1) * 0.8, z], 0.09, `rgba(${ACC},${(0.9 * Math.sin(u * Math.PI)).toFixed(3)})`);
+      }
+    });
+    L.trafoLeds.forEach((p, k) => dotAt(p, 0.12, Math.sin(tt * 3 + k) > 0 ? '#60ff90' : '#1c6a34'));
+  }
+  // the light strips in the forecourt paving, chasing toward the doors
+  if (on) for (const [sx, y0, y1, z] of L.strips) for (let k = 0; k < 5; k++) {
+    const u = (tt * 0.35 + k / 5) % 1, y = y0 + (y1 - y0) * u, a = 0.95 * Math.sin(u * Math.PI);
+    line3([sx, y - 0.7, z], [sx, y, z], `rgba(${ACC},${a.toFixed(3)})`, 0.16);
+  }
+  // reflecting pools: a row of jets dancing in a wave, lit from below at night
+  if (on) for (const [x0, x1, y0, y1, z] of L.pools) {
+    const yc = (y0 + y1) / 2;
+    for (let j = 0; j < 9; j++) {
+      const jx = x0 + (j + 0.5) * (x1 - x0) / 9, h = 0.5 + 0.45 * Math.sin(tt * 1.6 + j * 0.7);
+      line3([jx, yc, z], [jx, yc, z + h], 'rgba(235,248,255,0.8)', 0.1);
+      for (let d = 0; d < 3; d++) { const u = (tt * 1.3 + d / 3 + j * 0.21) % 1; dotAt([jx + (d - 1) * 0.25 * u, yc, z + h * (1 - u * u)], 0.05, `rgba(230,246,255,${(0.8 * (1 - u)).toFixed(3)})`); }
+    }
+  }
+  // the ring fountain: jets arcing inward over the water
+  const [fx, fy, fz, fr, fw, fwz] = L.fountain;
+  if (on) for (let d = 0; d < 20; d++) {
+    const a = d / 20 * Math.PI * 2, u = (tt * 0.9 + d * 0.13) % 1, r = fw - 0.3 - u * 0.8;
+    dotAt([fx + Math.cos(a) * r, fy + Math.sin(a) * r, fwz + Math.sin(u * Math.PI) * 0.45], 0.06, `rgba(225,245,255,${(0.85 * (1 - u * 0.6)).toFixed(3)})`);
+  }
+  // flags of the company's colours, in the plane of the boulevard
+  if (detail) L.flags.forEach(([x, y, z], f) => {
+    onFace([x, x + 1.8, y, z - 1.1, z], (w, h) => {
+      ctx.fillStyle = on ? _HQ_FLAGCOL[f % 2] : '#3a3630';
+      ctx.beginPath();
+      for (let k = 0; k <= 6; k++) { const u = k / 6, wv = Math.sin(tt * 4 + u * 4 + f) * 0.9 * u; k ? ctx.lineTo(u * w, wv) : ctx.moveTo(0, 0); }
+      for (let k = 6; k >= 0; k--) { const u = k / 6, wv = Math.sin(tt * 4 + u * 4 + f) * 0.9 * u; ctx.lineTo(u * w, h + wv); }
+      ctx.closePath(); ctx.fill();
+    });
+  });
+  // the helicopter's rotor, and the pad lights after dark
+  {
+    const [hx, hy, hz, hr0] = L.heli, a = tt * 22;
+    if (on) { ctx.fillStyle = 'rgba(220,230,240,0.12)'; ctx.beginPath(); const [ox, oy] = P(hx, hy, hz); ctx.arc(ox, oy, hr0 * M, 0, Math.PI * 2); ctx.fill(); }
+    line3([hx - Math.cos(a) * hr0, hy - Math.sin(a) * hr0, hz], [hx + Math.cos(a) * hr0, hy + Math.sin(a) * hr0, hz], 'rgba(40,44,50,0.6)', 0.14);
+  }
+  // staff and visitors crossing the forecourt by day
+  if (open && fine) for (let p = 0; p < 22; p++) {
+    const u = (t * (0.008 + _cmFrac(p) * 0.012) + _cmFrac(p * 5)) % 1;
+    const x = -27 + (p % 2 ? u : 1 - u) * 54, y = L.podium[2] - 1.2 - _cmFrac(p * 9) * 1.8 - (p % 3 === 0 ? 8.5 : 0);
+    const bob = Math.abs(Math.sin(t * 6 + p)) * 0.05;
+    line3([x, y, 0.15], [x, y, 1.25 + bob], _N_SHIRT[p % 8], 0.36);
+    dotAt([x, y, 1.55 + bob], 0.16, _N_SKIN[p % 6]);
+  }
+  // traffic on the boulevard: four cars a lane, evenly spaced so they never
+  // overlap, sized to the lanes (the road is 2.6 m: two 1.3 m lanes)
+  if (on) {
+    const CAR = ['#e8e8e8', '#c03a30', '#2a5a9a', '#141418', '#f0b820', '#3a8a5a', '#8a8f98', '#7a3a8a'];
+    const cl = 2.3, cw = 0.92, ch = 0.42, rz = 0.72;            // length, width, body and roof height (m)
+    L.roads.lanes.forEach((y, lane) => {
+      const dir = lane ? -1 : 1, sp = lane ? 0.017 : 0.021;
+      for (let k = 0; k < 4; k++) {
+        const u = (tt * sp + k / 4 + lane * 0.13) % 1, x = dir > 0 ? -42 + u * 84 : 42 - u * 84;
+        const col = CAR[(k * 2 + lane) % 8], x0 = x - cl / 2, x1 = x + cl / 2, y0 = y - cw / 2, y1 = y + cw / 2;
+        const q = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach((p, i) => { const [sx, sy] = P(...p); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath(); ctx.fill(); };
+        q([[x0 + 0.25, y0 - 0.12, 0], [x1 + 0.25, y0 - 0.12, 0], [x1 + 0.45, y1 - 0.35, 0], [x0 + 0.45, y1 - 0.35, 0]], 'rgba(0,0,0,0.3)');   // shadow
+        q([[x0, y0, 0.12], [x1, y0, 0.12], [x1, y0, ch], [x0, y0, ch]], '#20242a');                                       // the near side, in shade
+        q([[x0, y0, ch], [x1, y0, ch], [x1, y1, ch], [x0, y1, ch]], col);                                                 // bonnet, boot and roofline
+        const c0 = x - dir * 0.15 - 0.55, c1 = x - dir * 0.15 + 0.55;                                                      // the cabin, a little to the back
+        q([[c0, y0 + 0.08, ch], [c1, y0 + 0.08, ch], [c1, y0 + 0.08, rz], [c0, y0 + 0.08, rz]], night ? '#3a4a5a' : '#2a3440');   // side windows
+        q([[c0 + 0.12, y0 + 0.1, rz], [c1 - 0.12, y0 + 0.1, rz], [c1 - 0.12, y1 - 0.1, rz], [c0 + 0.12, y1 - 0.1, rz]], col);       // roof
+        const wx = dir > 0 ? c1 : c0;                                                                                      // windscreen
+        q([[wx, y0 + 0.1, ch], [wx + dir * 0.35, y0 + 0.1, ch], [wx + dir * 0.35, y1 - 0.1, ch], [wx, y1 - 0.1, rz], [wx, y0 + 0.1, rz]], night ? '#4a5a6a' : '#1c2430');
+        if (night) lights(() => {
+          glowAt([x + dir * (cl / 2 + 1.4), y, 0.3], 1.6, '255,244,210', 0.45);
+          for (const yy of [y0 + 0.15, y1 - 0.15]) { dotAt([x + dir * cl / 2, yy, 0.3], 0.07, '#fff6d8'); dotAt([x - dir * cl / 2, yy, 0.3], 0.07, '#ff3030'); }
+        });
+      }
+    });
+  }
+
+  // ── Towers, live ──
+  // pulses climbing the towers' corners
+  if (on) L.risers.forEach(([x, y, z0, z1], i) => {
+    const u = (tt * 0.28 + i * 0.37) % 1, z = z0 + (z1 - z0) * u, a = 0.95 * Math.sin(u * Math.PI);
+    const rgb = i >= 4 ? GOLD : ACC;
+    line3([x, y - 0.3, z], [x, y - 0.3, Math.min(z1, z + 2.2)], `rgba(${rgb},${a.toFixed(3)})`, 0.22);
+    if (night) lights(() => glowAt([x, y - 0.3, z + 1], 1.6, rgb, 0.5 * a));
+  });
+  // the lifts in the spine
+  if (on && fine) L.spine.forEach(([x0, x1, y, z0, z1], s) => {
+    for (let k = 0; k < 2; k++) {
+      const u = 0.5 + 0.5 * Math.sin(tt * (0.22 + k * 0.07) + k * 2.4 + s), z = z0 + 0.4 + u * (z1 - z0 - 3);
+      onFace([x0 + 0.12 + k * 0.7, x0 + 0.68 + k * 0.7, y - 0.02, z, z + 2.4], (w, h) => { ctx.fillStyle = night ? '#fff4d0' : '#f4f8fc'; ctx.fillRect(0, 0, w, h); });
+    }
+  });
+  // people in the sky lobby and walking the skybridges
+  if (on && fine) {
+    onFace(L.skyLobby, (w, h) => {
+      for (let p = 0; p < 7; p++) { const x = w * (0.08 + p * 0.13) + Math.sin(tt * 0.5 + p * 2) * 6; ctx.fillStyle = 'rgba(20,24,34,0.85)'; ctx.fillRect(x - 2, h - 17, 4, 15); ctx.beginPath(); ctx.arc(x, h - 20, 2.4, 0, Math.PI * 2); ctx.fill(); }
+    });
+    L.bridges.forEach((b, i) => onFace(b, (w, h) => {
+      const u = (tt * 0.12 + i * 0.5) % 1, x = 8 + (u < 0.5 ? u * 2 : 2 - u * 2) * (w - 16);
+      ctx.fillStyle = 'rgba(20,24,34,0.85)'; ctx.fillRect(x - 2, h - 17, 4, 15); ctx.beginPath(); ctx.arc(x, h - 20, 2.4, 0, Math.PI * 2); ctx.fill();
+    }));
+  }
+  // the doormen
+  if (on && fine) for (const dx of [-5.6, 5.6]) { line3([dx, L.podium[2] - 2.4, 0.15], [dx, L.podium[2] - 2.4, 1.3], '#1a1a2a', 0.4); dotAt([dx, L.podium[2] - 2.4, 1.6], 0.17, _N_SKIN[1]); }
+
+  // ── Everything that gives light, above the night overlay ──
+  lights(() => {
+    // the lit glass: random office bays, lobby, atria, sky lobby, crown, bridges
+    const litA = !on ? 0 : v.showcase ? 1 : Math.max(0, Math.min(1, (dark - 0.12) / 0.33));
+    if (litA > 0.01) { ctx.save(); ctx.globalAlpha *= litA; img(litIm, L.litRect || L.rect); ctx.restore(); }
+    // floodlights sweeping up from the podium roof
+    if (on && night) for (let k = 0; k < L.floods.length; k++) {
+      const [x, y, z] = L.floods[k], [bx, by] = P(x, y, z), a = -Math.PI / 2 + Math.sin(tt * 0.35 + k * 1.7) * 0.5, len = 46 * M;
+      ctx.fillStyle = 'rgba(170,225,255,0.07)'; ctx.beginPath(); ctx.moveTo(bx, by);
+      ctx.lineTo(bx + Math.cos(a - 0.045) * len, by + Math.sin(a - 0.045) * len); ctx.lineTo(bx + Math.cos(a + 0.045) * len, by + Math.sin(a + 0.045) * len); ctx.closePath(); ctx.fill();
+    }
+    if (on && night) {
+      L.lamps.forEach(p => { dotAt(p, 0.12, '#fff0c0'); glowAt(p, 1.6, '255,236,190', 0.45); });
+      L.lobby.forEach(p => glowAt(p, 1.8, '255,220,160', 0.22));
+      const [hx, hy, hz, pr] = L.pad;
+      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; dotAt([hx + Math.cos(a) * pr, hy + Math.sin(a) * pr, hz], 0.1, Math.floor(tt * 2 + k) % 2 ? '#60ff90' : '#1c6a34'); }
+      glowAt([fx, fy, fz], 6, GOLD, 0.25);
+      for (const [x0, x1, y0, y1, z] of L.pools) for (let j = 0; j < 9; j += 2) glowAt([x0 + (j + 0.5) * (x1 - x0) / 9, (y0 + y1) / 2, z], 1.2, j % 4 ? ACC : GOLD, 0.45);
+    }
+    // round the gold bolt inlaid in the fountain (modelled), the load gauge
+    {
+      const [ox, oy] = P(fx, fy, fz), r = (fr - 0.75) * M;   // just inside the gold ring
+      ctx.save(); ctx.translate(ox, oy);
+      if (on) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 0.22 * M; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = st.load > 0.95 ? '#ff6a4a' : `rgba(${ACC},0.95)`; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, st.load)); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+      ctx.restore();                                     // the gold bolt inside it is modelled (render_hq.py)
+    }
+    // beacons on the roofs and the spire
+    for (const [p, ph] of [[L.beaconW, 2.6], [L.beaconE, 1.3], [L.beaconM, 0]]) {
+      const b = on && Math.sin(t * 2.4 + ph) > 0.5;
+      dotAt(p, 0.2, b ? '#ff4040' : '#5a1a1a');
+      if (b) glowAt(p, 2.2, '255,60,60', night ? 0.7 : 0.35);
+    }
+    // the crown's core: a small sun beating with the grid
+    if (on) {
+      const beat = 0.8 + 0.2 * Math.sin(tt * 3.2);
+      glowAt(L.core, 3.6 * beat, '255,250,230', night ? 0.95 : 0.7);
+      glowAt(L.core, 7, '255,140,230', night ? 0.35 : 0.16);
+      dotAt(L.core, 0.7 * beat, '#ffffff');
+    } else dotAt(L.core, 0.5, '#2a2c30');
+    // two plasma rings turning round the spire, a bunch running round each
+    if (on) {
+      const [sx, sy, z0, z1, R] = L.spire, zc = z0 + (z1 - z0) * 0.45;
+      const ring = (tilt, spin, rgb, ph) => {
+        const pt = (a) => { const x = Math.cos(a) * R, yy = Math.sin(a) * R; return [sx + x * Math.cos(spin) - yy * Math.sin(spin) * Math.cos(tilt), sy + x * Math.sin(spin) + yy * Math.cos(spin) * Math.cos(tilt), zc + yy * Math.sin(tilt)]; };
+        ctx.strokeStyle = `rgba(${rgb},${night ? 0.85 : 0.6})`; ctx.lineWidth = Math.max(0.8, 0.16 * M); ctx.beginPath();
+        for (let k = 0; k <= 40; k++) { const [x, y] = P(...pt(k / 40 * Math.PI * 2)); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        ctx.stroke();
+        const p = pt(tt * 2.2 + ph); glowAt(p, 1.5, rgb, 0.85); dotAt(p, 0.18, '#ffffff');
+      };
+      ring(1.1, 0.5, ACC, 0); ring(1.1, -0.5, '255,140,230', 2);
+      glowAt([sx, sy, zc], 5, ACC, night ? 0.3 : 0.14);
+    }
+    // the arc between the pylons, crackling
+    if (on) {
+      const [[ax, ay, az], [bx, by, bz]] = L.pylons;
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.strokeStyle = pass ? 'rgba(255,255,255,0.9)' : 'rgba(255,140,230,0.55)'; ctx.lineWidth = Math.max(0.6, (pass ? 0.08 : 0.24) * M);
+        ctx.beginPath();
+        for (let k = 0; k <= 16; k++) {
+          const u = k / 16, edge = Math.sin(u * Math.PI), jit = Math.sin(tt * 9 + k * 1.9 + pass) * 0.22 * edge + Math.sin(tt * 23 + k * 4.1) * 0.1 * edge;
+          const [x, y] = P(ax + (bx - ax) * u, ay, az + edge * 1.6 + jit);
+          k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.stroke();
+      }
+      for (const p of L.pylons) glowAt(p, 1.6, ACC, night ? 0.8 : 0.45);
+    }
+
+    // ── The screens and signs, each in its face's plane ──
+    const panel = (b, fn) => onFace(b, (w, h) => {
+      ctx.fillStyle = on ? '#03070d' : '#0c0d0f'; ctx.fillRect(0, 0, w, h);
+      if (!on) return;
+      ctx.strokeStyle = `rgba(${ACC},${night ? 0.9 : 0.6})`; ctx.lineWidth = 1.2; ctx.strokeRect(0, 0, w, h);
+      fn(w, h);
+      const sh = (tt * 0.12) % 1.6 - 0.3;                                                 // a slow sheen crossing the glass
+      if (sh > -0.2 && sh < 1.1) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.beginPath(); ctx.moveTo(w * sh, 0); ctx.lineTo(w * sh + 12, 0); ctx.lineTo(w * sh - 20, h); ctx.lineTo(w * sh - 32, h); ctx.fill(); ctx.restore(); }
+    });
+    if (night && on) for (const b of [L.wallM, L.wallW, L.wallE]) { const [x0, x1, y, z0, z1] = b; glowAt([(x0 + x1) / 2, y, (z0 + z1) / 2], (x1 - x0) * 0.9, ACC, 0.13); }
+    // Main tower: what the company is generating, live
+    panel(L.wallM, (w, h) => {
+      const blink = Math.sin(t * 5) > 0, pad = w * 0.05;
+      ctx.fillStyle = blink ? '#ff4a4a' : '#5a1c1c'; ctx.beginPath(); ctx.arc(pad + 3, 12, 3, 0, Math.PI * 2); ctx.fill();
+      ftext('LIVE', pad + 9, 12.5, 8.5, '#ff8a8a', 'left', MONO);
+      ftext('GRID OUTPUT', w - pad, 12.5, 8.5, `rgba(${ACC},0.95)`, 'right', MONO);
+      ctx.fillStyle = `rgba(${ACC},0.4)`; ctx.fillRect(pad, 22, w - 2 * pad, 0.8);
+      ftext(formatPower(st.gen), w / 2, h * 0.2, h * 0.13, '#fff1c4', 'center', 'Arial Black, Arial, sans-serif', w - 2 * pad);
+      ftext(`DEMAND ${formatPower(st.con)}   RESERVE ${st.reserve >= 0 ? '+' : ''}${st.reserve}%`, w / 2, h * 0.31, 8, st.reserve < 5 ? '#ff8a6a' : '#9fe8ff', 'center', MONO, w - 2 * pad);
+      const by = h * 0.36;
+      ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(pad, by, w - 2 * pad, 6);
+      ctx.fillStyle = st.load > 0.95 ? '#ff6a4a' : st.load > 0.8 ? '#ffc04a' : '#5ae0a0'; ctx.fillRect(pad, by, (w - 2 * pad) * st.load, 6);
+      // the last minute: generation filled gold, demand a line over it
+      const gx = pad, gy = h * 0.43, gw = w - 2 * pad, gh = h * 0.52, H0 = st.hist, n = H0.length;
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'; for (let k = 1; k < 4; k++) ctx.fillRect(gx, gy + gh * k / 4, gw, 0.6);
+      if (n > 1) {
+        let top = 1; for (const smp of H0) top = Math.max(top, smp.gen, smp.con); top *= 1.12;
+        const X2 = i => gx + gw * i / (n - 1), Y2 = val => gy + gh * (1 - val / top);
+        ctx.beginPath(); ctx.moveTo(gx, gy + gh); H0.forEach((smp, i) => ctx.lineTo(X2(i), Y2(smp.gen))); ctx.lineTo(gx + gw, gy + gh); ctx.closePath();
+        const gr = ctx.createLinearGradient(0, gy, 0, gy + gh); gr.addColorStop(0, `rgba(${GOLD},0.75)`); gr.addColorStop(1, `rgba(${GOLD},0.08)`);
+        ctx.fillStyle = gr; ctx.fill();
+        ctx.strokeStyle = '#fff1c4'; ctx.lineWidth = 1.4; ctx.beginPath(); H0.forEach((smp, i) => i ? ctx.lineTo(X2(i), Y2(smp.gen)) : ctx.moveTo(X2(i), Y2(smp.gen))); ctx.stroke();
+        ctx.strokeStyle = `rgba(${ACC},0.95)`; ctx.lineWidth = 1.2; ctx.beginPath(); H0.forEach((smp, i) => i ? ctx.lineTo(X2(i), Y2(smp.con)) : ctx.moveTo(X2(i), Y2(smp.con))); ctx.stroke();
+      }
+      ctx.fillStyle = `rgba(${ACC},0.5)`; ctx.fillRect(gx, gy + gh, gw, 0.8);
+    });
+    // West tower: what the grid's power is made of, right now
+    panel(L.wallW, (w, h) => {
+      const pad = w * 0.08;
+      ftext('GENERATION MIX', w / 2, 11, 7, `rgba(${ACC},0.95)`, 'center', MONO, w - 2 * pad);
+      ctx.fillStyle = `rgba(${ACC},0.4)`; ctx.fillRect(pad, 19, w - 2 * pad, 0.8);
+      if (!st.mix.length) ftext('NO GENERATION', w / 2, h / 2, 8, '#ff7a6a', 'center', MONO, w - 2 * pad);
+      let bx = pad;
+      for (const m of st.mix) { const bw = (w - 2 * pad) * m.share; ctx.fillStyle = m.col; ctx.fillRect(bx, 25, Math.max(0.5, bw - 0.6), 10); bx += bw; }
+      const row = (h - 50) / 6;
+      st.mix.forEach((m, i) => {
+        const y = 52 + i * row;
+        ctx.fillStyle = 'rgba(255,255,255,0.09)'; ctx.fillRect(pad, y + 8, w - 2 * pad, 4);
+        ctx.fillStyle = m.col; ctx.fillRect(pad, y + 8, (w - 2 * pad) * m.share, 4);
+        if (!fine) return;
+        ctx.fillRect(pad, y - 4, 5, 5);
+        ftext(m.label, pad + 8, y - 1.5, 6, '#e4edf6', 'left', MONO, w * 0.62);
+        ftext(`${Math.round(m.share * 100)}%`, w - pad, y - 1.5, 7.5, m.col, 'right', MONO);
+      });
+    });
+    // East tower: the city it all goes to
+    panel(L.wallE, (w, h) => {
+      const pad = w * 0.08;
+      ftext(CITY, w / 2, 11, 7, `rgba(${ACC},0.95)`, 'center', MONO, w - 2 * pad);
+      ctx.fillStyle = `rgba(${ACC},0.4)`; ctx.fillRect(pad, 19, w - 2 * pad, 0.8);
+      const row = (h - 26) / st.rows.length;
+      st.rows.forEach(([k, val], i) => {
+        const y = 26 + i * row;
+        if (fine) ftext(k, pad, y + row * 0.22, 5.5, 'rgba(160,200,230,0.85)', 'left', MONO, w - 2 * pad);
+        ftext(val, w / 2, y + row * 0.62, Math.min(12, row * 0.42), i === 2 ? '#7dffa8' : '#ffe9a8', 'center', 'Arial Black, Arial, sans-serif', w - 2 * pad);
+        if (i < st.rows.length - 1) { ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(pad, y + row - 1, w - 2 * pad, 0.5); }
+      });
+    });
+    // the emblem high on the main tower, ringed by the load gauge
+    {
+      const [ex, ey, ez, er] = L.emblem;
+      onFace([ex - er * 1.3, ex + er * 1.3, ey, ez - er * 1.3, ez + er * 1.3], (w, h) => {
+        const c = w / 2, r = er * 10;
+        if (on && night) { const g = ctx.createRadialGradient(c, c, 0, c, c, r * 2.2); g.addColorStop(0, `rgba(${GOLD},0.42)`); g.addColorStop(1, `rgba(${GOLD},0)`); ctx.fillStyle = g; ctx.fillRect(c - r * 2.2, c - r * 2.2, r * 4.4, r * 4.4); }
+        if (on) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.arc(c, c, r * 1.12, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = st.load > 0.95 ? '#ff6a4a' : `rgba(${ACC},0.95)`; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(c, c, r * 1.12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, st.load)); ctx.stroke(); ctx.lineCap = 'butt';
+          const a = tt * 0.9; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(c + Math.cos(a) * r * 1.12, c + Math.sin(a) * r * 1.12, 1.8, 0, Math.PI * 2); ctx.fill();
+        }
+        // the gold bolt itself is modelled (render_hq.py); after dark it glows
+        if (on && night) { const k = r / 40; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(${GOLD},0.35)`; ctx.beginPath(); _HQ_BOLT.forEach(([x, y], i) => i ? ctx.lineTo(c + x * k, c + y * k) : ctx.moveTo(c + x * k, c + y * k)); ctx.closePath(); ctx.fill(); ctx.restore(); }
+      });
+    }
+    // the ticker along the podium
+    onFace(L.ticker, (w, h) => {
+      ctx.fillStyle = '#05080c'; ctx.fillRect(0, 0, w, h);
+      if (!on) return;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+      const msg = `${CO}  ◆  GENERATING ${formatPower(st.gen)}  ◆  POWERING ${st.pop.toLocaleString('en-US')} PEOPLE IN ${CITY}  ◆  ADVANCED FUSION ONLINE  ◆  `;
+      const size = h * 0.78; ctx.font = `bold ${size}px ${MONO}`;
+      const mw = Math.max(40, ctx.measureText(msg).width), off = (tt * 30) % mw;
+      for (let x = -off; x < w; x += mw) ftext(msg, x, h / 2 + 0.5, size, `rgba(${ACC},0.95)`, 'left', MONO);
+      ctx.restore();
+    });
+    // the name, in lights
+    onFace(L.name, (w, h) => {
+      if (on && night) { const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * 0.6); g.addColorStop(0, `rgba(${GOLD},0.18)`); g.addColorStop(1, `rgba(${GOLD},0)`); ctx.fillStyle = g; ctx.fillRect(-w * 0.1, -h, w * 1.2, h * 3); }
+      ftext(CO, w / 2, h * 0.4, h * 0.56, on ? (night ? '#ffe9a8' : '#ffd66e') : '#4a4436', 'center', 'Arial Black, Arial, sans-serif', w * 0.94);
+      ftext('H E A D Q U A R T E R S', w / 2, h * 0.83, h * 0.2, on ? `rgba(${ACC},0.95)` : '#3a4046', 'center', 'Arial, sans-serif', w * 0.6);
+    });
+    // the doors, lit from inside after dark
+    if (on && night) { const [x0, x1, y, z0, z1] = L.doors; glowAt([(x0 + x1) / 2, y - 1, z0 + 1.4], 6, '255,226,160', 0.32); }
+    if (!on) {
+      const [ox, oy] = P(0, L.podium[2] - 4, 0);
+      ctx.fillStyle = 'rgba(255,90,70,0.9)'; ctx.font = `bold ${1.4 * M}px Courier New`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('NO POWER: HEADQUARTERS DARK', ox, oy);
+    }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  });
+  return true;
+}
+
 function renderCompanyHQ(e, px, py, t) {
   const AW = 1600, AH = 1280;
   const W = (e.width || 40) * TILE, H = (e.height || 32) * TILE;
   const v = typeof CompanyHQ !== 'undefined' ? CompanyHQ.visual(e) : { veiled: false, showcase: false };
+  if (_hqArt(e, px, py, t, v)) return;
   ctx.save();
   ctx.translate(px, py);
   ctx.scale(W / (AW * TILE / 40), H / (AH * TILE / 40));

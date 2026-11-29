@@ -61,7 +61,7 @@ const TutorialSystem = (() => {
             { desc: 'Map, Quicksave, Flashlight, Research…', keys: [['⋯']] },
           ],
           // Shown instead while a controller is connected (see _padOn()).
-          padText: "Move the cursor with the LEFT STICK and pan the camera with the RIGHT STICK\n\nLT / RT to zoom out/in\n\nA places and selects, B removes, hold B to chop\n\nY duplicates a placed item, X rotates\n\nLB / RB bring up the build bar and switch category\n\nVIEW opens the map, hold it for your highest-tier Research Station\n\nR3 plays / pauses, hold R3 to fast forward\n\nHold L3 and drag with A to select, VIEW + X toggles the nighttime flashlight\n\nMENU opens the pause menu",
+          padText: "Move the cursor with the LEFT STICK and pan the camera with the RIGHT STICK\n\nLT / RT to zoom out/in\n\nA places and selects, B removes, hold B to chop\n\nY duplicates a placed item, X rotates\n\nLB / RB bring up the build bar and switch category\n\nVIEW opens the map, hold it for your highest-tier Research Station\n\nR3 plays / pauses, hold R3 to fast forward\n\nHold L3 to fade the building under the cursor, VIEW + hold L3 and drag with A to select\n\nVIEW + X toggles the nighttime flashlight\n\nMENU opens the pause menu",
           padControls: [
             { desc: 'Move the cursor', keys: [['Left Stick']] },
             { desc: 'Pan the camera', keys: [['Right Stick']] },
@@ -75,7 +75,8 @@ const TutorialSystem = (() => {
             { desc: 'Open the map', keys: [['View']] },
             { desc: 'Play / pause', keys: [['R3']] },
             { desc: 'Fast forward', keys: [['Hold R3']] },
-            { desc: 'Select (drag)', keys: [['Hold L3 + A']] },
+            { desc: 'Fade building under cursor', keys: [['Hold L3']] },
+            { desc: 'Select (drag)', keys: [['View + Hold L3 + A']] },
             { desc: 'Toggle nighttime flashlight', keys: [['View + X']] },
             { desc: 'Highest-tier Research Station', keys: [['Hold View']] },
             { desc: 'Pause menu', keys: [['Menu']] },

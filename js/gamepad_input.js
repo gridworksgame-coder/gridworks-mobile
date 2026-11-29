@@ -26,8 +26,9 @@
      View + X     F — flashlight
      View + RB    B — blueprint area-select
      Menu         Escape — close panels / pause menu
-     L3           Shift — held down with the button, so hold it and drag with A
-                  to select, or press B to delete a whole line
+     L3           C — hold to fade the building under the cursor
+     View + L3    Shift — held while L3 is, so hold it and drag with A to
+                  select, or press B to delete a whole line
      R3           time: tap plays / pauses (and drops out of fast forward),
                   hold steps through the fast-forward speeds every 0.375s
    A truck path is finished with a double-tap of A (a double-click).
@@ -76,7 +77,9 @@ const GamepadInput = (() => {
   let zoomAcc  = 0;
   let lastZoomDir = 0;           // trigger zoom direction last frame (for the tap step)
   let driveKeys = new Set();     // arrow keys we're holding down for truck driving
-  let shiftHeld = false;         // L3: the Shift we're holding down, carried by every synthetic event
+  let shiftHeld = false;         // View + L3: the Shift we're holding down, carried by every synthetic event
+  let fadeHeld  = false;         // L3: the C we're holding down (fade the building under the cursor)
+  let l3Shift   = false;         // this L3 hold started with View down, so it is Shift rather than C
   let rangeDrag = null;          // <input type=range> being dragged with A
   let viewDownAt = 0, viewComboUsed = false, viewHoldFired = false;
   let r3DownAt = 0, r3Steps = 0;   // R3 hold: fast-forward steps taken so far
@@ -223,7 +226,7 @@ const GamepadInput = (() => {
       target.dispatchEvent(new MouseEvent(type, init));
     }
   }
-  const KEY_CODES = { ' ': 'Space', Escape: 'Escape', Enter: 'Enter', Delete: 'Delete', r: 'KeyR', q: 'KeyQ', m: 'KeyM', e: 'KeyE', f: 'KeyF', x: 'KeyX', b: 'KeyB', Alt: 'AltLeft', Shift: 'ShiftLeft',
+  const KEY_CODES = { ' ': 'Space', Escape: 'Escape', Enter: 'Enter', Delete: 'Delete', r: 'KeyR', q: 'KeyQ', m: 'KeyM', e: 'KeyE', c: 'KeyC', f: 'KeyF', x: 'KeyX', b: 'KeyB', Alt: 'AltLeft', Shift: 'ShiftLeft',
                       ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight' };
   function key(type, k) {
     const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
@@ -236,6 +239,11 @@ const GamepadInput = (() => {
     if (on === shiftHeld) return;
     shiftHeld = on;
     key(on ? 'keydown' : 'keyup', 'Shift');
+  }
+  function setFade(on) {
+    if (on === fadeHeld) return;
+    fadeHeld = on;
+    key(on ? 'keydown' : 'keyup', 'c');
   }
   // B's Escape: backs out of whatever is open, but never opens the pause
   // menu (that's the Menu button's, or the on-screen MENU button's, job).
@@ -345,6 +353,7 @@ const GamepadInput = (() => {
     for (const k of driveKeys) key('keyup', k);
     driveKeys.clear();
     setShift(false);
+    setFade(false);
     rangeDrag = null;
   }
 
@@ -575,9 +584,14 @@ const GamepadInput = (() => {
       return;
     }
 
-    // L3 — Shift. Follows the button rather than its edges, and comes before
-    // the bail-out below, so a real mouse taking over mid-hold can't strand it.
-    setShift(!!pressed[BTN.L3]);
+    // L3 — held C: fades the building under the cursor. Started with View
+    // held it is Shift instead, for the whole hold. Follows the button rather
+    // than its edges, and comes before the bail-out below, so a real mouse
+    // taking over mid-hold can't strand it.
+    if (down(BTN.L3)) l3Shift = !!pressed[BTN.VIEW];
+    if (l3Shift && pressed[BTN.L3]) viewComboUsed = true;   // a View + L3 hold is a combo: no map / Research Station
+    setShift(!!pressed[BTN.L3] && l3Shift);
+    setFade(!!pressed[BTN.L3] && !l3Shift);
 
     const anyInput = pressed.some(Boolean) || lx || ly || rx || ry || lt || rt;
     if (anyInput) setActive(true);
@@ -711,7 +725,7 @@ const GamepadInput = (() => {
         TOP_PANELS.some(({ panel, cls }) => document.getElementById(panel)?.classList.contains(cls));
       const inGame  = !openMenu();
       if (inGame && topOpen && typeof closeOtherTopPanels === 'function') closeOtherTopPanels(null);
-      // Over a selection (a whole line picked with L3 + A, say) B deletes
+      // Over a selection (a whole line picked with View + L3 + A, say) B deletes
       // it, as Delete does; anywhere else on the map it lets it go.
       else if (inGame && overCanvas() && typeof InputManager !== 'undefined'
                && !InputManager.state.selectedTool && InputManager.selectionUnderCursor?.()) InputManager.deleteSelection();

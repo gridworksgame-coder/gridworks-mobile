@@ -189,6 +189,11 @@ const BuildingSpriteCache = (() => {
     if (type === T.NUCLEARREACTOR) return 8;
     if (type === T.LIGHTNINGROD || type === T.LIGHTNINGROD2 || type === T.LIGHTNINGROD3) return 3;   // rendered spires stand well over their footprints
     if (type === T.COOLINGTOWER) return 2;
+    // The rendered City Hall (_hallArt): its 52 m frame at 1/3 stands 2.25
+    // tiles over the lot's top edge (clock tower, roof, flag, beacon) and 1.3
+    // past each side. With one tile the cached bitmap sheared the tower off
+    // just above the clock (Pierce: "tip of city halls all glitchy").
+    if (type === T.GOVBUILDING) return 3;
     if (type === T.COOLINGTOWER2) return 3;   // rendered: the fan deck stands over the top edge
     if (type === T.CRYOPLANT) return 3;             // rendered: the cold box stands over the top edge
     if (type === T.ELECTROLYZER) return 3;          // rendered: the separator columns' shadows past the east edge
@@ -217,6 +222,8 @@ const BuildingSpriteCache = (() => {
     // Rendered Hyperion Station: its halls, masts and pylons stand up past
     // the north edge, the pylons' shadows past the east one.
     if (type === T.NATIONALGRID) return 5;
+    // Rendered Company HQ: the main tower's crown and spire stand ~12 tiles over its top edge.
+    if (type === T.COMPANYHQ) return 13;
     // Rendered advanced nuclear chain: the reprocessing stack stands six tiles
     // over its top edge, the reactor's vent stack and steam generators three.
     if (type === T.REPROCESSOR) return 7;
@@ -225,6 +232,70 @@ const BuildingSpriteCache = (() => {
     // Rendered fusion chain: shadows off the coils, stacks and spheres.
     if (type === T.FUSIONFUELPLANT || type === T.HULKINGFUSIONREACTOR || type === T.ADVFUSIONREACTOR || type === T.MHDRING || type === T.HE3SEPARATOR || type === T.TRITIUMBREEDER) return 2;
     return _wide.has(type) ? 2 : MX;
+  }
+  const _ext = new Map();
+  function _artKey(e) {
+    if (typeof IND_ART_LAYOUT === 'undefined') return null;
+    const sub = e.commercialSubtype;
+    if (sub === 'cornerstore') return 'cst0';                  // park-menu COMMERCIAL or house-request HOUSE (see _artMargin)
+    if (e.type === T.HOUSE) return typeof _HOME_ART_KEY !== 'undefined' && _HOME_ART_KEY[sub] || null;
+    if (e.type === T.COMMERCIAL) return sub === 'cornerstore' ? 'cst0' : (typeof _COM_ART_KEY !== 'undefined' && _COM_ART_KEY[sub]) || null;
+    return typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type] || null;
+  }
+  function extent(e) {
+    const w = e.width || 1, h = e.height || 1, ck = e.type + '|' + (e.commercialSubtype || '') + '|' + w + 'x' + h;
+    let v = _ext.get(ck);
+    if (v) return v;
+    const m = _margin(e.type), key = _artKey(e), L = key && IND_ART_LAYOUT[key], f = L && L.frame, r = L && L.rect;
+    if (f && r) {
+      const mx = (f[1] - f[0]) / w, my = (f[3] - f[2]) / h;
+      v = { l: Math.max(m, Math.ceil((f[0] - r[0]) / mx + 0.25)), r: Math.max(m, Math.ceil((r[1] - f[1]) / mx + 0.25)),
+            t: Math.max(m, Math.ceil((r[3] - f[3]) / my + 0.25)), b: Math.max(m, Math.ceil((f[2] - r[2]) / my + 0.25)) };
+    } else v = { l: m, r: m, t: m, b: m };
+    _ext.set(ck, v);
+    return v;
+  }
+  // The most any rendered picture reaches past its footprint, each side, at
+  // 2 m a tile (every Blender layout's scale), plus that footprint: how far
+  // past the screen the entity loop has to look for anchors. Computed once.
+  let _reach = null;
+  function reach() {
+    if (_reach) return _reach;
+    _reach = { l: 0, r: 0, t: 0, b: 0 };
+    if (typeof IND_ART_LAYOUT !== 'undefined') for (const L of Object.values(IND_ART_LAYOUT)) {
+      const f = L && L.frame, r = L && L.rect; if (!f || !r) continue;
+      const fw = (f[1] - f[0]) / 2, fh = (f[3] - f[2]) / 2;
+      _reach.l = Math.max(_reach.l, Math.ceil((f[0] - r[0]) / 2) + 1);
+      _reach.r = Math.max(_reach.r, Math.ceil((r[1] - f[1]) / 2 + fw) + 1);
+      _reach.t = Math.max(_reach.t, Math.ceil((r[3] - f[3]) / 2) + 1);
+      _reach.b = Math.max(_reach.b, Math.ceil((f[2] - r[2]) / 2 + fh) + 1);
+    }
+    return _reach;
+  }
+  const _cover = new Map();
+  function coverTop(e) {
+    if (!e) return 0;
+    const sub = e.commercialSubtype || '', w = e.width || 1, h = e.height || 1;
+    const ck = e.type + '|' + sub + '|' + w + 'x' + h;
+    let v = _cover.get(ck);
+    if (v !== undefined) return v;
+    v = 0;
+    let key = null;
+    if (typeof IND_ART_LAYOUT !== 'undefined') {
+      // A corner store is a COMMERCIAL from the park menu or a HOUSE from a
+      // house request; both draw the cst art (_cornerArtTry). As a HOUSE it
+      // found no key, kept the one-tile margin and its roof deck was cut off
+      // (Pierce's Lucky Mart, with the cell tower behind showing through).
+      if (sub === 'cornerstore') key = 'cst0';
+      else if (e.type === T.HOUSE) key = typeof _HOME_ART_KEY !== 'undefined' && _HOME_ART_KEY[sub];
+      else if (e.type === T.COMMERCIAL) key = sub === 'cornerstore' ? 'cst0' : (typeof _COM_ART_KEY !== 'undefined' && _COM_ART_KEY[sub]);
+      else if (typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type]) key = _GOV_ART_KEY[e.type];
+    }
+    const L = key && IND_ART_LAYOUT[key], f = L && L.frame, r = L && L.rect;
+    if (f && r) v = Math.max(0, (r[3] - f[3]) / ((f[3] - f[2]) / h));
+    else { const m = _margin(e.type); v = m >= 2 ? m : 0; }
+    _cover.set(ck, v);
+    return v;
   }
   const MAX_DIM = 2048;
   const entries = new Map();   // entity -> { cv, cx, zoom, scale, at, seen }
@@ -872,7 +943,174 @@ const BuildingSpriteCache = (() => {
     }
   }
 
-  return { eligible, draw, beginFrame, endFrame, clear, useCache, stats, setPinned, prebake };
+  return { eligible, draw, beginFrame, endFrame, clear, useCache, stats, setPinned, prebake, coverTop, extent, reach };
+})();
+
+// ── Occlusion fade ───────────────────────────────────────────────────
+// The rendered buildings stand up north over whatever is behind them. While
+// the player is doing something there (placing, bulldozing, moving a
+// building, a building's panel open) every building whose picture covers
+// that spot fades back, and the hidden building's footprint is outlined.
+// Holding Alt fades every tall building at once. Plain hovering never fades
+// anything, so sweeping the mouse over downtown doesn't flicker.
+const OcclusionFade = (() => {
+  const FADED = 0.3;          // alpha a faded building settles at
+  const RATE = 1 / 0.2;       // full fade in 0.2 s
+  const MIN_COVER = 1.5;      // tiles of north overhang before a building counts as one that hides things
+  const alpha = new Map();    // entity -> { a, target, seen }
+  let focus = [];             // [{ c0, r0, c1, r1, self }] tiles, ends exclusive
+  let xray = false, lastT = 0, frame = 0;
+  let hidden = [];            // focus entities found under a faded building this frame
+  let layer = null, lg = null;
+  // Hold C and hover: the building whose picture is under the mouse fades,
+  // whatever its height (Pierce: "holding down c and hovering over what
+  // building to fade"). Where two overlap there, the front one.
+  let cHeld = false, cTarget = null;
+  const _typing = e => e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable]');
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Alt') { xray = true; e.preventDefault(); }
+    if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey && !_typing(e)) cHeld = true;
+  });
+  window.addEventListener('keyup', e => {
+    if (e.key === 'Alt') { xray = false; e.preventDefault(); }   // keeps Chrome from focusing its menu
+    if (e.code === 'KeyC') cHeld = false;
+  });
+  window.addEventListener('blur', () => { xray = false; cHeld = false; });
+
+  // The frontmost building whose picture covers tile (hc, hr): anchors up to
+  // the biggest footprint left / above it and the tallest overhang below it.
+  function _pickAt(hc, hr) {
+    if (!GridManager.inBounds(hc, hr)) return null;
+    const R = BuildingSpriteCache.reach(), mf = typeof _maxFootprint === 'function' ? _maxFootprint() : { w: 16, h: 16 };
+    let best = null, bestKey = -Infinity;
+    const seen = new Set();
+    for (let r = hr - mf.h; r <= hr + R.t; r++) {
+      for (let c = hc - mf.w; c <= hc; c++) {
+        const e = GridManager.getEntity(c, r);
+        if (!e || seen.has(e) || e.col !== c || e.row !== r || !BuildingSpriteCache.eligible(e.type)) continue;
+        seen.add(e);
+        const w = e.width || 1, h = e.height || 1, top = Math.ceil(BuildingSpriteCache.coverTop(e));
+        if (hc < e.col || hc >= e.col + w || hr < e.row - top || hr >= e.row + h) continue;
+        const key = e.row + h;                                    // drawn later = in front
+        if (key > bestKey) { bestKey = key; best = e; }
+      }
+    }
+    return best;
+  }
+
+  function _rect(c, r, w, h, self) { return { c0: c, r0: r, c1: c + (w || 1), r1: r + (h || 1), self: self || null }; }
+
+  function _gather(s) {
+    focus = [];
+    if (!s) return;
+    if (s.dragEntity) {
+      const d = s.dragEntity;
+      focus.push(_rect(s.hoverCol - (s.dragOffsetC || 0), s.hoverRow - (s.dragOffsetR || 0), d.width, d.height, d));
+    } else if (s.selectedTool && s.selectedTool !== T.PATHTOOL) {
+      const ga = s.ghostAnchor && s.ghostAnchor.tool === s.selectedTool ? s.ghostAnchor : null;
+      const def = s.selectedTool === 'delete' ? null : EntityDefs[s.selectedTool];
+      focus.push(_rect(ga ? ga.col : s.hoverCol, ga ? ga.row : s.hoverRow, def && def.width, def && def.height));
+    }
+    const sel = new Set();
+    if (typeof EntityInfoPanel !== 'undefined' && EntityInfoPanel.isOpen() && EntityInfoPanel.target) sel.add(EntityInfoPanel.target);
+    if (typeof InspectionPanel !== 'undefined' && InspectionPanel.isOpen() && InspectionPanel.target) sel.add(InspectionPanel.target);
+    if (s.selectedHouse) sel.add(s.selectedHouse);
+    if (s.selectedSubstation) sel.add(s.selectedSubstation);
+    if (s.selectedLightningRod) sel.add(s.selectedLightningRod);
+    for (const e of sel) if (e && e.col !== undefined) focus.push(_rect(e.col, e.row, e.width, e.height, e));
+  }
+
+  function beginFrame(inputState, t) {
+    frame++;
+    const now = performance.now();
+    lastT = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0;
+    const dt = lastT; lastT = now;
+    _gather(inputState);
+    cTarget = cHeld && inputState ? _pickAt(inputState.hoverCol, inputState.hoverRow) : null;
+    hidden = [];
+    // Ease every tracked building toward last frame's target; drop the ones
+    // that are back to solid and no longer wanted faded.
+    for (const [e, st] of alpha) {
+      const step = RATE * dt * (1 - FADED);
+      st.a = st.target < st.a ? Math.max(st.target, st.a - step) : Math.min(st.target, st.a + step);
+      if (st.seen !== frame - 1 && st.a >= 1) alpha.delete(e);
+    }
+    return focus.length > 0 || xray || !!cTarget || alpha.size > 0;
+  }
+
+  // The alpha to draw this building at this frame (1 = solid).
+  function alphaFor(e) {
+    const top = BuildingSpriteCache.coverTop(e);
+    let want = e === cTarget ? FADED : 1;
+    if (want === 1 && top >= MIN_COVER) {
+      if (xray) want = FADED;
+      else if (focus.length) {
+        // What the picture covers beyond its own footprint: its columns, the
+        // rows north of it up to the top of the picture.
+        const c0 = e.col, c1 = e.col + (e.width || 1), r1 = e.row, r0 = e.row - Math.ceil(top);
+        for (const f of focus) {
+          if (f.self === e) continue;
+          if (f.c0 < c1 && f.c1 > c0 && f.r0 < r1 && f.r1 > r0) { want = FADED; if (f.self) hidden.push(f); }
+        }
+      }
+    }
+    let st = alpha.get(e);
+    if (!st) {
+      if (want === 1) return 1;
+      alpha.set(e, st = { a: 1, target: want, seen: frame });
+    }
+    st.target = want; st.seen = frame;
+    return st.a;
+  }
+
+  // Draw one building through a screen-sized layer and lay it down at `a`,
+  // so everything it draws (its bitmap, its moving parts, glows) fades
+  // together. The renderers draw to the global ctx; it is swapped like
+  // BuildingSpriteCache._bake does.
+  function drawFaded(e, x, y, a, m, W, H, fn) {
+    if (!layer) { layer = document.createElement('canvas'); lg = layer.getContext('2d'); }
+    if (layer.width !== W || layer.height !== H) { layer.width = W; layer.height = H; }
+    // Screen box of the picture: its full reach each side, plus a tile.
+    const X = BuildingSpriteCache.extent(e);
+    const wx0 = x - (X.l + 1) * TILE, wy0 = y - (X.t + 1) * TILE;
+    const wx1 = x + ((e.width || 1) + X.r + 1) * TILE, wy1 = y + ((e.height || 1) + X.b + 1) * TILE;
+    const sx0 = Math.max(0, Math.floor(m.a * wx0 + m.e)), sy0 = Math.max(0, Math.floor(m.d * wy0 + m.f));
+    const sx1 = Math.min(W, Math.ceil(m.a * wx1 + m.e)), sy1 = Math.min(H, Math.ceil(m.d * wy1 + m.f));
+    if (sx1 <= sx0 || sy1 <= sy0) return;
+    lg.setTransform(1, 0, 0, 1, 0, 0);
+    lg.globalAlpha = 1; lg.globalCompositeOperation = 'source-over';
+    lg.clearRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+    lg.setTransform(m);
+    const main = ctx;
+    ctx = lg;
+    try { fn(); } finally { ctx = main; }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = a; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(layer, sx0, sy0, sx1 - sx0, sy1 - sy0, sx0, sy0, sx1 - sx0, sy1 - sy0);
+    ctx.restore();
+  }
+
+  // Over everything: the outline of a selected building that sits behind a
+  // faded one, so its shape reads through.
+  function renderHidden(m) {
+    if (!hidden.length) return;
+    ctx.save();
+    ctx.setTransform(m);
+    const z = Camera.zoom || 1;
+    ctx.lineWidth = 2 / z;
+    ctx.setLineDash([6 / z, 4 / z]);
+    ctx.strokeStyle = 'rgba(120,220,255,0.9)';
+    const done = new Set();
+    for (const f of hidden) {
+      if (done.has(f.self)) continue; done.add(f.self);
+      ctx.strokeRect(f.c0 * TILE, f.r0 * TILE, (f.c1 - f.c0) * TILE, (f.r1 - f.r0) * TILE);
+    }
+    ctx.restore();
+  }
+
+  return { beginFrame, alphaFor, drawFaded, renderHidden, get xray() { return xray; } };
 })();
 
 // ── Fixture sprite cache (zoomed out) ────────────────────────────────
@@ -2219,6 +2457,7 @@ RenderSystem.render = function (t, inputState) {
       const _useSprites = BuildingSpriteCache.useCache(_gfxLv);
       const _worldM = ctx.getTransform();
       const _frameNow = performance.now();
+      const _fadeOn = OcclusionFade.beginFrame(inputState, t);
       const _markOutages = typeof OutageWatch !== 'undefined' && OutageWatch.anyFlagged();
       let _eligibleSeen = 0, _liveBuildingMs = 0;
       _outageMarked.length = 0;
@@ -2283,7 +2522,12 @@ RenderSystem.render = function (t, inputState) {
             if (e.col + (e.width || 1) <= vcS || e.col >= vcE ||
                 e.row + (e.height || 1) <= vrS || e.row >= vrE) continue;
             _eligibleSeen++;
-            if (_useSprites) {
+            const _fa = _fadeOn ? OcclusionFade.alphaFor(e) : 1;
+            if (_fa < 0.999) {
+              OcclusionFade.drawFaded(e, x, y, _fa, _worldM, DW, DH, _useSprites
+                ? () => BuildingSpriteCache.draw(e, x, y, t, _frameNow, _gfxLv, _worldM, DW, DH)
+                : () => renderEntityAt(e, x, y, t));
+            } else if (_useSprites) {
               // DW/DH, not W/H: _worldM (and therefore the sprite's screen
               // position inside draw()) is in device pixels.
               BuildingSpriteCache.draw(e, x, y, t, _frameNow, _gfxLv, _worldM, DW, DH);
@@ -2307,6 +2551,7 @@ RenderSystem.render = function (t, inputState) {
       }
       if (_bpRows !== null) _bpRows.end();
       BuildingSpriteCache.endFrame(_frameNow, _eligibleSeen, _liveBuildingMs, _gfxLv);
+      if (_fadeOn) OcclusionFade.renderHidden(_worldM);
       FixtureCache.endFrame(_frameNow);
       _entMs += performance.now() - _t0; }
 

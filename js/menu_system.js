@@ -2277,14 +2277,6 @@ const MenuSystem = (() => {
   return { init, showConfirm, updateLoadButtonVisibility };   // mobile: refresh after bundled saves import
 })();
 
-// Version labels (main menu, pause footer) read package.json — the same
-// number electron-builder stamps on the exe — so they can't drift from it.
-// The text baked into index.html is only the fallback if the fetch fails.
-fetch('package.json', { cache: 'no-store' })
-  .then(r => r.json())
-  .then(p => { if (p.version) document.querySelectorAll('.gw-version').forEach(el => { el.textContent = `v${p.version}`; }); })
-  .catch(() => {});
-
 // ═══════════════════════════════════════════════════════════════════
 // ZONE SYSTEM
 // ═══════════════════════════════════════════════════════════════════

@@ -1013,15 +1013,213 @@ const FishingSystem = (() => {
     }
   }
 
-  function _drawRope(ctx) {
+  // ── Tackle textures ──────────────────────────────────────────────
+  // Small procedural tiles, painted once into offscreen canvases and used as
+  // CanvasPatterns: speckled cork for the grips, a twill carbon weave for the
+  // blank, brushed metal for the reel seat. A seeded RNG keeps them the same
+  // every run. Built lazily; if there is no DOM (tests) they stay null and
+  // the rod falls back to flat colours.
+  let _tex = null;
+  function _rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+  function _makeTex(w, h, paint) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    paint(c.getContext('2d'), w, h); return c;
+  }
+  function _textures(ctx) {
+    if (_tex !== null) return _tex;
+    _tex = false;
+    if (typeof document === 'undefined') return _tex;
+    try {
+      const cork = _makeTex(24, 24, (g, w, h) => {
+        const r = _rng(7);
+        g.fillStyle = '#c99a5c'; g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 90; i++) {                       // mottled tones
+          const t = r();
+          g.fillStyle = t < 0.4 ? 'rgba(150,100,50,0.35)' : t < 0.75 ? 'rgba(225,185,120,0.4)' : 'rgba(110,70,35,0.45)';
+          g.beginPath(); g.ellipse(r() * w, r() * h, 0.6 + r() * 1.6, 0.4 + r() * 1.0, r() * Math.PI, 0, Math.PI * 2); g.fill();
+        }
+        for (let i = 0; i < 26; i++) {                       // dark pits
+          g.fillStyle = `rgba(70,40,18,${0.45 + r() * 0.4})`;
+          g.fillRect(Math.floor(r() * w), Math.floor(r() * h), 1, 1);
+        }
+      });
+      const carbon = _makeTex(8, 8, (g) => {
+        // 2x2 twill: alternating light/dark diagonal tows on near-black blue.
+        g.fillStyle = '#14202c'; g.fillRect(0, 0, 8, 8);
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+          const k = ((x >> 1) + (y >> 1)) & 1;
+          const lit = ((x + y) & 3) < 2;
+          g.fillStyle = k ? (lit ? '#3a5a78' : '#24384c') : (lit ? '#2c4258' : '#1a2a3a');
+          g.fillRect(x, y, 1, 1);
+        }
+      });
+      const metal = _makeTex(16, 4, (g, w, h) => {
+        const r = _rng(3);
+        for (let x = 0; x < w; x++) {
+          const v = 120 + Math.floor(r() * 70);
+          g.fillStyle = `rgb(${v},${v + 6},${v + 14})`; g.fillRect(x, 0, 1, h);
+        }
+      });
+      _tex = {
+        cork:   ctx.createPattern(cork, 'repeat'),
+        carbon: ctx.createPattern(carbon, 'repeat'),
+        metal:  ctx.createPattern(metal, 'repeat'),
+      };
+    } catch (_e) { _tex = false; }
+    return _tex;
+  }
+  // Align a pattern with the rod (so the weave and brushing run along it)
+  // and shrink it so its texels sit under a world pixel.
+  function _alignPat(pat, x, y, ang, scale) {
+    if (!pat || !pat.setTransform || typeof DOMMatrix === 'undefined') return pat;
+    pat.setTransform(new DOMMatrix().translateSelf(x, y).rotateSelf(ang * 180 / Math.PI).scaleSelf(scale, scale));
+    return pat;
+  }
+
+  // Monofilament line: a faint dark edge so it reads over bright water, a
+  // thin pale-green core, and a hairline glint. Used for the slack line,
+  // the cast throw and the run up the rod guides.
+  function _strokeLine(ctx, w, alpha) {
+    const a = alpha === undefined ? 1 : alpha;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = `rgba(10,20,20,${0.22 * a})`; ctx.lineWidth = w + 0.6; ctx.stroke();
+    ctx.strokeStyle = `rgba(205,228,200,${0.7 * a})`; ctx.lineWidth = w; ctx.stroke();
+    ctx.strokeStyle = `rgba(255,255,255,${0.35 * a})`; ctx.lineWidth = Math.max(0.25, w * 0.3); ctx.stroke();
+  }
+
+  // The float is a pre-rendered sprite: a sphere shaded per pixel (soft
+  // key light, sky fill, clear-coat reflection with fresnel), painted red
+  // over white with a thin moulded seam, and a mottled, lightly worn paint
+  // texture. Rendered once at SPR px and drawn scaled, so it costs one
+  // drawImage a frame. Viewed from above-front, matching the game camera.
+  const BOB_SPR = 64;
+  let _bobSprite = null;
+  function _bobberSprite() {
+    if (_bobSprite !== null) return _bobSprite;
+    _bobSprite = false;
+    if (typeof document === 'undefined') return _bobSprite;
+    try {
+      const S = BOB_SPR, c = document.createElement('canvas'); c.width = c.height = S;
+      const g = c.getContext('2d'), img = g.createImageData(S, S), d = img.data;
+      const rnd = _rng(29);
+      // Value noise for paint mottling and wear.
+      const N = 16, grid = []; for (let i = 0; i < N * N; i++) grid.push(rnd());
+      const vn = (u, v) => {
+        const x = ((u % N) + N) % N, y = ((v % N) + N) % N, x0 = Math.floor(x), y0 = Math.floor(y);
+        const fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+        const G = (i, j) => grid[((j + N) % N) * N + ((i + N) % N)];
+        return (G(x0, y0) * (1 - sx) + G(x0 + 1, y0) * sx) * (1 - sy) + (G(x0, y0 + 1) * (1 - sx) + G(x0 + 1, y0 + 1) * sx) * sy;
+      };
+      const tilt = 0.55;                              // camera looks down at ~30° from overhead
+      const ct = Math.cos(tilt), st = Math.sin(tilt);
+      const L = [-0.45, -0.55, 0.7], Ll = Math.hypot(...L); L[0] /= Ll; L[1] /= Ll; L[2] /= Ll;
+      const H = [L[0], L[1], L[2] + 1], Hl = Math.hypot(...H); H[0] /= Hl; H[1] /= Hl; H[2] /= Hl;
+      const R = S / 2 - 1.5, cx = S / 2, cy = S / 2;
+      for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+        let acc = [0, 0, 0, 0];
+        for (const [ox, oy] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {   // 4x AA
+          const nx = (px + ox - cx) / R, ny = (py + oy - cy) / R, rr = nx * nx + ny * ny;
+          if (rr > 1) continue;
+          const nz = Math.sqrt(1 - rr);
+          // Object-space up (float's axis) is screen-up tilted toward the viewer.
+          const up = -ny * ct + nz * st;
+          const lon = Math.atan2(nx, nz * ct + ny * st);
+          const isRed = up > 0.035, seam = Math.abs(up) < 0.035;
+          const m = vn(lon * 5 + 3, up * 7) * 0.6 + vn(lon * 14, up * 18) * 0.4;     // mottling
+          const wear = vn(lon * 9 + 7, up * 11 + 5);
+          let base;
+          if (seam) base = [0.16, 0.15, 0.15];
+          else if (isRed) {
+            base = [0.74 + m * 0.08, 0.05 + m * 0.025, 0.03 + m * 0.015];
+            if (wear > 0.9 && up < 0.35) base = [0.5, 0.12, 0.08];               // worn, faded patches
+          } else base = [0.80 + m * 0.06, 0.80 + m * 0.06, 0.77 + m * 0.05];
+          const ndl = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+          const sky = 0.5 + 0.5 * (-ny * 0.6 + nz * 0.4);                         // fill from the sky above
+          const diff = ndl * 0.95, amb = 0.18 + sky * 0.22;
+          const ndh = Math.max(0, nx * H[0] + ny * H[1] + nz * H[2]);
+          const fres = 0.04 + 0.96 * Math.pow(1 - nz, 5);
+          const rough = seam ? 0.3 : 1 - wear * 0.35;
+          const spec = Math.pow(ndh, 90 * rough) * 1.4 * rough + Math.pow(ndh, 12) * 0.06;
+          const envR = fres * (0.35 * sky), occl = 0.75 + 0.25 * nz;
+          for (let k = 0; k < 3; k++) {
+            const skyCol = [0.62, 0.78, 0.95][k];
+            acc[k] += (base[k] * (diff + amb * [0.9, 0.95, 1.08][k]) * occl + spec + envR * skyCol);
+          }
+          acc[3] += 1;
+        }
+        const i = (py * S + px) * 4;
+        if (acc[3] === 0) { d[i + 3] = 0; continue; }
+        for (let k = 0; k < 3; k++) {
+          const v = acc[k] / acc[3];
+          d[i + k] = Math.round(255 * Math.min(1, Math.pow(v / (1 + v * 0.25), 1 / 2.2)));      // soft tonemap + gamma
+        }
+        d[i + 3] = Math.round(255 * acc[3] / 4);
+      }
+      g.putImageData(img, 0, 0);
+      _bobSprite = c;
+    } catch (_e) { _bobSprite = false; }
+    return _bobSprite;
+  }
+
+  // Draws the float at (x, y), radius r. `wet` (0..1) sinks the belly into
+  // the water. Returns the stem-tip point where the line ties on.
+  function _drawBobber(ctx, x, y, r, wet) {
+    ctx.save();
+    // Soft contact shadow (on land) or darkened water under it.
+    const sh = ctx.createRadialGradient(x + r * 0.35, y + r * 0.8, 0, x + r * 0.35, y + r * 0.8, r * 1.3);
+    sh.addColorStop(0, wet ? 'rgba(5,25,40,0.35)' : 'rgba(0,0,0,0.3)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sh; ctx.beginPath(); ctx.ellipse(x + r * 0.35, y + r * 0.8, r * 1.3, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Stem: a slim dark quill with a fluorescent orange sight tip, lit on one side.
+    const bx = x - r * 0.08, by = y - r * 0.75, sx = x - r * 0.15, sy = y - r * 1.95;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#26221e'; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(sx, sy); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 0.3;
+    ctx.beginPath(); ctx.moveTo(bx - 0.25, by); ctx.lineTo(sx - 0.25, sy + 0.6); ctx.stroke();
+    ctx.strokeStyle = '#e8641c'; ctx.lineWidth = 1.0;
+    ctx.beginPath(); ctx.moveTo(sx + (bx - sx) * 0.22, sy + (by - sy) * 0.22); ctx.lineTo(sx, sy); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,200,140,0.7)'; ctx.lineWidth = 0.3;
+    ctx.beginPath(); ctx.moveTo(sx - 0.25 + (bx - sx) * 0.2, sy + (by - sy) * 0.2); ctx.lineTo(sx - 0.2, sy + 0.2); ctx.stroke();
+
+    // The ball.
+    const spr = _bobberSprite();
+    if (spr) {
+      const pad = r * 2 * (BOB_SPR / (BOB_SPR - 3));
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(spr, x - pad / 2, y - pad / 2, pad, pad);
+    } else {
+      ctx.fillStyle = '#b81e14'; ctx.beginPath(); ctx.arc(x, y, r, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = '#e8e8e2'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI); ctx.fill();
+    }
+
+    // Sitting in the water: the belly fades into the water colour below a
+    // soft waterline, with a faint meniscus glint where the surface meets it.
+    if (wet) {
+      const wl = y + r * (0.45 - 0.3 * wet);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x - r * 1.5, wl, r * 3, r * 2); ctx.clip();
+      const wg = ctx.createLinearGradient(0, wl, 0, y + r);
+      wg.addColorStop(0, `rgba(38,96,120,${0.45 * wet})`); wg.addColorStop(1, `rgba(28,78,100,${0.9 * wet})`);
+      ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(x, y, r + 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      const hw = Math.sqrt(Math.max(0, r * r - (wl - y) * (wl - y)));
+      ctx.strokeStyle = `rgba(230,245,250,${0.45 * wet})`; ctx.lineWidth = 0.45;
+      ctx.beginPath(); ctx.ellipse(x, wl, hw * 1.12, r * 0.16, 0, 0.1, Math.PI - 0.1); ctx.stroke();
+    }
+    ctx.restore();
+    return { x: sx, y: sy };
+  }
+
+  function _drawRope(ctx, endX, endY) {
     if (!ropePos) return;
     ctx.save();
-    ctx.strokeStyle = 'rgba(225,240,255,0.75)';
-    ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(ropePos[0].x, ropePos[0].y);
-    for (let i = 1; i < ROPE_POINTS; i++) ctx.lineTo(ropePos[i].x, ropePos[i].y);
-    ctx.stroke();
+    for (let i = 1; i < ROPE_POINTS - 1; i++) ctx.lineTo(ropePos[i].x, ropePos[i].y);
+    const last = ropePos[ROPE_POINTS - 1];
+    ctx.lineTo(endX === undefined ? last.x : endX, endY === undefined ? last.y : endY);
+    _strokeLine(ctx, 1.1);
     ctx.restore();
   }
 
@@ -1065,49 +1263,105 @@ const FishingSystem = (() => {
     ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(bx + 3, by + 4); ctx.quadraticCurveTo(cx + 3, cy + 4, tipX + 3, tipY + 4); ctx.stroke();
 
-    // Blank: graphite, tapering from the foregrip to the tip, lit along one edge.
-    seg(0.42, 1, 2.6, 1.0, '#26384a', 8);
-    seg(0.42, 1, 0.9, 0.35, 'rgba(170,200,230,0.55)', 8);
+    const tex = _textures(ctx);
+    const carbon = tex ? _alignPat(tex.carbon, bx, by, ang, 0.35) : '#26384a';
+    const cork   = tex ? _alignPat(tex.cork,   bx, by, ang, 0.3)  : '#c99a5c';
+    const metal  = tex ? _alignPat(tex.metal,  bx, by, ang, 0.3)  : '#3a3f46';
+    // Shade a stretch like a round tube: dark rim on the shadow side, a
+    // sheen on the lit side (light comes from the upper left).
+    const lit = (nx * -0.7 + ny * -0.7) >= 0 ? 1 : -1;
+    const tube = (u0, u1, w0, w1, n) => {
+      const off = (u, w) => { const p = at(u); return p; };
+      for (const [side, f, col] of [[-lit, 0.32, 'rgba(0,0,0,0.38)'], [lit, 0.28, 'rgba(255,255,255,0.32)']]) {
+        ctx.strokeStyle = col;
+        for (let k = 0; k < n; k++) {
+          const ua = u0 + (u1 - u0) * k / n, ub = u0 + (u1 - u0) * (k + 1) / n;
+          const w = w0 + (w1 - w0) * (k + 0.5) / n;
+          const p = off(ua), q = off(ub), d = side * w * f;
+          ctx.lineWidth = w * 0.28;
+          ctx.beginPath(); ctx.moveTo(p.x + p.nx * d, p.y + p.ny * d); ctx.lineTo(q.x + q.nx * d, q.y + q.ny * d); ctx.stroke();
+        }
+      }
+    };
+
+    // Blank: carbon weave, tapering from the foregrip to the tip, tube-shaded.
+    seg(0.42, 1, 2.6, 1.0, '#0e161e', 8);                 // dark core so the edges hold
+    seg(0.42, 1, 2.2, 0.8, carbon, 8);
+    tube(0.42, 1, 2.4, 0.9, 8);
+    // Gold trim wrap just above the foregrip and a hook keeper.
+    seg(0.43, 0.455, 2.8, 2.8, '#c8962a', 1);
+    seg(0.455, 0.462, 2.8, 2.8, '#1a1a1a', 1);
 
     // Line from the reel up through the guides to the tip.
     const reel = at(0.33);
-    ctx.strokeStyle = 'rgba(230,240,250,0.45)'; ctx.lineWidth = 0.5;
     ctx.beginPath(); ctx.moveTo(reel.x + reel.nx * 4, reel.y + reel.ny * 4);
     for (const u of [0.5, 0.64, 0.77, 0.88, 1]) { const g = at(u); ctx.lineTo(g.x + g.nx * (u < 1 ? 1.4 : 0), g.y + g.ny * (u < 1 ? 1.4 : 0)); }
-    ctx.stroke();
+    _strokeLine(ctx, 0.45, 0.7);
 
-    // Guides: a red thread wrap and a little silver ring standing off the blank.
+    // Guides: a red thread wrap with gold tipping and a silver ring standing off the blank.
     for (const [u, r, w] of [[0.5, 0.95, 2.4], [0.64, 0.8, 2.0], [0.77, 0.68, 1.7], [0.88, 0.58, 1.4]]) {
       const g = at(u);
       ctx.lineCap = 'butt';
       ctx.strokeStyle = '#b8322a'; ctx.lineWidth = w;               // thread wrap: a thin band round the blank
-      ctx.beginPath(); ctx.moveTo(g.x - g.tx * 0.45, g.y - g.ty * 0.45); ctx.lineTo(g.x + g.tx * 0.45, g.y + g.ty * 0.45); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(g.x - g.tx * 0.55, g.y - g.ty * 0.55); ctx.lineTo(g.x + g.tx * 0.55, g.y + g.ty * 0.55); ctx.stroke();
+      ctx.strokeStyle = '#e0b040'; ctx.lineWidth = w;
+      for (const s of [-0.6, 0.6]) { ctx.beginPath(); ctx.moveTo(g.x + g.tx * s, g.y + g.ty * s); ctx.lineTo(g.x + g.tx * (s * 1.25), g.y + g.ty * (s * 1.25)); ctx.stroke(); }
       ctx.lineCap = 'round';
-      ctx.strokeStyle = '#d8dde2'; ctx.lineWidth = 0.45;
+      ctx.strokeStyle = '#2a2e34'; ctx.lineWidth = 0.75;            // ring frame
       ctx.beginPath(); ctx.arc(g.x + g.nx * 1.3, g.y + g.ny * 1.3, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#e8eef4'; ctx.lineWidth = 0.35;            // polished insert
+      ctx.beginPath(); ctx.arc(g.x + g.nx * 1.3, g.y + g.ny * 1.3, r, Math.PI, Math.PI * 1.8); ctx.stroke();
     }
     const tip = at(1);
-    ctx.fillStyle = '#f2e4a8'; ctx.beginPath(); ctx.arc(tip.x, tip.y, 1.1, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2a2e34'; ctx.beginPath(); ctx.arc(tip.x, tip.y, 1.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f2e4a8'; ctx.beginPath(); ctx.arc(tip.x, tip.y, 0.7, 0, Math.PI * 2); ctx.fill();
 
-    // Foregrip (cork), reel seat (metal), main grip (cork with rings), butt cap.
-    seg(0.36, 0.43, 3.6, 3.2, '#c99a5c', 2);
-    seg(0.27, 0.36, 3.4, 3.4, '#3a3f46', 2);
-    seg(0.29, 0.34, 1.0, 1.0, 'rgba(220,226,232,0.6)', 1);
-    seg(0.02, 0.27, 4.4, 3.8, '#c99a5c', 4);
-    ctx.strokeStyle = 'rgba(110,70,30,0.45)'; ctx.lineWidth = 0.6;
-    for (let u = 0.05; u < 0.26; u += 0.035) { const p = at(u); ctx.beginPath(); ctx.moveTo(p.x + p.nx * 2.1, p.y + p.ny * 2.1); ctx.lineTo(p.x - p.nx * 2.1, p.y - p.ny * 2.1); ctx.stroke(); }
-    seg(0.0, 0.025, 4.8, 4.8, '#2a2a2e', 1);
+    // Foregrip (cork), reel seat (brushed metal with a gold lock nut),
+    // main grip (cork with burl rings), rubber butt cap.
+    seg(0.36, 0.43, 3.6, 3.2, '#8a5a2a', 2);
+    seg(0.36, 0.43, 3.2, 2.8, cork, 2);
+    tube(0.36, 0.43, 3.4, 3.0, 2);
+    seg(0.27, 0.36, 3.4, 3.4, '#22262c', 2);
+    seg(0.27, 0.36, 3.0, 3.0, metal, 2);
+    tube(0.27, 0.36, 3.2, 3.2, 2);
+    seg(0.345, 0.36, 3.8, 3.8, '#c8962a', 1);
+    seg(0.29, 0.34, 0.8, 0.8, 'rgba(240,244,248,0.55)', 1);
+    seg(0.02, 0.27, 4.4, 3.8, '#8a5a2a', 4);
+    seg(0.02, 0.27, 4.0, 3.4, cork, 4);
+    tube(0.02, 0.27, 4.2, 3.6, 4);
+    for (const [u, col] of [[0.09, '#3a2a1a'], [0.105, '#c8962a'], [0.2, '#3a2a1a']]) {   // burl-cork rings
+      const p = at(u); ctx.strokeStyle = col; ctx.lineWidth = 0.7; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(p.x + p.nx * 2.1, p.y + p.ny * 2.1); ctx.lineTo(p.x - p.nx * 2.1, p.y - p.ny * 2.1); ctx.stroke();
+    }
+    ctx.lineCap = 'round';
+    seg(0.0, 0.03, 4.8, 4.8, '#1c1c20', 1);
+    seg(0.005, 0.02, 2.0, 2.0, 'rgba(255,255,255,0.18)', 1);
 
-    // Spinning reel, hung off the seat: foot, body, spool and crank.
+    // Spinning reel, hung off the seat: foot, body, spool wound with line, crank.
     const rx = reel.x + reel.nx * 4.6, ry = reel.y + reel.ny * 4.6;
-    ctx.strokeStyle = '#3a3f46'; ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#22262c'; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.moveTo(reel.x, reel.y); ctx.lineTo(rx, ry); ctx.stroke();
-    ctx.fillStyle = '#4a5058'; ctx.beginPath(); ctx.arc(rx, ry, 3.2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#c8ced6'; ctx.beginPath(); ctx.arc(rx, ry, 2.1, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#e8eef4'; ctx.beginPath(); ctx.arc(rx - 0.6, ry - 0.6, 0.8, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#2a2e34'; ctx.lineWidth = 0.9;
+    ctx.strokeStyle = '#8a929c'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(reel.x, reel.y); ctx.lineTo(rx, ry); ctx.stroke();
+    let rg = ctx.createRadialGradient(rx - 1.2, ry - 1.2, 0.3, rx, ry, 3.4);
+    rg.addColorStop(0, '#7a8694'); rg.addColorStop(0.6, '#3c4652'); rg.addColorStop(1, '#1a2028');
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(rx, ry, 3.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#b8322a'; ctx.beginPath(); ctx.arc(rx, ry, 2.5, 0, Math.PI * 2); ctx.fill();   // red spool lip
+    ctx.fillStyle = '#c8e070'; ctx.beginPath(); ctx.arc(rx, ry, 2.0, 0, Math.PI * 2); ctx.fill();   // wound line
+    ctx.strokeStyle = 'rgba(80,110,30,0.6)'; ctx.lineWidth = 0.3;
+    for (const rr of [0.8, 1.3, 1.75]) { ctx.beginPath(); ctx.arc(rx, ry, rr, 0, Math.PI * 2); ctx.stroke(); }
+    rg = ctx.createRadialGradient(rx - 0.3, ry - 0.3, 0.1, rx, ry, 0.8);
+    rg.addColorStop(0, '#f4f8fc'); rg.addColorStop(1, '#6a7480');
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(rx, ry, 0.75, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 0.4;
+    ctx.beginPath(); ctx.arc(rx, ry, 3.0, Math.PI * 1.05, Math.PI * 1.55); ctx.stroke();
+    ctx.strokeStyle = '#1a1e24'; ctx.lineWidth = 1.0;
     ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - reel.tx * 3.6, ry - reel.ty * 3.6); ctx.stroke();
-    ctx.fillStyle = '#d8a040'; ctx.beginPath(); ctx.arc(rx - reel.tx * 3.6, ry - reel.ty * 3.6, 0.9, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#9aa4ae'; ctx.lineWidth = 0.35;
+    ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - reel.tx * 3.6, ry - reel.ty * 3.6); ctx.stroke();
+    rg = ctx.createRadialGradient(rx - reel.tx * 3.6 - 0.3, ry - reel.ty * 3.6 - 0.3, 0.1, rx - reel.tx * 3.6, ry - reel.ty * 3.6, 1.1);
+    rg.addColorStop(0, '#f0c878'); rg.addColorStop(1, '#7a4a1a');   // wooden knob
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(rx - reel.tx * 3.6, ry - reel.ty * 3.6, 1.05, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
@@ -1229,12 +1483,10 @@ const FishingSystem = (() => {
       const hy = tip.y + (bobber.y - tip.y) * t - arcLift;
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(220,235,255,0.75)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.lineTo(hx, hy); ctx.stroke();
-      ctx.beginPath(); ctx.arc(hx, hy, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ff5040'; ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 0.6; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.lineTo(hx, hy - 3.5 * 1.95);
+      _strokeLine(ctx, 1.1);
       ctx.restore();
+      _drawBobber(ctx, hx, hy, 3.5, 0);
       _drawRodToward(ctx, castStartX, castStartY, bobber.x, bobber.y);
       return;
     }
@@ -1246,8 +1498,6 @@ const FishingSystem = (() => {
       const pulling = phase === 'result' && resultGood;
       const hookPos = pulling ? _resultPullPos() : { x: b.x, y: b.y + bob };
 
-      _drawRope(ctx);
-
       ctx.save();
       if (!pulling) {
         const ripple = (_ambientClock / 900) % 1;
@@ -1255,16 +1505,13 @@ const FishingSystem = (() => {
         ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.arc(b.x, b.y + 4, 6 + ripple * 10, 0, Math.PI * 2); ctx.stroke();
       }
-
-      ctx.beginPath(); ctx.arc(hookPos.x, hookPos.y, 4.5, Math.PI, 0, false);
-      ctx.fillStyle = '#ff5040'; ctx.fill();
-      ctx.beginPath(); ctx.arc(hookPos.x, hookPos.y, 4.5, 0, Math.PI, false);
-      ctx.fillStyle = '#f0f0f0'; ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.7;
-      ctx.beginPath(); ctx.arc(hookPos.x, hookPos.y, 4.5, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = '#c04030'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(hookPos.x - 1.5, hookPos.y - 5); ctx.lineTo(hookPos.x - 1.5, hookPos.y - 8); ctx.stroke();
       ctx.restore();
+
+      // The line ties onto the float's stem; a bite drags it lower in the water.
+      const R = 4.5;
+      _drawRope(ctx, hookPos.x - R * 0.15, hookPos.y - R * 1.95);
+      const wet = pulling ? 0 : phase === 'bite' || phase === 'minigame' ? 1 : 0.6;
+      _drawBobber(ctx, hookPos.x, hookPos.y, R, wet);
 
       // The rod bows toward the line: a little while waiting, trembling on a
       // bite, hauled right over through the reel-in, easing as it comes out.

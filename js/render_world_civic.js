@@ -1769,7 +1769,7 @@ const PARK_TREE_PALETTES = [
   { dk: '#6a3a52', md: '#b0608a', lt: '#f0a8cc', blossom: true },
 ];
 // The same Blender trees as the wild ones (_treePhotoSprites, with their
-// autumn, bare and blossom looks and the same cast shadow), sized so the
+// autumn, bare and blossom looks and their ground layer), sized so the
 // crown spans about what the drawn one did. A park tree has no tile of its
 // own, so `speck` stands in for one: it picks the variant and when in the
 // year this tree turns. pal 2 is the ornamental cherry: in blossom whenever
@@ -1777,24 +1777,6 @@ const PARK_TREE_PALETTES = [
 // whenever image fills are off (a park drawn into a canvas that is read
 // back must not be tainted under file://).
 const _parkTreeSeasonVis = new Map();
-// The tree renders are 900x1200 and a park tree is drawn ~35 px tall, so
-// each is resized once (high quality, off the main thread) to a small
-// bitmap and drawn from that: cheaper every frame and no shimmer from the
-// 30x shrink. The full image is used until the bitmap is ready. Nothing is
-// read back, so it's fine under file://.
-const _parkTreeSmall = new Map();
-function _parkTreeImg(img) {
-  let en = _parkTreeSmall.get(img);
-  if (en) return en.bm || img;
-  en = { bm: null };
-  _parkTreeSmall.set(img, en);
-  if (typeof createImageBitmap === 'function') {
-    const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-    if (w && h) createImageBitmap(img, { resizeWidth: Math.round(160 * w / h), resizeHeight: 160, resizeQuality: 'high' })
-      .then(bm => { en.bm = bm; }).catch(() => {});
-  }
-  return img;
-}
 function _drawParkTree(bx, by, r, s, pal, sway, speck = 0) {
   const vi = Math.abs(Math.floor(speck * 7.31 + pal * 3)) % 4;
   const base = _treePhotoSprites[vi];
@@ -1805,24 +1787,22 @@ function _drawParkTree(bx, by, r, s, pal, sway, speck = 0) {
     let vis = _parkTreeSeasonVis.get(speck + ':' + pal);
     if (!vis) { if (_parkTreeSeasonVis.size > 600) _parkTreeSeasonVis.clear(); vis = {}; _parkTreeSeasonVis.set(speck + ':' + pal, vis); }
     const looks = _seasonLayers(vis, st);
-    const dispH = r * 3.1, dispW = dispH * _TREE_PHOTO_ASPECT, k = dispH / 42;
-    // cast shadow down-right, flat on the ground, thinner when bare
-    let leaf = 0;
-    for (const [ls, w] of looks) leaf += w * (ls.state === 2 ? 0.4 : 1);
-    const dk = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
-    const a0 = ctx.globalAlpha;
-    ctx.globalAlpha = a0 * _TREE_SHADOW_ALPHA * leaf * (1 - dk * 0.68);
-    ctx.drawImage(_treeShadowSprites[0], bx - _TREE_SHADOW_AX * k, by - _TREE_SHADOW_AY * k, _TREE_SHADOW_W * k, _TREE_SHADOW_H * k);
-    ctx.globalAlpha = a0;
+    // M: px a metre; a wild tree of scale 1 (M = _FLORA_M) was drawn r = 13.5
+    const M = _FLORA_M * _FLORA_TREE_K * r / 13.5;
+    let bare = 0;
+    for (const [ls, w] of looks) if (ls.state === 2) bare += w;
+    const a0 = ctx.globalAlpha, gnd = _treeGroundSprites[0][vi];
+    if (bare < 1) { ctx.globalAlpha = a0 * (1 - bare); _floraDraw(gnd[0], bx, by, M); }
+    if (bare > 0) { ctx.globalAlpha = a0 * bare; _floraDraw(gnd[1].loaded ? gnd[1] : gnd[0], bx, by, M); }
     ctx.save();
     ctx.translate(bx, by);
-    ctx.rotate(sway / (40 * Math.max(0.5, s)));
+    ctx.rotate(sway / (60 * Math.max(0.5, s)));
     for (const [ls, w] of looks) {
       const sp = ls.state === 2 ? _treeWinterSprites[vi] : ls.state === 1 ? _treeAutumnSprites[vi][ls.tint]
                : ls.state === 3 ? _blossomSprite(vi, ls.tint) : null;
-      const img = _parkTreeImg(sp && sp.loaded ? sp : base);
+      const img = sp && sp.loaded ? sp : base;
       ctx.globalAlpha = a0 * w;
-      ctx.drawImage(img, -_TREE_PHOTO_ANCHOR_X * dispW, -_TREE_PHOTO_ANCHOR_Y * dispH, dispW, dispH);
+      _floraDraw(img, 0, 0, M);
     }
     ctx.restore();
     ctx.globalAlpha = a0;
@@ -8550,8 +8530,10 @@ function renderBush(e, px, py, t) {
     const flowering = h1 < 0.22;
     const scale = 0.85 + h2 * 0.3;
 
-    const bx0 = cx + sway * 0.4, by0 = cy;
-    const baseR = 7.5 * scale;
+    // The bush's foot is at the tile's centre (jittered); seen from the
+    // buildings' camera its mass sits a little above it.
+    const bx0 = cx + sway * 0.4, by0 = cy - 7 * scale;
+    const baseR = 9 * scale;
     const baseAlpha = prog > 0 ? 0.6 : 1;
     const _looks = _seasonLayers(e, _seasonState(e.col, e.row, false));
 
@@ -8594,14 +8576,6 @@ function renderBush(e, px, py, t) {
       ctx.save();
       ctx.globalAlpha = baseAlpha * _detailT;
 
-      // Ground contact shadow
-      ctx.save();
-      ctx.globalAlpha *= 0.25;
-      ctx.fillStyle = '#000';
-      ctx.beginPath();
-      ctx.ellipse(cx + 2, cy + 9 * scale, 10.5 * scale, 3.5 * scale, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
 
       // Bushes use the photo-rendered Blender variants once loaded (same
       // source geometry-nodes plant as the trees, cropped to an overhead
@@ -8614,13 +8588,17 @@ function renderBush(e, px, py, t) {
       const _bi = Math.floor(h2 * 4111) % _bushPhotoSprites.length;
       const photoOn = !!(_bushPhotoSprites[_bi] && _bushPhotoSprites[_bi].loaded);
       if (photoOn) {
-        const a0 = ctx.globalAlpha;
+        // ground layer (its cast shadow, thinner when bare), then the bush
+        const a0 = ctx.globalAlpha, M = _FLORA_M * _FLORA_BUSH_K * scale, gnd = _bushGroundSprites[_bi];
+        let wBare = 0;
+        for (const [_bushSeason, w] of _looks) if (_bushSeason.state === 2) wBare += w;
+        if (wBare < 1) { ctx.globalAlpha = a0 * (1 - wBare); _floraDraw(gnd[0], cx, cy, M); }
+        if (wBare > 0) { ctx.globalAlpha = a0 * wBare; _floraDraw(gnd[1].loaded ? gnd[1] : gnd[0], cx, cy, M); }
         for (const [_bushSeason, w] of _looks) {
           const _bSeason = _bushSeason.state === 2 ? _bushWinterSprites[_bi] : _bushSeason.state === 1 ? _bushAutumnSprites[_bi] : null;
           const photo = _bSeason && _bSeason.loaded ? _bSeason : _bushPhotoSprites[_bi];
-          const dispW = 24 * scale, dispH = dispW;
           ctx.globalAlpha = a0 * w;
-          ctx.drawImage(photo, bx0 - _BUSH_PHOTO_ANCHOR_X * dispW, by0 - _BUSH_PHOTO_ANCHOR_Y * dispH, dispW, dispH);
+          _floraDraw(photo, cx + sway * 0.4, cy, M);
         }
         ctx.globalAlpha = a0;
       } else {
@@ -8725,105 +8703,131 @@ const _treeSpriteCache = new Map();
 const _TREE_SPRITE_PAD  = 55;
 const _TREE_SPRITE_SIZE = 110;
 
-// Photo-rendered deciduous tree variants (Blender geometry-nodes tree, 4
-// randomized shape variants, rendered on a tilt matching the game's camera
-// angle). Replaces the procedural deciduous canopy below. Anchor fractions
-// were measured in Blender by projecting each tree's world-space trunk base
-// through the render camera.
-const _TREE_PHOTO_ANCHOR_X = 0.50;
-const _TREE_PHOTO_ANCHOR_Y = 0.84;
-const _TREE_PHOTO_ASPECT   = 900 / 1200; // source render width / height
-const _treePhotoSprites = ['a', 'b', 'c', 'd'].map(k => {
-  const img = new Image();
-  img.loaded = false;
-  img.onload = () => { img.loaded = true; };
-  img.src = `img/tree_var_${k}.png`;
-  return img;
-});
-
-// Photo-rendered conifer variants (Blender geometry-nodes fir sapling, 3
-// randomized shape variants, same render rig/tilt as the deciduous set
-// above). Replaces the procedural stacked-tier conifer canopy below.
-const _FIR_PHOTO_ANCHOR_X = 0.50;
-const _FIR_PHOTO_ANCHOR_Y = 0.90;
-const _FIR_PHOTO_ASPECT   = 900 / 1200; // source render width / height
-const _firPhotoSprites = ['a', 'b', 'c'].map(k => {
-  const img = new Image();
-  img.loaded = false;
-  img.onload = () => { img.loaded = true; };
-  img.src = `img/fir_var_${k}.png`;
-  return img;
-});
-
-// Seasonal versions of the three sets above, made from the same renders by
-// scripts/make_seasonal_trees.py so every tree keeps its own shape through
-// the year: three autumn colourways per deciduous tree, a bare winter one,
-// snow on the firs, and autumn and winter bushes (the berries stay on).
-// Which one a tree shows comes from Seasons.foliage() and the snow on the
-// ground (FrostSystem) against that tree's own hash: see _seasonalPhoto.
+// Wild trees and bushes, built and rendered in Blender by
+// scripts/render_trees.py with the buildings' camera, sun and finish (30 deg
+// tilt, ground true, 1 m = 20 world px, sun upper left): broadleaf a-d, fir
+// a-c, willow a-c, bush a-f, every season rendered from the same model.
+// Each plant is two images: the plant itself (swayed round its foot) and
+// its ground layer (soil mound and roots, and its cast shadow, baked and
+// darkened like the buildings'; a thinner one for bare winter crowns).
+// TREE_ART_LAYOUT gives each image's rect [x0, x1, v0, v1] in metres from
+// the plant's foot (v up the screen): pasted from the script's output
+// ("blender stuff"/tree_layout.json); re-paste it after a re-render.
+// (img/bush_var_* in img/ itself are the old renders, still used by the
+// zone ground's GroundPlants.)
+const TREE_ART_LAYOUT = {
+  bush_var_a: [-0.665, 0.648, -0.499, 0.856],
+  bush_var_a_autumn: [-0.665, 0.648, -0.499, 0.856],
+  bush_var_a_ground: [-0.873, 0.981, -1.04, 1.043],
+  bush_var_a_ground_winter: [-0.873, 0.981, -1.04, 1.043],
+  bush_var_a_winter: [-0.644, 0.648, -0.457, 0.856],
+  bush_var_b: [-0.726, 0.732, -0.354, 0.937],
+  bush_var_b_autumn: [-0.726, 0.732, -0.354, 0.937],
+  bush_var_b_ground: [-0.934, 1.024, -1.083, 1.146],
+  bush_var_b_ground_winter: [-0.934, 1.024, -1.083, 1.146],
+  bush_var_b_winter: [-0.726, 0.732, -0.333, 0.896],
+  bush_var_c: [-0.682, 0.651, -0.59, 0.764],
+  bush_var_c_autumn: [-0.682, 0.651, -0.59, 0.764],
+  bush_var_c_ground: [-0.891, 0.984, -1.049, 0.951],
+  bush_var_c_ground_winter: [-0.891, 0.984, -1.049, 0.951],
+  bush_var_c_winter: [-0.62, 0.651, -0.59, 0.743],
+  bush_var_d: [-0.72, 0.613, -0.57, 0.846],
+  bush_var_d_autumn: [-0.72, 0.613, -0.57, 0.846],
+  bush_var_d_ground: [-0.929, 1.03, -1.049, 1.055],
+  bush_var_d_ground_winter: [-0.929, 1.03, -1.049, 1.055],
+  bush_var_d_winter: [-0.679, 0.509, -0.57, 0.846],
+  bush_var_e: [-0.603, 0.627, -0.492, 0.904],
+  bush_var_e_autumn: [-0.603, 0.627, -0.492, 0.904],
+  bush_var_e_ground: [-0.811, 1.043, -1.033, 1.112],
+  bush_var_e_ground_winter: [-0.811, 1.043, -1.033, 1.112],
+  bush_var_e_winter: [-0.561, 0.627, -0.492, 0.904],
+  bush_var_f: [-0.669, 0.644, -0.478, 0.917],
+  bush_var_f_autumn: [-0.669, 0.644, -0.478, 0.917],
+  bush_var_f_ground: [-0.877, 0.977, -1.02, 1.105],
+  bush_var_f_ground_winter: [-0.877, 0.977, -1.02, 1.105],
+  bush_var_f_winter: [-0.669, 0.644, -0.478, 0.855],
+  fir_var_a: [-1.226, 1.107, -1.067, 2.808],
+  fir_var_a_ground: [-1.434, 2.191, -2.505, 2.995],
+  fir_var_a_winter: [-1.226, 1.107, -1.067, 2.808],
+  fir_var_b: [-1.029, 1.033, -0.908, 3.071],
+  fir_var_b_ground: [-1.238, 2.283, -2.741, 3.259],
+  fir_var_b_winter: [-1.029, 1.033, -0.908, 3.071],
+  fir_var_c: [-1.363, 1.262, -0.902, 2.66],
+  fir_var_c_ground: [-1.571, 2.054, -2.423, 2.868],
+  fir_var_c_winter: [-1.363, 1.262, -0.902, 2.66],
+  tree_var_a: [-1.502, 1.664, -0.182, 3.089],
+  tree_var_a_autumn_amber: [-1.502, 1.664, -0.182, 3.089],
+  tree_var_a_autumn_crimson: [-1.502, 1.664, -0.182, 3.089],
+  tree_var_a_autumn_gold: [-1.502, 1.664, -0.182, 3.089],
+  tree_var_a_ground: [-1.711, 2.852, -2.723, 3.277],
+  tree_var_a_ground_winter: [-1.711, 2.852, -2.723, 3.277],
+  tree_var_a_winter: [-1.336, 1.644, -0.182, 2.881],
+  tree_var_b: [-1.26, 1.198, -0.153, 3.242],
+  tree_var_b_autumn_amber: [-1.26, 1.198, -0.153, 3.242],
+  tree_var_b_autumn_crimson: [-1.26, 1.198, -0.153, 3.242],
+  tree_var_b_autumn_gold: [-1.26, 1.198, -0.153, 3.242],
+  tree_var_b_ground: [-1.469, 2.677, -2.924, 3.43],
+  tree_var_b_ground_winter: [-1.469, 2.677, -2.924, 3.43],
+  tree_var_b_winter: [-1.094, 1.073, -0.153, 3.18],
+  tree_var_c: [-1.713, 1.641, -0.171, 3.1],
+  tree_var_c_autumn_amber: [-1.713, 1.641, -0.171, 3.1],
+  tree_var_c_autumn_crimson: [-1.713, 1.641, -0.171, 3.1],
+  tree_var_c_autumn_gold: [-1.713, 1.641, -0.171, 3.1],
+  tree_var_c_ground: [-1.922, 2.849, -2.796, 3.308],
+  tree_var_c_ground_winter: [-1.922, 2.849, -2.796, 3.308],
+  tree_var_c_winter: [-1.547, 1.495, -0.171, 3.037],
+  tree_var_d: [-1.572, 1.553, -0.248, 3.106],
+  tree_var_d_autumn_amber: [-1.572, 1.553, -0.248, 3.106],
+  tree_var_d_autumn_crimson: [-1.572, 1.553, -0.248, 3.106],
+  tree_var_d_autumn_gold: [-1.572, 1.553, -0.248, 3.106],
+  tree_var_d_ground: [-1.781, 2.865, -2.998, 3.293],
+  tree_var_d_ground_winter: [-1.781, 2.865, -2.998, 3.293],
+  tree_var_d_winter: [-1.406, 1.386, -0.165, 2.814],
+  willow_var_a: [-1.843, 1.845, -1.519, 3.294],
+  willow_var_a_autumn: [-1.843, 1.845, -1.519, 3.294],
+  willow_var_a_ground: [-2.051, 2.97, -3.227, 3.481],
+  willow_var_a_ground_winter: [-2.051, 2.97, -3.227, 3.481],
+  willow_var_a_winter: [-1.78, 1.762, -1.519, 3.189],
+  willow_var_b: [-2.036, 2.006, -1.683, 3.276],
+  willow_var_b_autumn: [-2.036, 2.006, -1.683, 3.276],
+  willow_var_b_ground: [-2.244, 2.985, -3.245, 3.463],
+  willow_var_b_ground_winter: [-2.244, 2.985, -3.245, 3.463],
+  willow_var_b_winter: [-1.994, 1.902, -1.641, 3.234],
+  willow_var_c: [-1.708, 1.688, -1.449, 3.239],
+  willow_var_c_autumn: [-1.708, 1.688, -1.449, 3.239],
+  willow_var_c_ground: [-1.917, 2.875, -3.22, 3.447],
+  willow_var_c_ground_winter: [-1.917, 2.875, -3.22, 3.447],
+  willow_var_c_winter: [-1.646, 1.625, -1.365, 3.176]
+};
+const _FLORA_DIR = 'img/flora/';
+const _floraImg = (name) => { const img = new Image(); img.loaded = false; img.key = name; img.onload = () => { img.loaded = true; }; img.src = _FLORA_DIR + name + '.png'; return img; };
+// Draws a flora image with its foot at (fx, fy), M px to the metre. False
+// when it isn't there yet.
+function _floraDraw(img, fx, fy, M) {
+  const r = img && img.loaded && TREE_ART_LAYOUT[img.key];
+  if (!r) return false;
+  ctx.drawImage(img, fx + r[0] * M, fy - r[3] * M, (r[1] - r[0]) * M, (r[3] - r[2]) * M);
+  return true;
+}
+const _FLORA_M = 20 * (TILE / 40);   // px a metre at scale 1, as the buildings
+// The models are drawn smaller than modelled (a uniform scale: a smaller tree,
+// same camera and shadow), so a wood stays about as open as it was.
+const _FLORA_TREE_K = 0.75, _FLORA_BUSH_K = 0.9;
+const _treePhotoSprites  = ['a', 'b', 'c', 'd'].map(k => _floraImg(`tree_var_${k}`));
+const _firPhotoSprites   = ['a', 'b', 'c'].map(k => _floraImg(`fir_var_${k}`));
+const _treeAutumnSprites = ['a', 'b', 'c', 'd'].map(k => ['gold', 'amber', 'crimson'].map(c => _floraImg(`tree_var_${k}_autumn_${c}`)));
+const _treeWinterSprites = ['a', 'b', 'c', 'd'].map(k => _floraImg(`tree_var_${k}_winter`));
+const _firWinterSprites  = ['a', 'b', 'c'].map(k => _floraImg(`fir_var_${k}_winter`));
+const _willowPhotoSprites  = ['a', 'b', 'c'].map(k => _floraImg(`willow_var_${k}`));
+const _willowAutumnSprites = ['a', 'b', 'c'].map(k => _floraImg(`willow_var_${k}_autumn`));
+const _willowWinterSprites = ['a', 'b', 'c'].map(k => _floraImg(`willow_var_${k}_winter`));
+// ground layers by tree kind (0 broadleaf, 1 fir, 2 willow): [in leaf, bare]
+const _treeGroundSprites = [
+  ['a', 'b', 'c', 'd'].map(k => [_floraImg(`tree_var_${k}_ground`), _floraImg(`tree_var_${k}_ground_winter`)]),
+  ['a', 'b', 'c'].map(k => { const g = _floraImg(`fir_var_${k}_ground`); return [g, g]; }),
+  ['a', 'b', 'c'].map(k => [_floraImg(`willow_var_${k}_ground`), _floraImg(`willow_var_${k}_ground_winter`)]),
+];
 const _seasonImg = (src) => { const img = new Image(); img.loaded = false; img.onload = () => { img.loaded = true; }; img.src = src; return img; };
-const _treeAutumnSprites = ['a', 'b', 'c', 'd'].map(k => ['gold', 'amber', 'crimson'].map(c => _seasonImg(`img/tree_var_${k}_autumn_${c}.png`)));
-const _treeWinterSprites = ['a', 'b', 'c', 'd'].map(k => _seasonImg(`img/tree_var_${k}_winter.png`));
-const _firWinterSprites  = ['a', 'b', 'c'].map(k => _seasonImg(`img/fir_var_${k}_winter.png`));
-// Weeping willows, built and rendered by scripts/render_willows.py to the
-// same spec as the trees above (900×1200, same tilt, foot at 1019 px down),
-// with gold autumn and bare winter looks from make_seasonal_trees.py.
-const _WILLOW_PHOTO_ANCHOR_X = 0.50;
-const _WILLOW_PHOTO_ANCHOR_Y = 1019 / 1200;
-const _WILLOW_PHOTO_ASPECT   = 900 / 1200;
-const _willowPhotoSprites  = ['a', 'b', 'c'].map(k => _seasonImg(`img/willow_var_${k}.png`));
-const _willowAutumnSprites = ['a', 'b', 'c'].map(k => _seasonImg(`img/willow_var_${k}_autumn.png`));
-const _willowWinterSprites = ['a', 'b', 'c'].map(k => _seasonImg(`img/willow_var_${k}_winter.png`));
-// The soil every tree grows out of (scripts/tree_base_png.py, from a Poly
-// Haven soil scan): a mound with root flares, drawn under the tree, and its
-// front lip, drawn over the foot of the trunk so the trunk goes into the
-// ground instead of standing on it. Four of each, 128×56 = 4× world size,
-// the trunk's foot at (64, 24).
-const _treeBaseSprites = ['a', 'b', 'c', 'd'].map(k => _seasonImg(`img/tree_base_${k}.png`));
-const _treeBaseLips    = ['a', 'b', 'c', 'd'].map(k => _seasonImg(`img/tree_base_${k}_lip.png`));
-const _TREE_BASE_W = 32, _TREE_BASE_H = 14, _TREE_BASE_AY = 24 / 56;
-
-// Cast shadows: the sun is in the upper left (as for the buildings'
-// ContactShadow, which drops 6 px down-right), so each tree throws a soft
-// canopy-shaped pool to the lower right of its foot, with the trunk's
-// shadow running into it. One pre-blurred sprite per kind (broadleaf 0,
-// fir 1, willow 2), built once on a plain canvas (no images, so nothing to
-// taint under file://) and drawn with one drawImage per tree; the canvas
-// filter is used only here, at build time, with a gradient fallback.
-const _TREE_SHADOW_W = 46, _TREE_SHADOW_H = 30;        // world px of the sprite (at scale 1)
-const _TREE_SHADOW_AX = 8, _TREE_SHADOW_AY = 8;        // the trunk's foot inside it
-const _treeShadowSprites = [0, 1, 2].map(kind => {
-  const S = 4, c = document.createElement('canvas');
-  c.width = _TREE_SHADOW_W * S; c.height = _TREE_SHADOW_H * S;
-  const g = c.getContext('2d');
-  g.scale(S, S);
-  let blurred = false;
-  try { g.filter = 'blur(2.2px)'; blurred = g.filter && g.filter !== 'none'; } catch (_) {}
-  const ax = _TREE_SHADOW_AX, ay = _TREE_SHADOW_AY;
-  const blob = (x, y, rx, ry, rot, a) => {
-    g.save(); g.translate(x, y); g.rotate(rot); g.scale(rx, ry);
-    if (blurred) g.fillStyle = `rgba(0,0,0,${a})`;
-    else { const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1); gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.6, `rgba(0,0,0,${a * 0.8})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; }
-    g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
-  };
-  // trunk shadow: a soft band from the foot toward the canopy's pool
-  g.save(); g.strokeStyle = 'rgba(0,0,0,0.8)'; g.lineCap = 'round'; g.lineWidth = 2.2;
-  g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + (kind === 1 ? 8 : 9), ay + 3); g.stroke(); g.restore();
-  if (kind === 1) {          // fir: a long narrow spire
-    blob(ax + 17, ay + 7, 13, 5.5, 0.38, 0.85);
-    blob(ax + 12, ay + 4.5, 7, 4.5, 0.38, 0.6);
-  } else if (kind === 2) {   // willow: wide and ragged, drooping round its foot
-    blob(ax + 16, ay + 8, 15, 10, 0.2, 0.8);
-    blob(ax + 9, ay + 9, 8, 6, 0, 0.55);
-    blob(ax + 25, ay + 11, 6, 5, 0, 0.5);
-  } else {                   // broadleaf: a lumpy round crown
-    blob(ax + 18, ay + 7, 12, 8.5, 0.25, 0.85);
-    blob(ax + 12, ay + 10, 6.5, 5, 0, 0.6);
-    blob(ax + 25, ay + 5, 6, 5, 0, 0.55);
-  }
-  return c;
-});
-const _TREE_SHADOW_ALPHA = 0.42;   // peak in full daylight (ContactShadow uses 0.52 for solid buildings)
 
 // Which tree grows on a tile, from the land (TerrainSystem): 2 a willow on
 // the banks of rivers and lakes, 1 a fir up on high, dry and rocky ground,
@@ -8849,8 +8853,8 @@ function _treeKind(e) {
   e._treeKind = kind; e._treeKindVer = tv;
   return kind;
 }
-const _bushAutumnSprites = ['a', 'b', 'c', 'd', 'e', 'f'].map(k => _seasonImg(`img/bush_var_${k}_autumn.png`));
-const _bushWinterSprites = ['a', 'b', 'c', 'd', 'e', 'f'].map(k => _seasonImg(`img/bush_var_${k}_winter.png`));
+const _bushAutumnSprites = ['a', 'b', 'c', 'd', 'e', 'f'].map(k => _floraImg(`bush_var_${k}_autumn`));
+const _bushWinterSprites = ['a', 'b', 'c', 'd', 'e', 'f'].map(k => _floraImg(`bush_var_${k}_winter`));
 // Flat colours for the zoomed-out silhouettes, to match.
 const _AUTUMN_FLAT  = ['#c99a2c', '#c8681e', '#a8281c'];
 const _BARE_FLAT    = '#6e5e54';
@@ -8874,14 +8878,15 @@ function _blossomSprite(vi, tint) {
   g.globalCompositeOperation = 'source-atop';
   let seed = 7919 + vi * 131 + tint * 17;
   const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-  const cols = _BLOSSOM_PETALS[tint], r0 = w * 0.011;
+  const cols = _BLOSSOM_PETALS[tint], r0 = h * 0.008;
+  const rc = TREE_ART_LAYOUT[base.key], yMax = rc ? h * Math.min(1, (rc[3] - 1.0) / (rc[3] - rc[2])) : h * 0.62;
   for (let i = 0; i < 900; i++) {
-    const x = rnd() * w, y = rnd() * h * 0.62;               // the canopy, not the trunk below it
+    const x = rnd() * w, y = rnd() * yMax;                   // the canopy, not the trunk below it
     g.globalAlpha = 0.65 + rnd() * 0.35;
     g.fillStyle = cols[Math.floor(rnd() * cols.length)];
     g.beginPath(); g.arc(x, y, r0 * (0.6 + rnd() * 0.9), 0, Math.PI * 2); g.fill();
   }
-  c.loaded = true;
+  c.loaded = true; c.key = base.key;
   return (_blossomSprites[key] = c);
 }
 
@@ -8927,24 +8932,11 @@ function _seasonLayers(e, st) {
   return [[v.prev, 1 - k], [v.cur, k]];
 }
 
-// Photo-rendered bush variants — same Blender tree generator, scaled down
-// and shot from a steeper overhead angle cropped to just the canopy mass so
-// no trunk is visible, giving a rounded shrub silhouette instead of a small
-// tree. Anchor sits mid-canopy (not the bottom edge) since renderBush's own
-// ground shadow is drawn separately below the sprite.
-// a/b/c carry baked-in berries (red/blue/gold); d/e/f are the plain
-// no-berry canopy — kept as separate variants (not a toggle) so roughly
-// half of all bushes read as berry bushes and half as plain, per-tile via
-// the same hash used to pick among them.
-const _BUSH_PHOTO_ANCHOR_X = 0.5;
-const _BUSH_PHOTO_ANCHOR_Y = 0.65;
-const _bushPhotoSprites = ['a', 'b', 'c', 'd', 'e', 'f'].map(k => {
-  const img = new Image();
-  img.loaded = false;
-  img.onload = () => { img.loaded = true; };
-  img.src = `img/bush_var_${k}.png`;
-  return img;
-});
+// Bushes (render_trees.py, see TREE_ART_LAYOUT): a/b/c carry berries (red,
+// blue, gold) that stay on through the winter, d/e/f are plain (fresh green,
+// dark glossy, blue-grey), so about half of all bushes are berry bushes.
+const _bushPhotoSprites = ['a', 'b', 'c', 'd', 'e', 'f'].map(k => _floraImg(`bush_var_${k}`));
+const _bushGroundSprites = ['a', 'b', 'c', 'd', 'e', 'f'].map(k => [_floraImg(`bush_var_${k}_ground`), _floraImg(`bush_var_${k}_ground_winter`)]);
 
 function _drawTreeFoliageStatic(targetCtx, cx, cy, py, scale, isConifer, shapeSeed) {
   // Synthetic col/row stand-in for the real tile position, derived from the
@@ -9136,16 +9128,13 @@ function renderTree(e, px, py, t) {
       if (isConifer) {
         // Trunk stub, then two stacked triangle tiers — still 2 fills
         // total, but reads as a layered pine instead of one flat wedge.
-        ctx.fillStyle = '#4a3018';
-        ctx.fillRect(cx - 1.3 * scale, cy + 8 * scale, 2.6 * scale, 5 * scale);
+        // (seen from the buildings' camera: a spire rising from a round skirt
+        // of boughs round the foot; m = px a metre)
+        const m = _FLORA_M * _FLORA_TREE_K * scale;
         ctx.beginPath();
-        ctx.moveTo(cx, cy - 15 * scale);
-        ctx.lineTo(cx - 10 * scale, cy + 10 * scale);
-        ctx.lineTo(cx + 10 * scale, cy + 10 * scale);
-        ctx.closePath();
-        ctx.moveTo(cx, cy - 6 * scale);
-        ctx.lineTo(cx - 7 * scale, cy + 10 * scale);
-        ctx.lineTo(cx + 7 * scale, cy + 10 * scale);
+        ctx.moveTo(cx, cy - 2.6 * m);
+        ctx.lineTo(cx - 0.95 * m, cy + 0.1 * m);
+        ctx.quadraticCurveTo(cx, cy + 0.9 * m, cx + 0.95 * m, cy + 0.1 * m);
         ctx.closePath();
         const a0 = ctx.globalAlpha;
         for (const [_season, w] of _looks) {
@@ -9157,14 +9146,16 @@ function renderTree(e, px, py, t) {
         // Trunk stub + a lumpy 3-lobe canopy (three overlapping circles)
         // instead of one perfect ellipse — same 2-colour, 2-fill budget as
         // the conifer above, but reads as foliage clumps, not a disc.
+        // (the crown seen from the buildings' camera, up over the foot)
+        const m = _FLORA_M * _FLORA_TREE_K * scale * (isWillow ? 1.15 : 1);
         ctx.fillStyle = '#4a3018';
-        ctx.fillRect(cx - 1.3 * scale, cy + 5 * scale, 2.6 * scale, 6 * scale);
+        ctx.fillRect(cx - 0.07 * m, cy - 0.7 * m, 0.14 * m, 0.7 * m);
         ctx.beginPath();
-        ctx.ellipse(cx - 5.5 * scale, cy - 3 * scale, 7 * scale, 6 * scale, 0, 0, Math.PI * 2);
-        ctx.moveTo(cx + 5.5 * scale + 7 * scale, cy - 3 * scale);
-        ctx.ellipse(cx + 5.5 * scale, cy - 3 * scale, 7 * scale, 6 * scale, 0, 0, Math.PI * 2);
-        ctx.moveTo(cx + 7 * scale, cy - 9 * scale);
-        ctx.ellipse(cx, cy - 9 * scale, 7.5 * scale, 6.5 * scale, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx - 0.5 * m, cy - 1.45 * m, 0.7 * m, 0.62 * m, 0, 0, Math.PI * 2);
+        ctx.moveTo(cx + 0.5 * m + 0.7 * m, cy - 1.5 * m);
+        ctx.ellipse(cx + 0.5 * m, cy - 1.5 * m, 0.7 * m, 0.62 * m, 0, 0, Math.PI * 2);
+        ctx.moveTo(cx + 0.75 * m, cy - 2.05 * m);
+        ctx.ellipse(cx, cy - 2.05 * m, 0.75 * m, 0.62 * m, 0, 0, Math.PI * 2);
         const a0 = ctx.globalAlpha;
         for (const [_season, w] of _looks) {
           ctx.globalAlpha = a0 * w * (_season.state === 2 ? 0.45 : 1);   // bare: a thin haze of twigs
@@ -9189,51 +9180,26 @@ function renderTree(e, px, py, t) {
       ctx.save();
       ctx.globalAlpha = baseAlpha * _detailT;
 
-      // The soil mound and roots it grows out of (lip drawn after the tree).
-      const _bi = Math.floor(h3 * 7919) % 4;
-      const _bw = _TREE_BASE_W * scale, _bh = _TREE_BASE_H * scale;
-      const _bx = cx - _bw / 2, _by = py + TILE - 3 - _TREE_BASE_AY * _bh;
-      const _base = _treeBaseSprites[_bi];
-      // Cast shadow first, under the mound and the tree: flat on the ground
-      // (no sway), thinner in winter when a broadleaf's crown is bare, and
-      // fading at night like the buildings'.
-      {
-        let _leaf = 0;
-        for (const [_season, w] of _looks) _leaf += w * (_season.state === 2 && !isConifer ? 0.4 : 1);
-        const _dk = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
-        ctx.save();
-        ctx.globalAlpha *= _TREE_SHADOW_ALPHA * _leaf * (1 - _dk * 0.68);
-        const _sw = _TREE_SHADOW_W * scale, _sh = _TREE_SHADOW_H * scale;
-        ctx.drawImage(_treeShadowSprites[_kind] || _treeShadowSprites[0],
-          cx - _TREE_SHADOW_AX * scale, py + TILE - 3 - _TREE_SHADOW_AY * scale, _sw, _sh);
-        ctx.restore();
-      }
-      if (_base.loaded) ctx.drawImage(_base, _bx, _by, _bw, _bh);
-
-      // Ground contact shadow — grounds the tree against the terrain. Drawn
-      // live (not baked into the cached sprite) because it must stay flat on
-      // the ground and NOT rotate along with the sway transform below.
-      // Faint once the soil mound is down (it does the grounding then; at
-      // full strength this hard-edged disc made the mound read as a hole).
-      ctx.save();
-      ctx.globalAlpha *= _base.loaded ? 0.1 : 0.3;
-      ctx.fillStyle = '#000';
-      ctx.beginPath();
-      ctx.ellipse(cx + 2, py + TILE - 3, TILE*0.3*scale, TILE*0.1*scale, 0, 0, Math.PI*2);
-      ctx.fill();
-      ctx.restore();
-
-      // Both species use their photo-rendered Blender variants once loaded;
-      // while a photo is still loading, trees fall back to the cached
-      // procedural trunk+foliage bitmap, rotated around the trunk base for
-      // sway instead of re-running the vector path every frame.
+      // The foot of the trunk stands at the tile's centre (moved by the jitter
+      // above); M = px a metre, as the buildings, times this tree's size.
       const _vi = Math.floor(h3 * 4113) % (isConifer || isWillow ? 3 : 4);
-      const photoAnchorX = isConifer ? _FIR_PHOTO_ANCHOR_X : isWillow ? _WILLOW_PHOTO_ANCHOR_X : _TREE_PHOTO_ANCHOR_X;
-      const photoAnchorY = isConifer ? _FIR_PHOTO_ANCHOR_Y : isWillow ? _WILLOW_PHOTO_ANCHOR_Y : _TREE_PHOTO_ANCHOR_Y;
-      const photoAspect  = isConifer ? _FIR_PHOTO_ASPECT   : isWillow ? _WILLOW_PHOTO_ASPECT   : _TREE_PHOTO_ASPECT;
+      const M = _FLORA_M * _FLORA_TREE_K * scale, fx = cx, fy = cy;
+      // Ground layer first, flat (no sway): the soil mound and roots and the
+      // tree's cast shadow, the bare crown's thinner one in winter.
+      const _gnd = _treeGroundSprites[_kind][_vi];
+      {
+        const a0 = ctx.globalAlpha;
+        let wBare = 0;
+        for (const [_season, w] of _looks) if (_season.state === 2) wBare += w;
+        if (wBare < 1) { ctx.globalAlpha = a0 * (1 - wBare); _floraDraw(_gnd[0], fx, fy, M); }
+        if (wBare > 0) { ctx.globalAlpha = a0 * wBare; _floraDraw(_gnd[1].loaded ? _gnd[1] : _gnd[0], fx, fy, M); }
+        ctx.globalAlpha = a0;
+      }
+      // The tree, swayed round its foot; while its image is still loading,
+      // the cached procedural tree.
       ctx.save();
-      ctx.translate(cx, py + TILE - 3);
-      ctx.rotate(sway / 40);
+      ctx.translate(fx, fy);
+      ctx.rotate(sway / 60);
       const a0 = ctx.globalAlpha;
       for (const [_season, w] of _looks) {
         ctx.globalAlpha = a0 * w;
@@ -9246,18 +9212,12 @@ function renderTree(e, px, py, t) {
         // A seasonal sprite still loading falls back to the summer one.
         const photo = _seasonal && _seasonal.loaded ? _seasonal
           : isConifer ? _firPhotoSprites[_vi] : isWillow ? _willowPhotoSprites[_vi] : _treePhotoSprites[_vi];
-        if (photo && photo.loaded) {
-          const dispH = 42 * scale;
-          const dispW = dispH * photoAspect;
-          ctx.drawImage(photo, -photoAnchorX * dispW, -photoAnchorY * dispH, dispW, dispH);
-        } else {
+        if (!_floraDraw(photo, 0, 0, M)) {
           const sprite = _getTreeSprite(isConifer, scale, shapeSeed);
           ctx.drawImage(sprite.canvas, -sprite.anchorX, -sprite.anchorY);
         }
       }
       ctx.restore();
-      const _lip = _treeBaseLips[_bi];
-      if (_lip.loaded) ctx.drawImage(_lip, _bx, _by, _bw, _bh);
 
       ctx.restore();
     }
@@ -14296,13 +14256,121 @@ function renderAirportFlights(t) {
    truck is filling), fuel running down the hoses, island light pools at
    night, and the FUEL IN pipe on the left face. Default size only. */
 const CIV2_LAYOUT = {"gas":{"gauge":[-0.76,-0.64,1.05,0.55,1.75],"martSign":[[2.0,0.06,2.28],[4.1,0.06,2.28],[2.0,0.06,2.82]],"glass":[0.7,4.2,0.1,0.2,2.1],"door":[4.9,0.1,1.05],"openSign":[1.65,0.09,0.65],"canopySign":[[-2.2,-2.55,2.7],[2.2,-2.55,2.7],[-2.2,-2.55,3.2]],"canopyLed":[-5.3,5.3,-2.56,2.56],"canopyTop":[0,-0.5,3.14],"pumps":[{"screen":[-3.95,-3.25,-3.28,1.12,1.58],"band":[-3.6,-3.28,1.85],"hose":[[-3.1,-3.0,1.5],[-2.95,-3.3,0.6]],"light":[-3.6,-3.0,0.2]},{"screen":[-0.35,0.35,-3.28,1.12,1.58],"band":[0.0,-3.28,1.85],"hose":[[0.5,-3.0,1.5],[0.65,-3.3,0.6]],"light":[0.0,-3.0,0.2]},{"screen":[3.25,3.95,-3.28,1.12,1.58],"band":[3.6,-3.28,1.85],"hose":[[4.1,-3.0,1.5],[4.25,-3.3,0.6]],"light":[3.6,-3.0,0.2]}],"price":[[4.9,-3.59,2.28],[5.8,-3.59,2.28],[4.9,-3.59,3.02]],"frame":[-6,6,-5,5],"rect":[-6.3,7.941,-7.331,7.725]},"coalw":{"aerator":[-4.075,-4.55,0.74,0.35],"pond":[-7.0,-2.4,-6.0,-3.1,0.53],"cell":[-0.9,6.7,-5.8,-3.5,0.73],"hallDoor":[-4.7,1.04,1.6],"hallWins":[[-6.75,1.06,2.2],[-2.65,1.06,2.2]],"officeWins":[[-3.8,-1.65,1.4],[-2.9,-1.65,1.4]],"burner":[6.4,1.8,1.5],"kiln":[-0.7,5.5,1.8,1.5,0.78],"cells":[[0.163,5.25,3.82],[1.188,5.25,3.82],[2.213,5.25,3.82],[3.238,5.25,3.82],[0.163,4.25,3.82],[1.188,4.25,3.82],[2.213,4.25,3.82],[3.238,4.25,3.82]],"stack":[6.4,3.1,7.05],"silos":[[0.5,-1.3,4.0],[2.8,-1.3,4.0]],"gauge":[4.32,4.48,-1.36,0.15,1.75],"frame":[-8,8,-7,7],"rect":[-8.3,11.112,-10.782,11.457],"dozerRect":[-1.3,1.769,-1.68,1.793],"ashRect":[-4.2,4.2,-1.6,1.889]},"oilw":{"clar":[-3.2,3.42,1.1,3.05],"digesters":[[4.16,5.58,2.85,1.5],[4.16,1.08,2.85,1.5]],"fans":[[-5.363,-3.63,3.62,0.55],[-2.477,-3.63,3.62,0.55]],"wins":[[-6.778,-6.178,-6.71,1.48,1.92],[-5.598,-4.998,-6.71,1.48,1.92],[-4.417,-3.817,-6.71,1.48,1.92],[-3.236,-2.636,-6.71,1.48,1.92],[-2.055,-1.455,-6.71,1.48,1.92]],"gauge":[-0.32,-0.16,-4.2,0.2,2.2],"lagoon":[1.04,5.52,-7.34,-2.2,0.63],"flare":[6.96,-6.48,7.1],"frame":[-8,8,-9,9],"rect":[-8.3,11.151,-12.83,13.515]},"cc":{"fans":[[-8.25,6.3,3.62,0.78],[-6.05,6.3,3.62,0.78],[-3.85,6.3,3.62,0.78],[-1.65,6.3,3.62,0.78],[0.55,6.3,3.62,0.78],[2.75,6.3,3.62,0.78],[-8.25,2.8,3.62,0.78],[-6.05,2.8,3.62,0.78],[-3.85,2.8,3.62,0.78],[-1.65,2.8,3.62,0.78],[0.55,2.8,3.62,0.78],[2.75,2.8,3.62,0.78]],"catwalk":[-8.9,2.8,4.05,1.7],"desorber":[5.3,1.5,9.7],"jacket":[5.3,0.82,4.7],"cyls":[[7.7,7.8,1.09,1.1,6.1],[8.55,8.65,1.09,1.1,6.1],[9.4,9.5,1.09,1.1,6.1]],"hallVents":[[-2.8,-1.9,4.0],[1.4,-1.9,4.0]],"hallSign":[[-2.7,-5.55,2.84],[1.3,-5.55,2.84],[-2.7,-5.55,3.26]],"hallWins":[[-3.0,-5.55,1.4],[-1.467,-5.55,1.4],[0.067,-5.55,1.4],[1.6,-5.55,1.4]],"wins":[[-8.75,-4.65,2.2],[-7.99,-4.65,2.2],[-7.23,-4.65,2.2],[-6.47,-4.65,2.2],[-5.71,-4.65,2.2],[-4.95,-4.65,2.2]],"door":[-6.85,-4.66,1.0],"board":[[-9.15,-6.42,0.26],[-4.55,-6.42,0.26],[-9.15,-5.381,0.86]],"well":[5.6,-5.1,0.2],"frame":[-10,10,-8,8],"rect":[-10.3,14.167,-13.088,14.016]}};
+// Colour parse for the lettering (from the full game's render_residential_commercial.js)
+const _winRGBA = new Map();
+function _winParse(col) {
+  let v = _winRGBA.get(col); if (v) return v;
+  // Animated windows pass a new rgba() string every frame: read those
+  // directly instead of a canvas round-trip, and never store them.
+  const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(col);
+  if (m) return [+m[1] | 0, +m[2] | 0, +m[3] | 0, m[4] === undefined ? 1 : +m[4]];
+  if (_winRGBA.size > 512) _winRGBA.clear();
+  const c = _winParse.c || (_winParse.c = document.createElement('canvas')), g = c.getContext('2d', { willReadFrequently: true });
+  c.width = c.height = 1; g.clearRect(0, 0, 1, 1); g.fillStyle = col; g.fillRect(0, 0, 1, 1);
+  const d = g.getImageData(0, 0, 1, 1).data; v = [d[0], d[1], d[2], d[3] / 255]; _winRGBA.set(col, v); return v;
+}
+// Lettering on a building: a sign, not interface text (Pierce: the flat
+// "type-style" banners didn't fit the buildings). By day the letters are
+// painted / raised: a sign-painter's condensed face, colour muted toward the
+// building's tones and darkened with the light, a soft shadow below and a
+// faint highlight on top, slightly see-through so the surface shows. After
+// dark a bright colour is a lit sign (halo, whiter core); a dark one stays
+// unlit. Same signature as before, so every caller changes at once.
+const _CIV_FONT = '"Arial Narrow", "Roboto Condensed", "Franklin Gothic Medium", "Helvetica Neue", Arial, sans-serif';
+// The sign's letters as built things, not type (Pierce: even muted, the
+// lettering on Coil Dog and the rest still read as text laid over the art).
+// Each letter is a raised piece: a soft contact shadow on the wall behind,
+// its returns (sides) stepping down-right away from the sun in a darker
+// shade, a dark edge, and a face shaded top to bottom with the metal grain
+// on it. After dark a bright colour is a lit channel letter: a halo in its
+// colour round dark returns and a glowing face. Drawn at 2x into a small
+// bitmap, cached by text, size, colour and light (reused every frame).
+const _civSignCache = new Map();
+function _civSignBitmap(txt, font, ls, fs, r, g, b, a, dark, lit, k = 2) {
+  if (typeof document === 'undefined') return null;
+  const dk = Math.round(dark * 10) / 10;
+  const key = `${txt}|${font}|${ls}|${r},${g},${b},${a}|${dk}|${lit ? 1 : 0}|${k}`;
+  const hit = _civSignCache.get(key); if (hit) return hit;
+  if (_civSignCache.size > 400) _civSignCache.clear();
+  const S = fs * k;   // k: bitmap px per unit of the caller's canvas (screen scale x2)
+  const up2 = s => String(s).replace(/([\d.]+)px/, (_, n) => (parseFloat(n) * k).toFixed(1) + 'px');   // the first px is the size
+  const setup = (x) => { x.font = up2(font); if ('letterSpacing' in x) x.letterSpacing = up2(ls); x.textAlign = 'center'; x.textBaseline = 'middle'; };
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  setup(x);
+  const tw = x.measureText(txt).width, pad = Math.ceil(S * (lit ? 0.75 : 0.4));
+  c.width = Math.max(1, Math.ceil(tw + pad * 2)); c.height = Math.max(1, Math.ceil(S * 1.3 + pad * 2));
+  setup(x);   // resizing resets the context
+  const ox = c.width / 2, oy = c.height / 2;
+  // the face colour: as it was (lit), or muted toward grey and darkened with the light (painted / raised)
+  let fr = r, fg = g, fb = b;
+  if (!lit) { const kk = 1 - 0.45 * dark, m = 0.3; fr = Math.round((r + (150 - r) * m) * kk); fg = Math.round((g + (150 - g) * m) * kk); fb = Math.round((b + (150 - b) * m) * kk); }
+  const rgb = (R, G, B, A = a) => `rgba(${R},${G},${B},${A})`;
+  const depth = Math.max(2.5, S * 0.13), steps = Math.max(3, Math.min(10, Math.round(depth / 1)));
+  if (lit) {   // halo in the sign's colour
+    x.save(); x.shadowColor = rgb(r, g, b, 0.9 * a); x.shadowBlur = S * 0.6; x.fillStyle = rgb(r, g, b); x.fillText(txt, ox, oy); x.restore();
+  } else {     // contact shadow on the wall behind the letters
+    x.save(); x.shadowColor = `rgba(0,0,0,${(0.42 * a).toFixed(3)})`; x.shadowBlur = S * 0.1; x.shadowOffsetX = depth * 0.9; x.shadowOffsetY = depth * 1.4;
+    x.fillStyle = '#000'; x.fillText(txt, ox, oy); x.restore();
+  }
+  // the returns: the letters' sides, down-right away from the light
+  const sideK = lit ? 0.28 : 0.5;
+  x.fillStyle = rgb(Math.round(fr * sideK), Math.round(fg * sideK), Math.round(fb * sideK));
+  for (let i = steps; i >= 1; i--) x.fillText(txt, ox + depth * 0.45 * i / steps, oy + depth * i / steps);
+  // a crisp dark edge round the face
+  x.lineJoin = 'round'; x.lineWidth = Math.max(1, S * 0.04);
+  x.strokeStyle = rgb(Math.round(fr * 0.3), Math.round(fg * 0.3), Math.round(fb * 0.3), 0.75 * a); x.strokeText(txt, ox, oy);
+  // the top rim catching the light: a pale copy just above, which the face covers but for a sliver
+  x.fillStyle = `rgba(255,250,235,${((lit ? 0.7 : 0.55) * (1 - dark * 0.6) * a).toFixed(3)})`; x.fillText(txt, ox - S * 0.015, oy - Math.max(1, S * 0.04));
+  // the face, on its own layer so the grain stays on the letters
+  const f = document.createElement('canvas'); f.width = c.width; f.height = c.height;
+  const y = f.getContext('2d'); setup(y);
+  const sh = (v, m) => m >= 0 ? Math.round(v + (255 - v) * m) : Math.round(v * (1 + m));
+  const top = lit ? 0.6 : 0.2, bot = lit ? 0.25 : -0.2;
+  const gr = y.createLinearGradient(0, oy - S * 0.45, 0, oy + S * 0.45);
+  gr.addColorStop(0, rgb(sh(fr, top), sh(fg, top), sh(fb, top))); gr.addColorStop(1, rgb(sh(fr, bot), sh(fg, bot), sh(fb, bot)));
+  y.fillStyle = gr; y.fillText(txt, ox, oy);
+  const pat = !lit && typeof GroundTextures !== 'undefined' && GroundTextures.bldGrain ? GroundTextures.bldGrain.stain : null;
+  if (pat) { y.globalCompositeOperation = 'source-atop'; y.globalAlpha = 0.9 * (1 - dark * 0.5); y.fillStyle = pat; y.fillRect(0, 0, f.width, f.height); }
+  x.drawImage(f, 0, 0);
+  const out = { c, ox: ox / k, oy: oy / k, k };
+  if (pat || lit || typeof GroundTextures === 'undefined' || !GroundTextures.bldGrain) _civSignCache.set(key, out);   // not cached while the grain loads
+  return out;
+}
 function _civText(F, pts, txt, col, bold = true) {
+  if (!txt) return;
   const [b0, b1, b2] = pts.map(p => F.P(...p)), x = b0[0], y = b2[1], w = b1[0] - b0[0], h = b0[1] - b2[1];
   if (w < 4) return;
-  let fs = h * 0.8; ctx.font = `${bold ? 'bold ' : ''}${fs.toFixed(1)}px Arial, sans-serif`;
-  const tw = ctx.measureText(txt).width; if (tw > w * 0.92) { fs *= w * 0.92 / tw; ctx.font = `${bold ? 'bold ' : ''}${fs.toFixed(1)}px Arial, sans-serif`; }
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = col; ctx.fillText(txt, x + w / 2, y + h / 2 + fs * 0.04);
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  let r = 220, g = 220, b = 220, a = 1;
+  try { [r, g, b, a] = _winParse(col); } catch (_) {}
+  const dark = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
+  const lum = (r * 0.3 + g * 0.59 + b * 0.11) / 255, lit = dark > 0.3 && lum > 0.5;
+  const font = s => `${bold ? '700' : '600'} ${s.toFixed(1)}px ${_CIV_FONT}`;
+  let fs = h * 0.74; ctx.save(); ctx.font = font(fs);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${(fs * 0.06).toFixed(2)}px`;
+  const tw = ctx.measureText(txt).width; if (tw > w * 0.9) { fs *= w * 0.9 / tw; ctx.font = font(fs); if ('letterSpacing' in ctx) ctx.letterSpacing = `${(fs * 0.06).toFixed(2)}px`; }
+  if (fs < 2) { ctx.restore(); return; }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const cx = x + w / 2, cy = y + h / 2 + fs * 0.04;
+  // Built letters (Pierce, Coil Dog: the signs still read as typed text):
+  // drawn once into a small bitmap and reused. See _civSignBitmap.
+  const tr = ctx.getTransform(), sc = Math.hypot(tr.a, tr.b) || 1;   // the sign's size on screen, not in the building's own units
+  if (fs * sc >= 5 && !_imageFillsOff) {
+    const bmp = _civSignBitmap(txt, ctx.font, ctx.letterSpacing || '0px', fs, r, g, b, a, dark, lit, Math.min(8, Math.max(1, Math.round(sc * 2 * 2) / 2)));
+    if (bmp) { ctx.drawImage(bmp.c, cx - bmp.ox, cy - bmp.oy, bmp.c.width / bmp.k, bmp.c.height / bmp.k); ctx.restore(); return; }
+  }
+  if (lit) {
+    // an illuminated sign: halo in its colour, then a whiter core
+    ctx.shadowColor = `rgba(${r},${g},${b},0.9)`; ctx.shadowBlur = fs * 0.6;
+    ctx.fillStyle = `rgba(${r},${g},${b},${a})`; ctx.fillText(txt, cx, cy);
+    ctx.shadowBlur = 0; ctx.fillStyle = `rgba(${Math.round(r + (255 - r) * 0.45)},${Math.round(g + (255 - g) * 0.45)},${Math.round(b + (255 - b) * 0.45)},${a})`; ctx.fillText(txt, cx, cy);
+  } else {
+    // painted / raised letters: muted toward grey, darkened with the light
+    const k = 1 - 0.45 * dark, m = 0.3, mr = Math.round((r + (150 - r) * m) * k), mg = Math.round((g + (150 - g) * m) * k), mb = Math.round((b + (150 - b) * m) * k);
+    ctx.fillStyle = `rgba(0,0,0,${(0.32 * a).toFixed(3)})`; ctx.fillText(txt, cx + fs * 0.05, cy + fs * 0.07);
+    ctx.fillStyle = `rgba(255,255,255,${(0.14 * a * (1 - dark)).toFixed(3)})`; ctx.fillText(txt, cx, cy - fs * 0.035);
+    ctx.fillStyle = `rgba(${mr},${mg},${mb},${(0.88 * a).toFixed(3)})`; ctx.fillText(txt, cx, cy);
+  }
+  ctx.restore();
 }
 function _gasArt(e, px, py, t) {
   const L = CIV2_LAYOUT.gas, F = _anFrame(e, px, py), { P, M } = F, w = F.W, u = w / 240;
