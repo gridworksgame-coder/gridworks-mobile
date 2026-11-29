@@ -1696,8 +1696,48 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     } catch (_e) {}
   }
 
+  // The street lamp is a 1x1 footprint with its arm and luminaire reaching
+  // outside it, so the footprint thumbnail was a bare stick (and it is the
+  // Amenities tab's face). Its own icon instead: the rendered lamp (am_lamp)
+  // without its long shadow, outlined so the dark pole reads on the hotbar,
+  // lit, with a cone and a pool of light on the ground.
+  function _lampThumb() {
+    const im = typeof AdvNukeArt !== 'undefined' ? AdvNukeArt.get('am_lamp') : null;
+    if (!im) return null;
+    const S = SIZE, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d');
+    const sx = 36, sy = 58, sw = 256, sh = 420, k = (S - 8) / sh, ox = (S - sw * k) / 2, oy = 4;   // the lamp's box in am_lamp.png
+    const P = (x, y) => [ox + (x - sx) * k, oy + (y - sy) * k];
+    const [hx, hy] = P(246, 86), [gx, gy] = P(246, 462);   // luminaire, and the ground under it
+    let rg = g.createRadialGradient(gx, gy, 0, gx, gy, S * 0.3);
+    rg.addColorStop(0, 'rgba(255,214,120,0.75)'); rg.addColorStop(1, 'rgba(255,190,90,0)');
+    g.save(); g.translate(gx, gy); g.scale(1, 0.38); g.translate(-gx, -gy);
+    g.fillStyle = rg; g.beginPath(); g.arc(gx, gy, S * 0.3, 0, Math.PI * 2); g.fill(); g.restore();
+    const lg = g.createLinearGradient(0, hy, 0, gy);
+    lg.addColorStop(0, 'rgba(255,224,150,0.55)'); lg.addColorStop(1, 'rgba(255,200,110,0.05)');
+    g.fillStyle = lg; g.beginPath();
+    g.moveTo(hx - S * 0.06, hy + 2); g.lineTo(hx + S * 0.06, hy + 2); g.lineTo(gx + S * 0.2, gy); g.lineTo(gx - S * 0.2, gy);
+    g.closePath(); g.fill();
+    const sil = document.createElement('canvas'); sil.width = sil.height = S;
+    const s2 = sil.getContext('2d');
+    s2.drawImage(im, sx, sy, sw, sh, ox, oy, sw * k, sh * k);
+    s2.globalCompositeOperation = 'source-in'; s2.fillStyle = 'rgba(190,215,235,0.55)'; s2.fillRect(0, 0, S, S);
+    for (const [dx, dy] of [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5]]) g.drawImage(sil, dx, dy);
+    g.filter = 'brightness(1.7) saturate(1.2)';
+    g.drawImage(im, sx, sy, sw, sh, ox, oy, sw * k, sh * k);
+    g.filter = 'none';
+    rg = g.createRadialGradient(hx, hy + 2, 0, hx, hy + 2, S * 0.16);
+    rg.addColorStop(0, 'rgba(255,248,215,0.95)'); rg.addColorStop(0.35, 'rgba(255,215,120,0.5)'); rg.addColorStop(1, 'rgba(255,200,100,0)');
+    g.globalCompositeOperation = 'lighter'; g.fillStyle = rg;
+    g.beginPath(); g.arc(hx, hy + 2, S * 0.16, 0, Math.PI * 2); g.fill();
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#fff6d8'; g.beginPath(); g.ellipse(hx, hy + 3, S * 0.05, S * 0.018, 0, 0, Math.PI * 2); g.fill();
+    return c;
+  }
+
   function build(type) {
     if (SKIP.has(type) || !EntityDefs[type] || typeof renderEntityAt !== 'function') return null;
+    if (type === T.LAMP) { const L = _lampThumb(); if (L) return L; }
     const off = document.createElement('canvas');
     off.width = off.height = SIZE;
     const e = new Entity(type, 0, 0);
