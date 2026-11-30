@@ -4668,7 +4668,7 @@ const InputManager = (() => {
     }
 
     if (mouseDown && mouseButton === 0) {
-      if ((state.selectedTool === T.POLE || state.selectedTool === T.POWERTOWER || state.selectedTool === T.ROAD || state.selectedTool === T.BRIDGE) && !dragEntity) {
+      if ((state.selectedTool === T.POLE || state.selectedTool === T.POWERTOWER || state.selectedTool === T.HVPYLON || state.selectedTool === T.ROAD || state.selectedTool === T.BRIDGE) && !dragEntity) {
         // Interval drag handled by tryPoleAt / tryRoadAt in game loop — nothing to do here
       } else if ((state.selectedTool === T.WIRE || state.selectedTool === T.PIPE || state.selectedTool === T.UNDERGNDPIPE || state.selectedTool === T.CONVEYOR || state.selectedTool === T.UNDERGNDCONVEYOR || state.selectedTool === T.WATEREXTRACTOR || _WIND_TOOLS.has(state.selectedTool)) && !dragEntity) {
         // Line runs are laid by the game loop on the axis-locked line, with
@@ -5853,7 +5853,9 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
 
   function tryPoleAt(col, row) {
     const isTower = state.selectedTool === T.POWERTOWER;
-    const poleInterval = isTower ? 9 : 4;
+    // An HV pylon goes down every full span (hvSpan, 40 tiles): the drag is
+    // locked to one axis, so the next one stands exactly in reach.
+    const poleInterval = state.selectedTool === T.HVPYLON ? (EntityDefs[T.HVPYLON].hvSpan || 40) : isTower ? 9 : 4;
     if (!state._poleLastPlaced) state._poleLastPlaced = { col, row };
     const lp = state._poleLastPlaced;
     const dist = Math.abs(col - lp.col) + Math.abs(row - lp.row);

@@ -920,7 +920,7 @@ const GameLoop = (() => {
       const _selTool = InputManager.state.selectedTool;
       const _windTool = !!InputManager.isWindTool?.(_selTool);
       const _beltTool = _selTool === T.CONVEYOR || _selTool === T.UNDERGNDCONVEYOR;
-      const _lineTool = _selTool === T.POLE || _selTool === T.POWERTOWER || _selTool === T.WIRE || _selTool === T.PIPE || _beltTool
+      const _lineTool = _selTool === T.POLE || _selTool === T.POWERTOWER || _selTool === T.HVPYLON || _selTool === T.WIRE || _selTool === T.PIPE || _beltTool
                      || _selTool === T.UNDERGNDPIPE || _selTool === T.WATEREXTRACTOR || _windTool;
       if (_lineTool) {
         if (InputManager._lastPlacedCol == null || !_poleAxis) _poleAxis = { axis: null, c: col, r: row, wx: world.x, wy: world.y };
@@ -934,8 +934,9 @@ const GameLoop = (() => {
       }
       if (GridManager.inBounds(col, row) &&
           (col !== InputManager._lastPlacedCol || row !== InputManager._lastPlacedRow)) {
-        const _placeFn = (InputManager.state.selectedTool === T.POLE || InputManager.state.selectedTool === T.POWERTOWER)
-          ? InputManager.tryPoleAt   // interval drag logic (pole=4 tiles, tower=8 tiles)
+        const _placeFn = (InputManager.state.selectedTool === T.POLE || InputManager.state.selectedTool === T.POWERTOWER
+                          || InputManager.state.selectedTool === T.HVPYLON)
+          ? InputManager.tryPoleAt   // interval drag logic (pole=4 tiles, tower=8 tiles, HV pylon=its span)
           : (InputManager.state.selectedTool === T.ROAD)
             ? InputManager.tryRoadAt  // interval drag logic sized to the road sprite's own footprint
           : (InputManager.state.selectedTool === T.BRIDGE)
