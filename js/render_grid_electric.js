@@ -2248,7 +2248,17 @@ const TowerSpans = (() => {
   }
   function _fresh() {
     const v = EntityRegistry.getTopologyVersion();
-    if (v !== ver) { ver = v; _rebuild(); }
+    if (v !== ver) { ver = v; _rebuild(); _addLinks(); }
+  }
+  // The overhead links themselves (PowerNetwork.lineLinks), which need no
+  // cable at all: each drawn once, unless a cable run already strings it.
+  function _addLinks() {
+    if (typeof PowerNetwork === 'undefined' || !PowerNetwork.lineLinks) return;
+    const have = new Set(spans.map(s => s.a.col + ',' + s.a.row + '|' + s.b.col + ',' + s.b.row));
+    for (const [a, b] of PowerNetwork.lineLinks().pairs) {
+      if (have.has(a.col + ',' + a.row + '|' + b.col + ',' + b.row) || have.has(b.col + ',' + b.row + '|' + a.col + ',' + a.row)) continue;
+      spans.push({ a, b, path: [] });
+    }
   }
   return {
     hides(e) { _fresh(); return hidden.has(e); },

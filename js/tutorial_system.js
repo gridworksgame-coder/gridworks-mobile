@@ -166,8 +166,8 @@ const TutorialSystem = (() => {
           pauseAnyway: true,
         },
         {
-          text: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere). You need one after every 3 cables: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
-          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nYou need a pole after every 3 cables. Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
+          text: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere). Poles link to each other overhead, so cable only runs from a building to the nearest pole: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
+          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nPoles up to 4 tiles apart link to each other with an overhead line, no cable between them: cable only runs from a building to the nearest pole (up to 3 cables). Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
           subject: [T.POLE],
           highlight: T.POLE,
           check: () => {

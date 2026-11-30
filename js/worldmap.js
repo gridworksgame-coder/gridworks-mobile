@@ -1507,9 +1507,11 @@ const WorldMapSystem = (() => {
         const b = centre(n);
         p.segs.moveTo(a.x, a.y); p.segs.lineTo(b.x, b.y);
       }
-      // An HV pylon's overhead lines to the pylons it links to (each laid once).
-      if (e.type === T.HVPYLON && PowerNetwork.hvLinks) {
-        for (const n of PowerNetwork.hvLinks().of.get(e) || []) {
+      // Overhead lines to the pylons / poles / towers it links to (each laid once).
+      const _links = e.type === T.HVPYLON && PowerNetwork.hvLinks ? PowerNetwork.hvLinks()
+                   : (e.type === T.POLE || e.type === T.POWERTOWER) && PowerNetwork.lineLinks ? PowerNetwork.lineLinks() : null;
+      if (_links) {
+        for (const n of _links.of.get(e) || []) {
           if (n.row * COLS + n.col < e.row * COLS + e.col) continue;
           const b = centre(n);
           p.segs.moveTo(a.x, a.y); p.segs.lineTo(b.x, b.y);
