@@ -963,8 +963,9 @@ const BuildingSpriteCache = (() => {
 // the player is doing something there (placing, bulldozing, moving a
 // building, a building's panel open) every building whose picture covers
 // that spot fades back, and the hidden building's footprint is outlined.
-// Holding Alt fades every tall building at once. Plain hovering never fades
-// anything, so sweeping the mouse over downtown doesn't flicker.
+// Plain hovering never fades anything, so sweeping the mouse over downtown
+// doesn't flicker. (Holding Alt used to fade every tall building too, but Alt
+// is fast forward: pressing it dimmed the City Hall each time. Pierce.)
 const OcclusionFade = (() => {
   const FADED = 0.3;          // alpha a faded building settles at
   const RATE = 1 / 0.2;       // full fade in 0.2 s
@@ -981,11 +982,10 @@ const OcclusionFade = (() => {
   const _typing = e => e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable]');
 
   window.addEventListener('keydown', e => {
-    if (e.key === 'Alt') { xray = true; e.preventDefault(); }
     if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey && !_typing(e)) cHeld = true;
   });
   window.addEventListener('keyup', e => {
-    if (e.key === 'Alt') { xray = false; e.preventDefault(); }   // keeps Chrome from focusing its menu
+    if (e.key === 'Alt') e.preventDefault();   // keeps Chrome from focusing its menu
     if (e.code === 'KeyC') cHeld = false;
   });
   window.addEventListener('blur', () => { xray = false; cHeld = false; });
