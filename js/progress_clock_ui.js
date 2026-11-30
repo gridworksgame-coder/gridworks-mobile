@@ -283,6 +283,15 @@ function updateProgressTracker() {
   gated.sort((a, b) => a.dayGate - b.dayGate);
   gatedSlots.forEach((slot, i) => { pending[slot] = gated[i]; });
   const nextUnlocks = pending.slice(0, 3);
+  // The figures need the same treatment as the order. Each is the research
+  // list's readout of whichever step is blocking (Battery Block: watts
+  // generated; Wind Turbine: days survived), so a later day-gated unlock
+  // could read 76% under an earlier one at 54%. A day-gated row never shows
+  // more than the day-gated row before it.
+  const shown = new Map();
+  let gatedCap = 1;
+  gated.forEach(u => { const p = Math.min(pct(u), gatedCap); shown.set(u, p); gatedCap = p; });
+  const pctShown = u => shown.has(u) ? shown.get(u) : pct(u);
 
   // Remind player to place Research MK2 if unlocked but not placed
   const mk2Unlocked = Progression.isUnlocked(T.RESEARCH2);
@@ -303,7 +312,7 @@ function updateProgressTracker() {
     rows.push(div());
     rows.push(`<div class="pt-row"><span class="pt-label">Unlocks</span></div>`);
     nextUnlocks.forEach(u => {
-      const p = pct(u);
+      const p = pctShown(u);
       // Hovering a row spells out what the unlock actually needs, taken from
       // the same hint the Research Station shows — a bare percentage doesn't
       // say whether it wants watts, a day, a deposit, or a placed building.
