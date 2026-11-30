@@ -124,17 +124,25 @@ const PowerNetwork = (() => {
   // between them (Pierce): pole to pole up to 4 tiles apart (their drag
   // spacing), tower to tower up to 9, pole to tower up to 5, centre to
   // centre. As hvLinks: the shortest links that join them without a loop,
-  // derived from where they stand, never saved. Cable still runs from a
+  // derived from where they stand, never saved. An HV pylon links to a
+  // tower up to 9 tiles off too (10 centre to centre: its plot is a tile
+  // wider), where the trunk steps down onto tower lines; pylon to pylon is
+  // hvLinks' job and pylon to pole isn't a link. Cable still runs from a
   // building to the nearest pole or tower, and cable already laid between
   // them still conducts. floodFill crosses the links; computeWireHops
   // counts them for a pole's range.
-  const LINE_SPAN = { pp: 4.5, tt: 9.5, pt: 5.5 };
+  const LINE_SPAN = { pp: 4.5, tt: 9.5, pt: 5.5, ht: 10 };
   let _plCache = null, _plVer = -1;
   const _plCentre = p => p.type === T.POLE ? { x: p.col + 0.5, y: p.row + 0.5 } : { x: p.col + (p.width || 2) / 2, y: p.row + (p.height || 2) / 2 };
+  function _plSpan(p, q) {
+    const hp = p.type === T.HVPYLON, hq = q.type === T.HVPYLON;
+    if (hp || hq) return (hp && hq) || (hp ? q : p).type !== T.POWERTOWER ? 0 : LINE_SPAN.ht;
+    return p.type === T.POLE && q.type === T.POLE ? LINE_SPAN.pp : p.type === T.POLE || q.type === T.POLE ? LINE_SPAN.pt : LINE_SPAN.tt;
+  }
   function lineLinks() {
     const ver = EntityRegistry.getTopologyVersion();
     if (_plCache && ver === _plVer) return _plCache;
-    const ps = [...EntityRegistry.getByType(T.POLE), ...EntityRegistry.getByType(T.POWERTOWER)];
+    const ps = [...EntityRegistry.getByType(T.POLE), ...EntityRegistry.getByType(T.POWERTOWER), ...(T.HVPYLON ? EntityRegistry.getByType(T.HVPYLON) : [])];
     ps.sort((a, b) => a.row - b.row || a.col - b.col);
     const CELL = 10, grid = new Map(), C = ps.map(_plCentre);
     ps.forEach((p, i) => { const k = Math.floor(C[i].x / CELL) + ',' + Math.floor(C[i].y / CELL); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
@@ -144,8 +152,8 @@ const PowerNetwork = (() => {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const j of grid.get((gx + dx) + ',' + (gy + dy)) || []) {
         if (j <= i) continue;
         const q = ps[j], d = Math.hypot(C[i].x - C[j].x, C[i].y - C[j].y);
-        const span = p.type === T.POLE && q.type === T.POLE ? LINE_SPAN.pp : p.type === T.POLE || q.type === T.POLE ? LINE_SPAN.pt : LINE_SPAN.tt;
-        if (d <= span) edges.push([d, i, j]);
+        const span = _plSpan(p, q);
+        if (span && d <= span) edges.push([d, i, j]);
       }
     });
     edges.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2]);
@@ -1076,7 +1084,7 @@ const PowerNetwork = (() => {
       // Along an HV overhead line to the pylons this one links to (hvLinks).
       // No cable between them: the line itself conducts.
       // Along a pole / tower overhead link (lineLinks): no cable between.
-      if (entity.type === T.POLE || entity.type === T.POWERTOWER) {
+      if (entity.type === T.POLE || entity.type === T.POWERTOWER || entity.type === T.HVPYLON) {
         const linked = lineLinks().of.get(entity);
         if (linked) for (const p of linked) {
           if (!canConnect(p) || p.failed) continue;

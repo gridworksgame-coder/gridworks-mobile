@@ -2201,7 +2201,7 @@ const TowerSpans = (() => {
   const MAX = 16;                                  // longest run walked (towers stand 9 apart)
   let ver = -1, spans = [], hidden = new Set();
   const D4 = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-  const isEnd = n => n.type === T.POWERTOWER || n.type === T.POLE;
+  const isEnd = n => n.type === T.POWERTOWER || n.type === T.POLE || n.type === T.HVPYLON;
   const inFoot = (e, c, r) => c >= e.col && c < e.col + (e.width || 1) && r >= e.row && r < e.row + (e.height || 1);
   // What else touches tile (c, r) besides `from`'s footprint and the tile we came from.
   function _walk(a, c, r) {
@@ -2268,6 +2268,7 @@ const TowerSpans = (() => {
 // { c: conductor clamps, g: earth clamp } of a Power Tower, in world px:
 // the rendered tower's insulator clamps (POLE_LAYOUT.tower) or the painted one's.
 function towerTips(e) {
+  if (e.type === T.HVPYLON) return hvPylonTips(e);
   if (e.type === T.POLE) {                          // the pole's three insulator tops (POLE_LAYOUT.pole)
     const L = POLE_LAYOUT.pole, u = TILE / 40;
     const px = e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 17) : 0), py = e.row * TILE;

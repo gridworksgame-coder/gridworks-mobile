@@ -1508,10 +1508,11 @@ const WorldMapSystem = (() => {
         p.segs.moveTo(a.x, a.y); p.segs.lineTo(b.x, b.y);
       }
       // Overhead lines to the pylons / poles / towers it links to (each laid once).
-      const _links = e.type === T.HVPYLON && PowerNetwork.hvLinks ? PowerNetwork.hvLinks()
-                   : (e.type === T.POLE || e.type === T.POWERTOWER) && PowerNetwork.lineLinks ? PowerNetwork.lineLinks() : null;
-      if (_links) {
-        for (const n of _links.of.get(e) || []) {
+      const _lk = [];
+      if (e.type === T.HVPYLON && PowerNetwork.hvLinks) _lk.push(...(PowerNetwork.hvLinks().of.get(e) || []));
+      if ((e.type === T.POLE || e.type === T.POWERTOWER || e.type === T.HVPYLON) && PowerNetwork.lineLinks) _lk.push(...(PowerNetwork.lineLinks().of.get(e) || []));
+      if (_lk.length) {
+        for (const n of _lk) {
           if (n.row * COLS + n.col < e.row * COLS + e.col) continue;
           const b = centre(n);
           p.segs.moveTo(a.x, a.y); p.segs.lineTo(b.x, b.y);
