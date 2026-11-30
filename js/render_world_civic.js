@@ -14863,12 +14863,31 @@ function _hallArt(e, px, py, t, style, flagId) {
     const ramp = (a, b) => clamp01((hr - a)/0.5)*clamp01((b - hr)/0.5);
     const visitors = on ? Math.max(7*ramp(8, 17), 2*ramp(16.5, 22)) : 0;
     const DY = L.door ? L.door[1] : -6.1, walkers = [];
+    // The portico's columns stand in a row at y = -8.0 (render_cityhall.py,
+    // PY + 0.7), and visitors are drawn over the sprite, so one crossing that
+    // row on a column read as walking straight through it (Pierce). Each
+    // visitor now passes the row in a gap: [gap centre x, how far either side
+    // of it a person still clears the columns], per style. Gaps off the
+    // middle lead on to the nearer door: the glazed side doors at x = ±3.6,
+    // or the great doors (±1.3) from the gaps beside a centre column.
+    const GAPS = {
+      beaux: [[0, 0.3]], byzantine: [[0, 0.3]], colonial: [[0, 1.0]], gothic: [[0, 0.9]],
+      pagoda: [[0, 1.0]], tudor: [[0, 1.0]], chateau: [[0, 0.5]], mission: [[0, 0.5]], modern: [[0, 1.5]],
+      deco: [[-1.5, 0.6], [1.5, 0.6]], stave: [[-1.5, 0.7], [1.5, 0.7]], solarpunk: [[-1.5, 0.45], [1.5, 0.45]],
+      brutalist: [[-2.3, 0.9], [2.3, 0.9]], prairie: [[-2.6, 1.0], [2.6, 1.0]], atomic: [[-2.4, 0.6], [2.4, 0.6]],
+    }[style] || [[0, 0.3]];
     for (let p = 0; p < 7; p++) {
       const present = clamp01(visitors - p); if (present <= 0) continue;
       const cyc = (t*0.05 + hash(p + 60)) % 1, f = hash(p + 70) < 0.55 ? cyc : 1 - cyc;
       const a = present*clamp01((1 - f)/0.012)*clamp01(f/0.1); if (a <= 0.01) continue;
       const y = -17 + f*(DY + 17), z = y < -11 ? 0 : y > -8.7 ? 1.2 : (y + 11)/2.3*1.2;
-      const toDoor = clamp01((f - 0.7)/0.25), x = (-1.8 + hash(p + 80)*3.6 + Math.sin(f*5 + p)*0.3)*(1 - toDoor) + (-0.8 + hash(p + 80)*1.6)*toDoor;
+      const [gx, gw] = GAPS[Math.floor(hash(p + 85)*GAPS.length) % GAPS.length], j = hash(p + 80)*2 - 1;
+      const xPlaza = -1.8 + hash(p + 80)*3.6 + Math.sin(f*5 + p)*0.3, xGap = gx + j*gw;
+      const xDoor = Math.abs(gx) >= 2 ? Math.sign(gx)*3.6 + j*0.3 : gx*0.6 + j*0.5;
+      // plaza -> lined up on the gap by the top of the steps -> through the
+      // row -> on to the door
+      const inGap = clamp01((y + 12)/2.7), toDoor = clamp01((y + 7.0)/(DY + 7.0));
+      const x = (xPlaza*(1 - inGap) + xGap*inGap)*(1 - toDoor) + xDoor*toDoor;
       walkers.push({ x, y, z, k: p, dir: 0, a });
     }
     const strollers = 1 + 3*clamp01((0.45 - dark)/0.2);
