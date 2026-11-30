@@ -43,20 +43,23 @@ const GeothermalSystem = (() => {
   }
 
   // ── Weather coupling ────────────────────────────────────────────────
-  // Warm ground means a hotter, higher-pressure reservoir; a cold snap
-  // pulls heat out of the near-surface rock and the wellhead loses
-  // pressure with it. Scales off the shared ambient temperature (diurnal
-  // curve + active weather event), 1% per °C away from the 18°C neutral
-  // point, clamped so weather can shade a field's yield without ever
-  // deciding the outcome on its own.
+  // The reservoir is kilometres down and doesn't feel the weather; the
+  // plant's cooling does. Power comes from the gap between the hot fluid
+  // and the air it's cooled against, so cold air widens it and a hot day
+  // narrows it: real plants (air-cooled binary ones most of all) make more
+  // in winter and lose output in heat waves. This ran the other way (cold
+  // snaps cut it) until 2026-11-30 (Pierce). Scales off the shared ambient
+  // temperature (diurnal curve + active weather event), 1% per °C away
+  // from the 18°C neutral point, clamped to ±15% so weather can shade a
+  // field's yield without ever deciding the outcome on its own.
   const WEATHER_PER_DEG = 0.01;
   const WEATHER_MIN     = 0.85;
-  const WEATHER_MAX     = 1.20;
+  const WEATHER_MAX     = 1.15;
 
   function weatherMult() {
     if (typeof WeatherEventSystem === 'undefined') return 1;
     const d = WeatherEventSystem.getTemperatureDelta();
-    return Math.max(WEATHER_MIN, Math.min(WEATHER_MAX, 1 + d * WEATHER_PER_DEG));
+    return Math.max(WEATHER_MIN, Math.min(WEATHER_MAX, 1 - d * WEATHER_PER_DEG));   // colder = more
   }
 
   // What a well actually raises / a turbine actually makes right now.
