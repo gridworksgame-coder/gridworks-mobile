@@ -1395,8 +1395,14 @@ let _wireHighlightNetId = -1;
       return { fw: (def?.width || 1) * TILE, fh: (def?.height || 1) * TILE };
     })();
 
+    // The fishing rod isn't placed on a tile: FishingSystem.renderWorld draws
+    // its own cursor and colours it by whether a cast can start there. The
+    // building rules behind canPlace turned the tile red over water the rod
+    // can still cast from (Pierce), so no footprint box or tint for it.
+    const _footprintFx = type !== T.FISHINGPOLE;
+
     // Night glow — cyan outline to make ghost pop in darkness
-    if (_dark > 0.3) {
+    if (_dark > 0.3 && _footprintFx) {
       const { fw, fh } = _footprint;
       ctx.save();
       ctx.globalAlpha = _dark * 0.5;
@@ -1409,7 +1415,7 @@ let _wireHighlightNetId = -1;
     }
 
     // Red tint if can't place — cover full footprint
-    if (!canPlace) {
+    if (!canPlace && _footprintFx) {
       const { fw, fh } = _footprint;
       ctx.save();
       ctx.globalAlpha = 0.25;
