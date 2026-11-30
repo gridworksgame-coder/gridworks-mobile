@@ -351,13 +351,23 @@ const WeatherEventSystem = (() => {
   const TEMP_BASE = 18;   // °C — the neutral point everything is measured against
   const EVENT_TEMP_OFFSET = { heatwave: 12, coldsnap: -14, rainstorm: -4, storm: -3, rainfall: -2, smog: 3, snowfall: -5, blizzard: -11, calm: 2, dust: 4, fog: -2, geomag: 0, icing: -10, smoke: 5 };
 
+  // The events that lay frost (a cold snap's rime, freezing fog) can't read
+  // above freezing: a summer afternoon less 14 came to 13°C under a map white
+  // with frost (Pierce). [warmest of the day °C, share of the day's swing
+  // kept]: a cold snap is about -2 mid-afternoon and -12 before dawn,
+  // freezing fog about -1 and -6. Colder still if the season already is.
+  const FROST_CEILING = { coldsnap: [-2, 0.6], icing: [-1, 0.3] };
+  const DIURNAL_PEAK = 8.72;   // the curve below tops out here, about 13:30
+
   function getTemperature() {
     const h = DayNight.hour();
     const diurnal = 10 * Math.sin((h - 6) / 24 * Math.PI * 2) + 4 * Math.sin((h - 14) / 24 * Math.PI * 2);
     const active = _felt();
     const evOff = active ? (EVENT_TEMP_OFFSET[active.type] || 0) : 0;
     const season = typeof Seasons !== 'undefined' ? Seasons.tempOffset() : 0;
-    return TEMP_BASE + diurnal + evOff + season;
+    const temp = TEMP_BASE + diurnal + evOff + season;
+    const cap = active && FROST_CEILING[active.type];
+    return cap ? Math.min(temp, cap[0] + (diurnal - DIURNAL_PEAK) * cap[1]) : temp;
   }
 
   // How far off-neutral it is right now, for anything that scales on heat.
