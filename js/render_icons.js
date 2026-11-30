@@ -380,18 +380,25 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.beginPath(); c.arc(W/2+7, 6, 4, 0, Math.PI*2);
         c.fillStyle = '#ffe090'; c.fill();
       } else if (type === T.HVPYLON) {
-        // HV Transmission Pylon: a tapered lattice with two crossarms and a
-        // sagging overhead line running off to the right.
-        c.strokeStyle = '#7fd0ff'; c.lineCap = 'round'; c.lineWidth = 1.6;
-        c.beginPath(); c.moveTo(W/2-6, H-3); c.lineTo(W/2-1.5, 5); c.lineTo(W/2+1.5, 5); c.lineTo(W/2+6, H-3); c.stroke();
-        c.lineWidth = 0.7; c.beginPath();
-        for (let k = 0; k < 4; k++) { const y0 = H-3 - k*(H-8)/4, y1 = y0 - (H-8)/4, w0 = 6 - k*1.1, w1 = 6 - (k+1)*1.1;
-          c.moveTo(W/2-w0, y0); c.lineTo(W/2+w1, y1); c.moveTo(W/2+w0, y0); c.lineTo(W/2-w1, y1); }
+        // HV Transmission Pylon: the guyed mast (render_poles.py) — a slender
+        // mast, a wide crossarm stayed up to the peak in an arrowhead,
+        // insulators at its tips, and guy wires out to the ground.
+        const mx = W/2, top = 3, arm = H*0.3, foot = H-2, reach = W/2-2;
+        c.lineCap = 'round';
+        c.strokeStyle = 'rgba(127,208,255,0.55)'; c.lineWidth = 0.7;            // guy wires
+        c.beginPath(); c.moveTo(mx, H*0.52); c.lineTo(2, foot); c.moveTo(mx, H*0.52); c.lineTo(W-2, foot);
+        c.moveTo(mx, H*0.7); c.lineTo(5, foot); c.moveTo(mx, H*0.7); c.lineTo(W-5, foot); c.stroke();
+        c.strokeStyle = '#7fd0ff'; c.lineWidth = 2;                              // the mast
+        c.beginPath(); c.moveTo(mx, foot); c.lineTo(mx, top + 2); c.stroke();
+        c.lineWidth = 0.6; c.beginPath();                                       // its lattice
+        for (let y = foot - 2; y > arm + 2; y -= 3) { c.moveTo(mx - 1, y); c.lineTo(mx + 1, y - 1.5); }
         c.stroke();
-        c.lineWidth = 1.4;
-        c.beginPath(); c.moveTo(W/2-9, H*0.3); c.lineTo(W/2+9, H*0.3); c.moveTo(W/2-6.5, H*0.47); c.lineTo(W/2+6.5, H*0.47); c.stroke();
-        c.strokeStyle = 'rgba(127,208,255,0.7)'; c.lineWidth = 0.9;
-        c.beginPath(); c.moveTo(W/2+9, H*0.3+2); c.quadraticCurveTo(W-4, H*0.42, W-1, H*0.32); c.stroke();
+        c.lineWidth = 1.4;                                                      // crossarm and stays to the peak
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx + reach, arm);
+        c.moveTo(mx - reach, arm); c.lineTo(mx, top); c.lineTo(mx + reach, arm); c.stroke();
+        c.fillStyle = '#ff5a40'; c.beginPath(); c.arc(mx, top, 1.3, 0, Math.PI*2); c.fill();   // beacon
+        c.strokeStyle = '#60d0a0'; c.lineWidth = 1.6;                           // insulators
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx - reach, arm + 4); c.moveTo(mx + reach, arm); c.lineTo(mx + reach, arm + 4); c.stroke();
       } else if (type === T.POWERTOWER) {
         c.strokeStyle = '#4080c0'; c.lineWidth = 2; c.lineCap = 'round';
         c.beginPath(); c.moveTo(W/2, H-4); c.lineTo(W/2, 4); c.stroke();
@@ -1498,18 +1505,25 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.beginPath(); c.moveTo(W/2+1, H/2+2); c.lineTo(W/2+5, H/2-1); c.stroke();
         c.beginPath(); c.moveTo(W/2+1, H/2-3); c.lineTo(W/2+5, H/2-6); c.stroke();
       } else if (type === T.HVPYLON) {
-        // HV Transmission Pylon: a tapered lattice with two crossarms and a
-        // sagging overhead line running off to the right.
-        c.strokeStyle = '#7fd0ff'; c.lineCap = 'round'; c.lineWidth = 1.6;
-        c.beginPath(); c.moveTo(W/2-6, H-3); c.lineTo(W/2-1.5, 5); c.lineTo(W/2+1.5, 5); c.lineTo(W/2+6, H-3); c.stroke();
-        c.lineWidth = 0.7; c.beginPath();
-        for (let k = 0; k < 4; k++) { const y0 = H-3 - k*(H-8)/4, y1 = y0 - (H-8)/4, w0 = 6 - k*1.1, w1 = 6 - (k+1)*1.1;
-          c.moveTo(W/2-w0, y0); c.lineTo(W/2+w1, y1); c.moveTo(W/2+w0, y0); c.lineTo(W/2-w1, y1); }
+        // HV Transmission Pylon: the guyed mast (render_poles.py) — a slender
+        // mast, a wide crossarm stayed up to the peak in an arrowhead,
+        // insulators at its tips, and guy wires out to the ground.
+        const mx = W/2, top = 3, arm = H*0.3, foot = H-2, reach = W/2-2;
+        c.lineCap = 'round';
+        c.strokeStyle = 'rgba(127,208,255,0.55)'; c.lineWidth = 0.7;            // guy wires
+        c.beginPath(); c.moveTo(mx, H*0.52); c.lineTo(2, foot); c.moveTo(mx, H*0.52); c.lineTo(W-2, foot);
+        c.moveTo(mx, H*0.7); c.lineTo(5, foot); c.moveTo(mx, H*0.7); c.lineTo(W-5, foot); c.stroke();
+        c.strokeStyle = '#7fd0ff'; c.lineWidth = 2;                              // the mast
+        c.beginPath(); c.moveTo(mx, foot); c.lineTo(mx, top + 2); c.stroke();
+        c.lineWidth = 0.6; c.beginPath();                                       // its lattice
+        for (let y = foot - 2; y > arm + 2; y -= 3) { c.moveTo(mx - 1, y); c.lineTo(mx + 1, y - 1.5); }
         c.stroke();
-        c.lineWidth = 1.4;
-        c.beginPath(); c.moveTo(W/2-9, H*0.3); c.lineTo(W/2+9, H*0.3); c.moveTo(W/2-6.5, H*0.47); c.lineTo(W/2+6.5, H*0.47); c.stroke();
-        c.strokeStyle = 'rgba(127,208,255,0.7)'; c.lineWidth = 0.9;
-        c.beginPath(); c.moveTo(W/2+9, H*0.3+2); c.quadraticCurveTo(W-4, H*0.42, W-1, H*0.32); c.stroke();
+        c.lineWidth = 1.4;                                                      // crossarm and stays to the peak
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx + reach, arm);
+        c.moveTo(mx - reach, arm); c.lineTo(mx, top); c.lineTo(mx + reach, arm); c.stroke();
+        c.fillStyle = '#ff5a40'; c.beginPath(); c.arc(mx, top, 1.3, 0, Math.PI*2); c.fill();   // beacon
+        c.strokeStyle = '#60d0a0'; c.lineWidth = 1.6;                           // insulators
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx - reach, arm + 4); c.moveTo(mx + reach, arm); c.lineTo(mx + reach, arm + 4); c.stroke();
       } else if (type === T.POWERTOWER) {
         // Two parallel lines with longer span
         c.strokeStyle = '#40c0ff'; c.lineWidth = 2; c.lineCap = 'round';
@@ -1727,10 +1741,10 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   const legacy = RenderSystem.renderIcon;
   const SKIP = new Set([T.WIRE, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, T.ROAD, T.BRIDGE, T.PATHTOOL, T.BLUEPRINT,
     T.FASTTRAVEL, T.COALSCAN, T.OILSCAN, T.URANIUMSCAN, T.SULFURSCAN, T.LITHIUMSCAN, T.HELIUMSCAN, T.RAREEARTHSCAN, T.FISHINGPOLE,
-    T.TRUCK, T.HAULER, T.WATER, 'delete', 'zone-delete', 'select', 'undo', 'redo']);
+    T.TRUCK, T.HAULER, T.WATER, T.HVPYLON, 'delete', 'zone-delete', 'select', 'undo', 'redo']);   // HV pylon: its guyed mast is hairlines at icon size, so it keeps its drawn icon
   // Hand-drawn icons that scale themselves to their canvas: drawn at the
   // requested size rather than at 28px and blown up.
-  const VECTOR = new Set([T.TRUCK, T.HAULER, T.FISHINGPOLE, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, 'copy', 'select']);
+  const VECTOR = new Set([T.TRUCK, T.HAULER, T.FISHINGPOLE, T.HVPYLON, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, 'copy', 'select']);
   const SIZE = 112;                       // cached resolution; icons are drawn at 38–64px
   const cache = new Map();
 
