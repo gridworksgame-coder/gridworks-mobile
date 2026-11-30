@@ -598,8 +598,8 @@ const WaterLook = (() => {
   }
   // The pieces the last draw() put on screen, for paintOnWater(), which
   // uses them once: a frame that draws no water leaves none to reuse.
-  let lastDrawn = [];
-  let glowCv = null, glowCtx = null;
+  let lastDrawn = [], keptDrawn = null;
+  const glowCvs = {};   // offscreens for paintOnWater, half and full size
 
   return {
     enabled: true,
@@ -723,13 +723,21 @@ const WaterLook = (() => {
     // px), which is then cut to the water this frame's draw() put down and
     // laid on `ctx` (world transform) as one image. For overlays drawn later
     // in the frame, such as the aurora's reflection. No-op if the water was
-    // not drawn this frame.
-    paintOnWater(ctx, paint) {
+    // not drawn this frame. Returns true if it painted.
+    // opts.keep: leave this frame's water for a later caller (the animals'
+    // wakes go down before the aurora); it is still used at most once per
+    // keep-caller per draw(), so a frame without water can't reuse old ones.
+    // opts.full: work at full resolution, for fine lines such as wakes.
+    paintOnWater(ctx, paint, opts) {
+      const keep = !!(opts && opts.keep), full = !!(opts && opts.full);
       const drawn = lastDrawn;
-      lastDrawn = [];
-      if (!drawn.length) return;
-      const H = 0.5, W = Math.ceil(ctx.canvas.width * H), Hh = Math.ceil(ctx.canvas.height * H);
-      if (!glowCv) { glowCv = document.createElement('canvas'); glowCtx = glowCv.getContext('2d'); }
+      if (keep) { if (drawn === keptDrawn) return false; keptDrawn = drawn; }
+      else lastDrawn = [];
+      if (!drawn.length) return false;
+      const H = full ? 1 : 0.5, W = Math.ceil(ctx.canvas.width * H), Hh = Math.ceil(ctx.canvas.height * H);
+      const cv = full ? 'fullCv' : 'glowCv';
+      if (!glowCvs[cv]) { const c = document.createElement('canvas'); glowCvs[cv] = { canvas: c, ctx: c.getContext('2d') }; }
+      const glowCv = glowCvs[cv].canvas, glowCtx = glowCvs[cv].ctx;
       if (glowCv.width !== W || glowCv.height !== Hh) { glowCv.width = W; glowCv.height = Hh; }
       const g = glowCtx, m = ctx.getTransform();
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -743,6 +751,7 @@ const WaterLook = (() => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(glowCv, 0, 0, W, Hh, 0, 0, ctx.canvas.width, ctx.canvas.height);
       ctx.restore();
+      return true;
     },
 
     // Is this water tile painted by a baked chunk right now? Callers that
