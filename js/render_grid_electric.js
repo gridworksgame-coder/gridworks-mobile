@@ -56,6 +56,10 @@ function _wireSkipsNeighbour(n) {
   // wire along a shoreline mustn't sprout stubs into the lake. A wire laid
   // ACROSS water is a WIRE tile itself and still joins up normally.
   if (type === T.TREE || type === T.BUSH || type === T.TRUCK || type === T.WATER) return true;
+  // Street lamps and security cameras tap a cable beside them without a
+  // connection (power_network.js floodFill: amenities draw from any adjacent
+  // conductor), so the cable runs past them rather than into them (Pierce).
+  if (type === T.LAMP || type === T.CAMERA) return true;
   // Pipes carry water, not current. A pipe merely running alongside a wire was
   // sprouting a stub into it, which read as the two networks being joined. The
   // one exception is a pipe the player has run a wire THROUGH (_underWire) —
