@@ -125,8 +125,10 @@ const EntityDefs = {
     powerOutput: 0,
     powerInput:  0,
     throughput:  0,
-    cost:        1000,
-    upkeep:      0.1,
+    // $1,400 / $0.50 s: a tower plus the eight cables it used to need between
+    // towers, which overhead links now do without (Pierce).
+    cost:        1400,
+    upkeep:      0.5,
     width:       2,
     height:      2,
   },
@@ -605,8 +607,10 @@ const EntityDefs = {
     powerOutput:  0,
     powerInput:   0,
     throughput:   0,
-    cost:         250,
-    upkeep:       0.25,
+    // $400 / $0.40 s: a pole plus the three cables it used to need between
+    // poles, which overhead links now do without (Pierce).
+    cost:         400,
+    upkeep:       0.4,
     // Acts as a wire-range anchor — wires within MAX_WIRE_HOPS of a pole are in-range
   },
   [T.PROTECTOR]: {

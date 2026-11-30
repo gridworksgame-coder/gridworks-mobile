@@ -807,7 +807,7 @@ const InspectionPanel = (() => {
         {
           type: T.POLE,
           name: 'Power Pole',
-          desc: 'Relay node that extends cable range. Unlocks after first customer.',
+          desc: '$400, $0.4/s upkeep. Poles up to 4 tiles apart link overhead, with no cable between: cable only runs from a building to the nearest pole. Unlocks after first customer.',
           cost: 50,
           getProgress() { const n = HouseRequestSystem.getHousesAccepted() + HouseRequestSystem.getCommercialsAccepted() + (HouseRequestSystem.getCabinCleared() ? 1 : 0); return { current: Math.min(n, 1), target: 1, unit: 'customer' }; },
         },
@@ -876,7 +876,7 @@ const InspectionPanel = (() => {
         {
           type: T.POWERTOWER,
           name: 'Power Tower',
-          desc: '2×2 tower, $1,000, $0.1/s upkeep. Extends cable runs to 8 tiles. Unlocks after placing a Coal Mine.',
+          desc: '2×2 tower, $1,400, $0.5/s upkeep. Towers up to 9 tiles apart link overhead, with no cable between; extends cable runs to 8 tiles. Unlocks after placing a Coal Mine.',
           cost: 0,
           getProgress() { return { current: EntityRegistry.getByType(T.COALMINE).size > 0 ? 1 : 0, target: 1, unit: 'Coal Mine placed' }; },
         },
