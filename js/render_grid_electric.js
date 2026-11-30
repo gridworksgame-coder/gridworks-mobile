@@ -2188,11 +2188,11 @@ function renderPowerTower(e, px, py, t, hv = false) {
     ctx.restore();
   }
 
-// ── Power Tower overhead spans ──────────────────────────────────────────
-// Cable laid tower to tower is drawn strung between them overhead, the way a
-// transmission line runs, instead of along the ground (Pierce). Only for a
-// clean run: from a tower's side, tile after tile of cable with no branch
-// and no building plugged in, to another tower. Lamps and cameras beside it
+// ── Power Tower and Power Pole overhead spans ───────────────────────────
+// Cable laid tower to tower, pole to pole (or pole to tower) is drawn strung
+// between them overhead, the way a line runs, instead of along the ground
+// (Pierce). Only for a clean run: from one's side, tile after tile of cable
+// with no branch and no building plugged in, to another. Lamps and cameras beside it
 // don't count (they tap it without a connection). The cable tiles are still
 // there and still carry the load, cost and click the same; they just aren't
 // drawn on the ground, and the line overhead shows their state (dead, out
@@ -2201,6 +2201,7 @@ const TowerSpans = (() => {
   const MAX = 16;                                  // longest run walked (towers stand 9 apart)
   let ver = -1, spans = [], hidden = new Set();
   const D4 = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  const isEnd = n => n.type === T.POWERTOWER || n.type === T.POLE;
   const inFoot = (e, c, r) => c >= e.col && c < e.col + (e.width || 1) && r >= e.row && r < e.row + (e.height || 1);
   // What else touches tile (c, r) besides `from`'s footprint and the tile we came from.
   function _walk(a, c, r) {
@@ -2217,8 +2218,8 @@ const TowerSpans = (() => {
         const n = GridManager.getEntity(nc, nr);
         if (!n || _wireSkipsNeighbour(n)) continue;
         if (n.type === T.WIRE) { if (next) return null; next = [nc, nr]; continue; }
-        if (n.type === T.POWERTOWER && n !== a) { if (end) return null; end = n; continue; }
-        return null;                               // a building plugged in, or a pole: not a clean span
+        if (isEnd(n) && n !== a) { if (end) return null; end = n; continue; }
+        return null;                               // a building plugged in: not a clean span
       }
       if (end && !next) return { b: end, path };
       if (!next || end) return null;
@@ -2229,8 +2230,8 @@ const TowerSpans = (() => {
   function _rebuild() {
     spans = []; hidden = new Set();
     const seen = new Set();
-    for (const a of EntityRegistry.getByType(T.POWERTOWER)) {
-      const w = a.width || 2, h = a.height || 2;
+    for (const a of [...EntityRegistry.getByType(T.POWERTOWER), ...EntityRegistry.getByType(T.POLE)]) {
+      const w = a.width || 1, h = a.height || 1;
       for (let k = 0; k < w; k++) for (const [c, r] of [[a.col + k, a.row - 1], [a.col + k, a.row + h]]) _try(a, c, r);
       for (let k = 0; k < h; k++) for (const [c, r] of [[a.col - 1, a.row + k], [a.col + w, a.row + k]]) _try(a, c, r);
     }
@@ -2257,6 +2258,13 @@ const TowerSpans = (() => {
 // { c: conductor clamps, g: earth clamp } of a Power Tower, in world px:
 // the rendered tower's insulator clamps (POLE_LAYOUT.tower) or the painted one's.
 function towerTips(e) {
+  if (e.type === T.POLE) {                          // the pole's three insulator tops (POLE_LAYOUT.pole)
+    const L = POLE_LAYOUT.pole, u = TILE / 40;
+    const px = e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 17) : 0), py = e.row * TILE;
+    const lift = e._underWater ? L.pier * _CW_TAN * 20 * u * L.K : 0;
+    const F = _cwFrame(L, px + 20 * u, py + 36 * u - lift, L.K, L.K);
+    return { c: L.ins.map(p => F.P(...p)), g: [] };
+  }
   const px = e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 35) : 0), py = e.row * TILE, u = TILE / 40;
   if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) {
     const L = POLE_LAYOUT.tower, M = 20 * u, F = _cwFrame(L, px + 40 * u, py + 74 * u - 2.964 * M * L.K, L.K, L.K);
@@ -2302,15 +2310,17 @@ function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
   const vx0 = cStart * TILE, vx1 = (cEnd + 1) * TILE, vy0 = (rStart - 2) * TILE, vy1 = (rEnd + 2) * TILE;
   ctx.save(); ctx.lineCap = 'round';
   for (const { a, b, path } of S) {
-    const ax = (a.col + 1) * TILE, ay = (a.row + 2) * TILE, bx = (b.col + 1) * TILE, by = (b.row + 2) * TILE;
+    const ax = (a.col + (a.width || 1) / 2) * TILE, ay = (a.row + (a.height || 1)) * TILE, bx = (b.col + (b.width || 1) / 2) * TILE, by = (b.row + (b.height || 1)) * TILE;
     if (Math.max(ax, bx) < vx0 || Math.min(ax, bx) > vx1 || Math.max(ay, by) < vy0 || Math.min(ay, by) - 2 * TILE > vy1) continue;
     let state = a.powered && b.powered && !a._lightningDamaged && !b._lightningDamaged ? 'live' : 'dead';
+    if (a.outOfRange || b.outOfRange) state = 'stranded';           // a pole out of range
     for (const w of path) {
       if (w.failed || w.overloaded || w._weatherFailed) { state = 'fault'; break; }
       if (w.outOfRange) state = 'stranded';
       else if (!w.powered && state === 'live') state = 'dead';
     }
-    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, 0.85);
+    const poles = (a.type === T.POLE) + (b.type === T.POLE);
+    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, poles === 2 ? 0.7 : 0.85);
   }
   ctx.restore();
 }
