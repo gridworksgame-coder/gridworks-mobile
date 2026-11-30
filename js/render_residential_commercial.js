@@ -1167,8 +1167,11 @@ function _renderFamilyHouse(e, px, py, t, tier) {
       const { im, L } = art;
       e._haArt = true;
       ctx.save();
-      // the lot's sides and front; roofs and trees may rise into the lot behind
-      ctx.beginPath(); ctx.rect(X(1), Y(-10), 38*s, 49*s); ctx.clip();
+      // the lot's sides and front; roofs and trees may rise into the lot behind.
+      // Behind the front wall it reaches a little past the sides too: a garden
+      // tree at a back corner spreads over the lot's edge, and was sheared off
+      // flat there (Pierce). The front yard, its hedges and path, stays inside.
+      ctx.beginPath(); ctx.rect(X(1), Y(-10), 38*s, 49*s); ctx.rect(X(-5), Y(-10), 50*s, 30*s); ctx.clip();
       _cwFrame(HOUSE_ART_LAYOUT._frame, X(20), Y(20), 1/3, 1/3).draw(im);
       // windows: lit from inside by the household's evening (rendered glass otherwise)
       (L.win || []).forEach(([u0, v0, u1, v1], k) => {
