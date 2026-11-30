@@ -912,6 +912,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets, overlay = false) {
     for (let c = c0; c < c1; c++) {
       const e = GridManager.getEntity(c, r);
       if (!e || e.type !== T.WIRE) continue;
+      if (TowerSpans.hides(e)) continue;          // strung overhead between two towers instead
       const px = c * TILE, py = r * TILE;
       if (e._underWater && !overlay) renderWater(e._underWater, px, py, t);
       if (e._underPipe) { if (!overlay) _wpSlow.push(e, px, py); continue; }
@@ -2187,6 +2188,133 @@ function renderPowerTower(e, px, py, t, hv = false) {
     ctx.restore();
   }
 
+// ── Power Tower overhead spans ──────────────────────────────────────────
+// Cable laid tower to tower is drawn strung between them overhead, the way a
+// transmission line runs, instead of along the ground (Pierce). Only for a
+// clean run: from a tower's side, tile after tile of cable with no branch
+// and no building plugged in, to another tower. Lamps and cameras beside it
+// don't count (they tap it without a connection). The cable tiles are still
+// there and still carry the load, cost and click the same; they just aren't
+// drawn on the ground, and the line overhead shows their state (dead, out
+// of range, tripped). Rebuilt when the grid's topology changes.
+const TowerSpans = (() => {
+  const MAX = 16;                                  // longest run walked (towers stand 9 apart)
+  let ver = -1, spans = [], hidden = new Set();
+  const D4 = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  const inFoot = (e, c, r) => c >= e.col && c < e.col + (e.width || 1) && r >= e.row && r < e.row + (e.height || 1);
+  // What else touches tile (c, r) besides `from`'s footprint and the tile we came from.
+  function _walk(a, c, r) {
+    const path = [];
+    let pc = -1, pr = -1;
+    for (let step = 0; step < MAX; step++) {
+      const w = GridManager.getEntity(c, r);
+      if (!w || w.type !== T.WIRE || w._underPipe || w._underWater) return null;
+      path.push(w);
+      let next = null, end = null;
+      for (const [dc, dr] of D4) {
+        const nc = c + dc, nr = r + dr;
+        if ((nc === pc && nr === pr) || inFoot(a, nc, nr)) continue;
+        const n = GridManager.getEntity(nc, nr);
+        if (!n || _wireSkipsNeighbour(n)) continue;
+        if (n.type === T.WIRE) { if (next) return null; next = [nc, nr]; continue; }
+        if (n.type === T.POWERTOWER && n !== a) { if (end) return null; end = n; continue; }
+        return null;                               // a building plugged in, or a pole: not a clean span
+      }
+      if (end && !next) return { b: end, path };
+      if (!next || end) return null;
+      pc = c; pr = r; [c, r] = next;
+    }
+    return null;
+  }
+  function _rebuild() {
+    spans = []; hidden = new Set();
+    const seen = new Set();
+    for (const a of EntityRegistry.getByType(T.POWERTOWER)) {
+      const w = a.width || 2, h = a.height || 2;
+      for (let k = 0; k < w; k++) for (const [c, r] of [[a.col + k, a.row - 1], [a.col + k, a.row + h]]) _try(a, c, r);
+      for (let k = 0; k < h; k++) for (const [c, r] of [[a.col - 1, a.row + k], [a.col + w, a.row + k]]) _try(a, c, r);
+    }
+    function _try(a, c, r) {
+      const res = _walk(a, c, r);
+      if (!res) return;
+      const key = a.col < res.b.col || (a.col === res.b.col && a.row < res.b.row)
+        ? `${a.col},${a.row}|${res.b.col},${res.b.row}` : `${res.b.col},${res.b.row}|${a.col},${a.row}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      spans.push({ a, b: res.b, path: res.path });
+      for (const p of res.path) hidden.add(p);
+    }
+  }
+  function _fresh() {
+    const v = EntityRegistry.getTopologyVersion();
+    if (v !== ver) { ver = v; _rebuild(); }
+  }
+  return {
+    hides(e) { _fresh(); return hidden.has(e); },
+    list() { _fresh(); return spans; },
+  };
+})();
+// { c: conductor clamps, g: earth clamp } of a Power Tower, in world px:
+// the rendered tower's insulator clamps (POLE_LAYOUT.tower) or the painted one's.
+function towerTips(e) {
+  const px = e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 35) : 0), py = e.row * TILE, u = TILE / 40;
+  if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) {
+    const L = POLE_LAYOUT.tower, M = 20 * u, F = _cwFrame(L, px + 40 * u, py + 74 * u - 2.964 * M * L.K, L.K, L.K);
+    return { c: L.tips.map(p => F.P(...p)), g: [F.P(...L.beacon)] };
+  }
+  const v = TILE * 2 / 80, X = q => px + q * v, Y = q => py + q * v;
+  return { c: [[X(11.5), Y(23.75)], [X(68.5), Y(23.75)], [X(18), Y(41.25)], [X(62), Y(41.25)]], g: [[X(40), Y(3)]] };
+}
+// One overhead span between two clamp sets: conductors clamp to clamp, then
+// the earth wire peak to peak; sagging, with its shadow on the ground.
+// state: 'live' | 'dead' | 'stranded' (amber, dashed) | 'fault' (red).
+function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1) {
+  const zoom = Camera.zoom, lw = Math.max(1.2, 1.0 / zoom) * lwMul, detail = zoom > 0.5;
+  const A = [...TA.c.slice(0, TB.c.length), ...TA.g.slice(0, TB.g.length)];
+  const B = [...TB.c.slice(0, TA.c.length), ...TB.g.slice(0, TA.g.length)];
+  const nC = Math.min(TA.c.length, TB.c.length);
+  const [ax, ay, bx, by] = ground, len = Math.hypot(bx - ax, by - ay), sag = 6 + len * 0.035;
+  if (detail) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.13)'; ctx.lineWidth = 5 * lwMul;
+    ctx.beginPath(); ctx.moveTo(ax + 18, ay - 14); ctx.lineTo(bx + 18, by - 14); ctx.stroke();
+  }
+  const fault = state === 'fault', amber = state === 'stranded', live = state === 'live';
+  if (amber) ctx.setLineDash([5, 4]);
+  for (let i = 0; i < A.length; i++) {
+    const [x0, y0] = A[i], [x1, y1] = B[i], earth = i >= nC;
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag * (earth ? 0.8 : 1);
+    ctx.strokeStyle = earth ? '#3a4048'
+      : fault ? `rgba(255,70,60,${(0.75 + 0.25 * Math.sin(t * 21)).toFixed(3)})`
+      : amber ? '#c8963a' : live ? '#2a3038' : '#4a4e54';
+    ctx.lineWidth = lw * (earth ? 0.7 : 1);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
+    if (detail && live && !earth) {
+      ctx.strokeStyle = 'rgba(215,232,248,0.45)'; ctx.lineWidth = lw * 0.4;
+      ctx.beginPath(); ctx.moveTo(x0, y0 - lw * 0.35); ctx.quadraticCurveTo(mx, my - lw * 0.35, x1, y1 - lw * 0.35); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+}
+function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
+  if (typeof TowerSpans === 'undefined') return;
+  const S = TowerSpans.list();
+  if (!S.length) return;
+  const vx0 = cStart * TILE, vx1 = (cEnd + 1) * TILE, vy0 = (rStart - 2) * TILE, vy1 = (rEnd + 2) * TILE;
+  ctx.save(); ctx.lineCap = 'round';
+  for (const { a, b, path } of S) {
+    const ax = (a.col + 1) * TILE, ay = (a.row + 2) * TILE, bx = (b.col + 1) * TILE, by = (b.row + 2) * TILE;
+    if (Math.max(ax, bx) < vx0 || Math.min(ax, bx) > vx1 || Math.max(ay, by) < vy0 || Math.min(ay, by) - 2 * TILE > vy1) continue;
+    let state = a.powered && b.powered && !a._lightningDamaged && !b._lightningDamaged ? 'live' : 'dead';
+    for (const w of path) {
+      if (w.failed || w.overloaded || w._weatherFailed) { state = 'fault'; break; }
+      if (w.outOfRange) state = 'stranded';
+      else if (!w.powered && state === 'live') state = 'dead';
+    }
+    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, 0.85);
+  }
+  ctx.restore();
+}
+
 // ── HV overhead lines ───────────────────────────────────────────────────
 // The lines between linked HV pylons (PowerNetwork.hvLinks), drawn after
 // every building and person: they hang high over all of it. Each conductor
@@ -2194,6 +2322,7 @@ function renderPowerTower(e, px, py, t, hv = false) {
 // line lies on the ground below, off to the lower right. A line with either
 // end struck or unpowered is dead: plain grey, no shine.
 function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
+  renderTowerSpans(t, cStart, cEnd, rStart, rEnd);   // Power Tower spans, the same pass
   if (!T.HVPYLON || typeof PowerNetwork === 'undefined' || !PowerNetwork.hvLinks) return;
   const L = PowerNetwork.hvLinks();
   if (!L.pairs.length) return;
