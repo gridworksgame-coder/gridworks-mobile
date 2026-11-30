@@ -365,7 +365,7 @@ function _renderWireTerminalBatch(q, from, to) {
       const key = led || '';
       let L = leds.get(key);
       if (!L) { L = { dot: new Path2D(), halo: led ? new Path2D() : null }; leds.set(key, L); }
-      const lx = x + dc * gu * M, ly = y + dr * gu * M - up;
+      const lx = x + dc * gu * M * WIRE_THIN, ly = y + dr * gu * M * WIRE_THIN - up;
       L.dot.moveTo(lx + 0.7, ly); L.dot.arc(lx, ly, 0.7, 0, Math.PI * 2);
       if (led) { L.halo.moveTo(lx + 1.8, ly); L.halo.arc(lx, ly, 1.8, 0, Math.PI * 2); }
     }
@@ -519,12 +519,26 @@ function _loneWireBeacon(cx, cy, t) {
 // and the glands where a cable enters a building are rendered sprites. Only
 // the LEDs, the current pulses and the fault / out-of-range cores are live.
 const WIRE_LAYOUT = { z: 0.14, boxLed: 0.255, glandLed: [0.3, 0.352] };
+// Cables are drawn 25% thinner than the rendered art (Pierce, so the people
+// walking under them show): the texture is squashed across the run, and its
+// corners, ties, splices, glands and their lights shrink with it.
+const WIRE_THIN = 0.75;
 let _wirePat = null;
 function _wireArtReady() { return typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('wire'); }
 function _wirePats() {
   if (_wirePat) return _wirePat;
   const h = CoalWaterArt.get('wire_h'), v = CoalWaterArt.get('wire_v');
-  const ph = ctx.createPattern(h, 'repeat'), pv = ctx.createPattern(v, 'repeat');
+  // Squashed toward the strip's centre line (WIRE_THIN), the tile period kept
+  // so the pattern still lines up with every row and column.
+  const squash = (im, across) => {
+    const c = document.createElement('canvas'), w = im.naturalWidth, hh = im.naturalHeight;
+    c.width = w; c.height = hh;
+    const g = c.getContext('2d');
+    if (across === 'y') g.drawImage(im, 0, hh * (1 - WIRE_THIN) / 2, w, hh * WIRE_THIN);
+    else g.drawImage(im, w * (1 - WIRE_THIN) / 2, 0, w * WIRE_THIN, hh);
+    return c;
+  };
+  const ph = ctx.createPattern(squash(h, 'y'), 'repeat'), pv = ctx.createPattern(squash(v, 'x'), 'repeat');
   const k = TILE / h.naturalWidth, m = new DOMMatrix().scale(k);
   ph.setTransform(m); pv.setTransform(m);
   return (_wirePat = { h: ph, v: pv, k, m });
@@ -533,7 +547,7 @@ function _wirePats() {
 // runs off them (a turn along a building's edge), each re-anchored.
 function _wireTexStroke(hPath, vPath, legs) {
   const P = _wirePats();
-  ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 1.1 * 20 * (TILE / 40);   // the cable and all of its shadow
+  ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 1.1 * 20 * (TILE / 40) * WIRE_THIN;   // the cable and all of its shadow
   if (hPath) { ctx.strokeStyle = P.h; ctx.stroke(hPath); }
   if (vPath) { ctx.strokeStyle = P.v; ctx.stroke(vPath); }
   for (let i = 0; legs && i < legs.length; i += 4) {
@@ -546,10 +560,10 @@ function _wireTexStroke(hPath, vPath, legs) {
 }
 function _wireSprite(name, cx, cy, frameM) {
   const im = CoalWaterArt.get(name); if (!im) return;
-  const fw = frameM * 20 * (TILE / 40);
+  const fw = frameM * 20 * (TILE / 40) * WIRE_THIN;
   ctx.drawImage(im, cx - fw / 2, cy - fw / 2, fw, fw);
 }
-const _wireLedUp = (z) => (z - WIRE_LAYOUT.z) * _CW_TAN * 20 * (TILE / 40);
+const _wireLedUp = (z) => (z - WIRE_LAYOUT.z) * _CW_TAN * 20 * (TILE / 40) * WIRE_THIN;
 // Load at which a rendered cable starts to glow hot: the sim's at-risk band
 // (WIRE_RISK_STRESS in _wireState). 0 -> 1 across it, full by 0.95.
 const _WIRE_HOT = 0.8;
@@ -572,9 +586,9 @@ function _wireJacket(path) {
     _wireJacketPat = ctx.createPattern(c, 'repeat');
     if (_wireJacketPat && _wireJacketPat.setTransform) _wireJacketPat.setTransform(new DOMMatrix().scale(0.25));
   }
-  if (_wireJacketPat) { ctx.strokeStyle = _wireJacketPat; ctx.lineWidth = 4.8; ctx.stroke(path); }
-  ctx.save(); ctx.translate(1.2, 1.3); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1.3; ctx.stroke(path); ctx.restore();
-  ctx.save(); ctx.translate(-1.2, -1.3); ctx.strokeStyle = 'rgba(220,228,236,0.28)'; ctx.lineWidth = 1.1; ctx.stroke(path); ctx.restore();
+  if (_wireJacketPat) { ctx.strokeStyle = _wireJacketPat; ctx.lineWidth = 4.8 * WIRE_THIN; ctx.stroke(path); }
+  ctx.save(); ctx.translate(1.2 * WIRE_THIN, 1.3 * WIRE_THIN); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1.3 * WIRE_THIN; ctx.stroke(path); ctx.restore();
+  ctx.save(); ctx.translate(-1.2 * WIRE_THIN, -1.3 * WIRE_THIN); ctx.strokeStyle = 'rgba(220,228,236,0.28)'; ctx.lineWidth = 1.1 * WIRE_THIN; ctx.stroke(path); ctx.restore();
 }
 // A junction box face, baked once: brushed housing, bevel, four screws and
 // the LED bezel (the LED itself is drawn live in the state's colour).
@@ -659,25 +673,26 @@ function renderWire(e, px, py, t) {
     if (segs.length) {
       if (glowRGB && detail) {
         ctx.strokeStyle = `rgba(${glowRGB},${(0.13 + 0.05 * Math.sin(t * 4)).toFixed(3)})`;
-        ctx.lineWidth = 8; ctx.stroke(path);
+        ctx.lineWidth = 8 * WIRE_THIN; ctx.stroke(path);
       }
-      if (detail) {
-        ctx.save(); ctx.translate(1.2, 1.8);
-        ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 4.4; ctx.stroke(path);
+      if (detail) {                                                                // shadow on the ground: it hangs overhead
+        ctx.save(); ctx.translate(2.4, 3.6);
+        ctx.strokeStyle = 'rgba(0,0,0,0.14)'; ctx.lineWidth = 7.47 * WIRE_THIN; ctx.stroke(path);
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 3.47 * WIRE_THIN; ctx.stroke(path);
         ctx.restore();
       }
-      ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6; ctx.stroke(path);            // sheath
+      ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6 * WIRE_THIN; ctx.stroke(path);            // sheath
       if (detail) _wireJacket(path);
       if (coreW > 0) {                                                             // core: faults / out of range only
         if (stranded) ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = core; ctx.lineWidth = coreW; ctx.stroke(path);
+        ctx.strokeStyle = core; ctx.lineWidth = coreW * WIRE_THIN; ctx.stroke(path);
         ctx.setLineDash([]);
       }
       if (e.powered && !e.outOfRange && !faulted && detail) {                       // current pulses
         ctx.setLineDash([2, 10]);
         ctx.lineDashOffset = -(t * (12 + 36 * loadPct));
         ctx.strokeStyle = `rgba(255,255,255,${(0.16 + 0.2 * loadPct).toFixed(3)})`;
-        ctx.lineWidth = 0.9; ctx.stroke(path);
+        ctx.lineWidth = 0.9 * WIRE_THIN; ctx.stroke(path);
         ctx.setLineDash([]); ctx.lineDashOffset = 0;
       }
     }
@@ -799,7 +814,88 @@ function renderWirePass(cStart, cEnd, rStart, rEnd, t) {
   _wpSlow.length = 0;
 }
 
-function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
+// ── Cables over the people walking under them ────────────────────────
+// A cable is strung overhead, so people should pass under it. The wire pass
+// still goes down before the buildings (their art covers a cable's end), but
+// the street's people are drawn later, row by row with the buildings
+// (ZoneLife.drawHeldUpTo), so they walked across the cables (Pierce). After
+// each row of people, the cable is drawn again over just those of them who
+// stand under one: they go into a small offscreen mask, the cable round them
+// into another, which keeps only the people's pixels and is laid on the map.
+// Buildings, and the ground beside the people, are untouched.
+const WireOverFigures = (() => {
+  let mask = null, mg = null, layer = null, lg = null;
+  const _rect = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  // A generous box round a figure, in world px: (x, y) are its feet.
+  function _box(r) {
+    const s = r.type === 1 ? (r.sc || 1) : 1, hw = (r.type === 2 ? 34 : 16) * s;
+    _rect.x0 = r.x - hw; _rect.x1 = r.x + hw; _rect.y0 = r.y - 36 * s; _rect.y1 = r.y + 4 * s;
+    return _rect;
+  }
+  function _wireUnder(b) {
+    for (let r = Math.floor(b.y0 / TILE); r <= Math.floor(b.y1 / TILE); r++)
+      for (let c = Math.floor(b.x0 / TILE); c <= Math.floor(b.x1 / TILE); c++) {
+        const e = GridManager.getEntity(c, r);
+        if (e && e.type === T.WIRE && !e._underPipe) return true;
+      }
+    return false;
+  }
+  // list[i0..i1): figure records (ZoneLife's held list); drawOne(g, base, i)
+  // draws figure i onto g with the given world->device transform.
+  function after(main, base, list, i0, i1, drawOne, t) {
+    if (Camera.zoom <= 0.35) return;                       // too small to tell
+    let ux0 = Infinity, uy0 = Infinity, ux1 = -Infinity, uy1 = -Infinity, any = null;
+    for (let i = i0; i < i1; i++) {
+      const b = _box(list[i]);
+      if (!_wireUnder(b)) continue;
+      (any || (any = [])).push(i);
+      if (b.x0 < ux0) ux0 = b.x0; if (b.y0 < uy0) uy0 = b.y0;
+      if (b.x1 > ux1) ux1 = b.x1; if (b.y1 > uy1) uy1 = b.y1;
+    }
+    if (!any) return;
+    // The union in device pixels, clipped to the canvas.
+    const p0 = base.transformPoint(new DOMPoint(ux0, uy0)), p1 = base.transformPoint(new DOMPoint(ux1, uy1));
+    const cw = main.canvas.width, ch = main.canvas.height;
+    const dx0 = Math.max(0, Math.floor(Math.min(p0.x, p1.x))), dy0 = Math.max(0, Math.floor(Math.min(p0.y, p1.y)));
+    const dx1 = Math.min(cw, Math.ceil(Math.max(p0.x, p1.x))), dy1 = Math.min(ch, Math.ceil(Math.max(p0.y, p1.y)));
+    const w = dx1 - dx0, h = dy1 - dy0;
+    if (w <= 0 || h <= 0) return;
+    if (!mask) { mask = document.createElement('canvas'); mg = mask.getContext('2d'); layer = document.createElement('canvas'); lg = layer.getContext('2d'); }
+    if (mask.width < w || mask.height < h) {               // grows, never shrinks
+      mask.width = layer.width = Math.max(mask.width, w);
+      mask.height = layer.height = Math.max(mask.height, h);
+    }
+    const sb = new DOMMatrix().translate(-dx0, -dy0).multiply(base);
+    // 1. The people standing under cable: the mask.
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1; mg.globalCompositeOperation = 'source-over';
+    mg.clearRect(0, 0, w, h);
+    for (const i of any) { mg.setTransform(sb); drawOne(mg, sb, i); }
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1;
+    // 2. The cable round them, drawn by the wire pass itself into the layer.
+    lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalAlpha = 1; lg.globalCompositeOperation = 'source-over';
+    lg.clearRect(0, 0, w, h);
+    lg.setTransform(sb);
+    const saved = ctx;
+    ctx = lg;
+    try {
+      _renderWireBlock(Math.floor(ux0 / TILE) - 1, Math.floor(ux1 / TILE) + 2,
+                       Math.floor(uy0 / TILE) - 1, Math.floor(uy1 / TILE) + 2, t, Camera.zoom > 0.5, false, true);
+    } finally { ctx = saved; }
+    // 3. Keep only what lies on the people, and lay it on the map.
+    lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalAlpha = 1;
+    lg.globalCompositeOperation = 'destination-in';
+    lg.drawImage(mask, 0, 0, w, h, 0, 0, w, h);
+    lg.globalCompositeOperation = 'source-over';
+    main.save(); main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1; main.globalCompositeOperation = 'source-over';
+    main.drawImage(layer, 0, 0, w, h, dx0, dy0, w, h);
+    main.restore();
+  }
+  return { after };
+})();
+
+// overlay: redrawing cable over the people walking under it (WireOverFigures):
+// no water or pipe underneath, and the wires under pipes are left out.
+function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets, overlay = false) {
   const groups = _wpGroups;
   const hiNet = _wireHighlightNetId;
   const baseThr = EntityDefs[T.WIRE].throughput;
@@ -813,8 +909,8 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
       const e = GridManager.getEntity(c, r);
       if (!e || e.type !== T.WIRE) continue;
       const px = c * TILE, py = r * TILE;
-      if (e._underWater) renderWater(e._underWater, px, py, t);
-      if (e._underPipe) { _wpSlow.push(e, px, py); continue; }
+      if (e._underWater && !overlay) renderWater(e._underWater, px, py, t);
+      if (e._underPipe) { if (!overlay) _wpSlow.push(e, px, py); continue; }
       if (e._weatherFailed) _wpWeather.push(e, px, py);
       const cx = px + half, cy = py + half;
 
@@ -932,16 +1028,18 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
   ctx.save();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   if (detail) {
+    // The cable's shadow on the ground, cast down-right: it hangs overhead,
+    // so the shadow sits well off it (Pierce: more shadow). A soft wide pass
+    // and a darker core. The rendered strip keeps its own contact shadow.
+    ctx.save(); ctx.translate(2.4, 3.6);
+    ctx.strokeStyle = 'rgba(0,0,0,0.14)'; ctx.lineWidth = 7.47 * WIRE_THIN; ctx.stroke(all);
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 3.47 * WIRE_THIN; ctx.stroke(all);
+    ctx.restore();
     const ga = (0.13 + 0.05 * Math.sin(t * 4)).toFixed(3);
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 8 * WIRE_THIN;
     for (const g of groups.values()) {
       if (!g.glowRGB) continue;
       ctx.strokeStyle = `rgba(${g.glowRGB},${ga})`; ctx.stroke(g.path);
-    }
-    if (!tex) {
-      ctx.save(); ctx.translate(1.2, 1.8);
-      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 4.4; ctx.stroke(all);
-      ctx.restore();
     }
   }
   if (tex) {
@@ -949,7 +1047,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     // cable so its texture stays clear. Dead cable: no glow, and dulled.
     if (detail) {
       const ga = (0.16 + 0.07 * Math.sin(t * 2.2)).toFixed(3);
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = 9; ctx.strokeStyle = `rgba(120,205,255,${ga})`;
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = 9 * WIRE_THIN; ctx.strokeStyle = `rgba(120,205,255,${ga})`;
       for (const g of groups.values()) if (g.pulse && !(g.loadPct >= _WIRE_HOT)) ctx.stroke(g.path);
       // Overheating cable (load 0.8+) glows hot instead: orange into red, pulsing faster near tripping.
       for (const g of groups.values()) {
@@ -960,10 +1058,10 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
       ctx.restore();
     }
     _wireTexStroke(hP, vP, legs);                                                   // the rendered cable
-    ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(8,8,10,0.32)';
+    ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 5 * WIRE_THIN; ctx.strokeStyle = 'rgba(8,8,10,0.32)';
     for (const g of groups.values()) if (!g.pulse && g.coreW === 0) ctx.stroke(g.path);
     // the hot cable's jacket lit red-orange (additive)
-    ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = detail ? 3.2 : 4.5;
+    ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = (detail ? 3.2 : 4.5) * WIRE_THIN;
     for (const g of groups.values()) {
       if (!g.pulse || !(g.loadPct >= _WIRE_HOT)) continue;
       const h = _wireHeat(g.loadPct), p = 0.5 + 0.5 * Math.sin(t * (4 + 10 * h));
@@ -972,13 +1070,13 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     ctx.restore();
   }
   else {
-    ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6; ctx.stroke(all);              // sheath
+    ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6 * WIRE_THIN; ctx.stroke(all);              // sheath
     if (detail) _wireJacket(all);
   }
   for (const g of groups.values()) {                                                // core: faults / out of range only
     if (!(g.coreW > 0)) continue;
     if (g.stranded) ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = g.core; ctx.lineWidth = g.coreW; ctx.stroke(g.path);
+    ctx.strokeStyle = g.core; ctx.lineWidth = g.coreW * WIRE_THIN; ctx.stroke(g.path);
     if (g.stranded) ctx.setLineDash([]);
   }
   if (detail && !tex) { ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.5; ctx.save(); ctx.translate(-0.3, -0.3); ctx.stroke(all); ctx.restore(); }
@@ -986,7 +1084,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     let dashed = false;
     for (const g of groups.values()) {
       if (!g.pulsePath) continue;
-      if (!dashed) { ctx.setLineDash([2, 10]); ctx.lineWidth = 0.9; dashed = true; }
+      if (!dashed) { ctx.setLineDash([2, 10]); ctx.lineWidth = 0.9 * WIRE_THIN; dashed = true; }
       ctx.lineDashOffset = -(t * (12 + 36 * g.loadPct));
       ctx.strokeStyle = `rgba(255,255,255,${(0.16 + 0.2 * g.loadPct).toFixed(3)})`;
       ctx.stroke(g.pulsePath);
@@ -1038,7 +1136,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
   if (hi || hiOn) {
     ctx.save();
     ctx.globalAlpha = 0.28 + 0.08 * Math.sin(t * 4);
-    ctx.lineWidth   = 6;
+    ctx.lineWidth   = 6 * WIRE_THIN;
     ctx.lineCap     = 'round';
     if (hi)   { ctx.strokeStyle = '#ffffff'; ctx.stroke(hi); }
     if (hiOn) { ctx.strokeStyle = HI_ONLINE; ctx.stroke(hiOn); }
