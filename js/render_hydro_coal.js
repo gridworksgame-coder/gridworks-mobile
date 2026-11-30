@@ -1703,6 +1703,7 @@ const CoalWaterArt = (() => {
     ss5: ['ss5_base', 'ss5_arm_0', 'ss5_arm_1', 'ss5_arm_2', 'ss5_arm_3', 'ss5_arm_4', 'ss5_arm_5', 'ss5_arm_6', 'ss5_arm_7', 'ss5_arm_8', 'ss5_arm_9', 'ss5_arm_10', 'ss5_arm_11', 'ss5_arm_12', 'ss5_arm_13', 'ss5_arm_14', 'ss5_arm_15', 'ss5_arm_16', 'ss5_arm_17', 'ss5_arm_18', 'ss5_arm_19', 'ss5_arm_20', 'ss5_arm_21', 'ss5_arm_22', 'ss5_arm_23'],
     pole: ['pole_base_0', 'pole_base_1', 'pole_foot', 'pole_pier', 'pole_guy_0', 'pole_guy_1', 'pole_xf_0', 'pole_xf_1'],
     tower: ['tower_base', 'tower_dmg', 'tower_feet', 'tower_piers'],
+    hv: ['hv_base', 'hv_dmg', 'hv_feet'],
     nr: ['nr_base', 'nr_crane'],
     ct: ['ct_base'],
     st: ['st_base'],

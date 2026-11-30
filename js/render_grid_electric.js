@@ -1961,12 +1961,58 @@ const HV_PYLON_STRETCH = 1.6;
 // Where an HV pylon's overhead conductors hang, in world px: the four
 // insulator clamps on its crossarms and the earth-wire peak (the same points
 // renderPowerTower draws, in its 80-unit frame).
+// { c: conductor clamps, g: earth-wire clamps }. The rendered guyed mast
+// (POLE_LAYOUT.hv, render_poles.py) has two conductors on its arm tips and
+// the earth wire on its peak; the painted lattice, four arm clamps and a peak.
 function hvPylonTips(e) {
-  const u = TILE * (e.width || 3) / 80, px = e.col * TILE, py = e.row * TILE;
+  const px = e.col * TILE, py = e.row * TILE;
+  if (_hvArtReady()) {
+    const L = POLE_LAYOUT.hv, F = _cwFrame(L, px + (e.width || 3) * TILE / 2, py + (e.height || 3) * TILE / 2, L.K, L.K);
+    return { c: L.tips.map(p => F.P(...p)), g: L.earth.map(p => F.P(...p)) };
+  }
+  const u = TILE * (e.width || 3) / 80;
   const X = v => px + v * u, Y = v => py + 77 * u - (77 - v) * u * HV_PYLON_STRETCH;
-  return [[X(11.5), Y(23.75)], [X(68.5), Y(23.75)], [X(18), Y(41.25)], [X(62), Y(41.25)], [X(40), Y(3)]];
+  return { c: [[X(11.5), Y(23.75)], [X(68.5), Y(23.75)], [X(18), Y(41.25)], [X(62), Y(41.25)]], g: [[X(40), Y(3)]] };
+}
+function _hvArtReady() { return typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('hv') && typeof POLE_LAYOUT !== 'undefined' && !!POLE_LAYOUT.hv; }
+// The rendered HV pylon: a guyed lattice mast, origin at the plot's centre.
+// Footings first (gravel aprons, guy anchors), then the mast; the clamps
+// glow while live, the peak light blinks, a struck one sparks at its arm.
+function _hvArt(e, px, py, t) {
+  const L = POLE_LAYOUT.hv, u = TILE / 40, TAU = Math.PI * 2;
+  const damaged = !!e._lightningDamaged, live = e.powered && !damaged;
+  const detail = Camera.zoom > 0.5, dark = DayNight.darkness();
+  const F = _cwFrame(L, px + (e.width || 3) * TILE / 2, py + (e.height || 3) * TILE / 2, L.K, L.K), { P } = F;
+  F.draw(CoalWaterArt.get('hv_feet'));
+  F.draw(CoalWaterArt.get(damaged ? 'hv_dmg' : 'hv_base'));
+  if (detail && live) L.tips.forEach(([x, y, z], i) => {
+    const [gx, gy] = P(x, y, z), r = (dark > 0.3 ? 7 : 4.5) * u;
+    const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+    g.addColorStop(0, `rgba(150,230,200,${(0.35 + 0.12 * Math.sin(t * 3 + i) + (dark > 0.3 ? 0.15 : 0)).toFixed(3)})`); g.addColorStop(1, 'rgba(150,230,200,0)');
+    ctx.fillStyle = g; ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
+  });
+  if (detail && !damaged) {
+    const [bx, by] = P(...L.beacon), blink = e.powered ? Math.sin(t * 2.8) > 0.2 : _poleRedBlink();
+    if (blink) { ctx.fillStyle = 'rgba(255,60,40,0.35)'; ctx.beginPath(); ctx.arc(bx, by, 4 * u, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = blink ? '#ff4030' : '#7a2018'; ctx.beginPath(); ctx.arc(bx, by, 1.4 * u, 0, TAU); ctx.fill();
+  }
+  if (damaged) {
+    const [x, y, z] = L.tips[L.tips.length - 1], [sx, sy] = P(x, y, z + 3);
+    if (Math.sin(t * 19) * Math.sin(t * 31) > -0.1) {
+      ctx.strokeStyle = 'rgba(255,220,140,0.95)'; ctx.lineWidth = 0.65 * u; ctx.beginPath();
+      for (let k = 0; k < 4; k++) { const a = t * 8 + k * 1.6; ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * 4 * u, sy + Math.sin(a) * 4 * u); }
+      ctx.stroke();
+    }
+    const [tx, ty] = P(...L.beacon);
+    for (let k = 0; k < 4; k++) {
+      const f = (t * 0.35 + k / 4) % 1;
+      ctx.fillStyle = `rgba(80,78,76,${0.4 * (1 - f)})`;
+      ctx.beginPath(); ctx.arc(tx + f * 9 * u + Math.sin(t + k) * 2 * u, ty - f * 18 * u, (2 + f * 5) * u, 0, TAU); ctx.fill();
+    }
+  }
 }
 function renderPowerTower(e, px, py, t, hv = false) {
+    if (hv && _hvArtReady()) return _hvArt(e, px, py, t);
     if (!hv && typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) return _towerArt(e, px, py, t);
     // Power Tower — a steel lattice transmission pylon standing in its 2×2
     // plot: tapered legs on concrete footings, X-braced lattice panels, two
@@ -1995,23 +2041,23 @@ function renderPowerTower(e, px, py, t, hv = false) {
     ctx.save();
     ctx.lineCap = 'round';
 
-    // An HV pylon stands in a fenced gravel compound filling its plot, so
-    // the 3×3 reads as taken rather than as grass round a thin tower.
+    // An HV pylon stands straight on the grass, a patch of worn gravel round
+    // each footing (a fenced pad filling the 3×3 read as a slab under the
+    // tower, which stands well over its plot: Pierce).
     if (hv) {
-      const P = W, m = 3*u;
-      ctx.fillStyle = 'rgba(120,116,104,0.55)'; ctx.fillRect(px + m, py + m, P - 2*m, P - 2*m);
-      if (detail) {
-        ctx.fillStyle = 'rgba(70,66,58,0.35)';
-        for (let k = 0; k < 40; k++) {
-          const gx = ((k * 37 + e.col * 13) % 97) / 97, gy = ((k * 61 + e.row * 7) % 89) / 89;
-          ctx.fillRect(px + m + gx*(P - 2*m), py + m + gy*(P - 2*m), 1.2*u, 1.2*u);
-        }
-        ctx.strokeStyle = 'rgba(190,196,200,0.75)'; ctx.lineWidth = 0.7*u;
-        ctx.strokeRect(px + m, py + m, P - 2*m, P - 2*m);
-        ctx.fillStyle = '#8a9096';
-        for (let k = 0; k <= 8; k++) {
-          const f = k / 8;
-          for (const [fx, fy] of [[f, 0], [f, 1], [0, f], [1, f]]) ctx.fillRect(px + m + fx*(P - 2*m) - 0.6*u, py + m + fy*(P - 2*m) - 0.6*u, 1.2*u, 1.2*u);
+      for (const fx of [25.5, 54.5]) {
+        const gx = X(fx), gy = Y(75.5), rx = 9*u, ry = 3.6*u;
+        const gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, rx);
+        gr.addColorStop(0, 'rgba(132,126,110,0.85)'); gr.addColorStop(0.65, 'rgba(120,114,98,0.55)'); gr.addColorStop(1, 'rgba(110,104,90,0)');
+        ctx.save(); ctx.translate(gx, gy); ctx.scale(1, ry / rx); ctx.translate(-gx, -gy);
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(gx, gy, rx, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+        if (detail) {
+          for (let k = 0; k < 14; k++) {
+            const a = ((k * 2.39996) + fx) % (Math.PI*2), d = 0.25 + ((k * 37 + e.col) % 11) / 14;
+            ctx.fillStyle = k % 3 ? 'rgba(80,76,66,0.45)' : 'rgba(178,172,156,0.6)';
+            ctx.fillRect(gx + Math.cos(a)*rx*d*0.9, gy + Math.sin(a)*ry*d*0.9, 0.9*u, 0.7*u);
+          }
         }
       }
     }
@@ -2155,7 +2201,11 @@ function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
     const ax = (a.col + a.width / 2) * TILE, ay = (a.row + a.height) * TILE, bx = (b.col + b.width / 2) * TILE, by = (b.row + b.height) * TILE;
     if (Math.max(ax, bx) < vx0 || Math.min(ax, bx) > vx1 || Math.max(ay, by) < vy0 || Math.min(ay, by) - 4 * TILE > vy1) continue;
     const live = a.powered && b.powered && !a._lightningDamaged && !b._lightningDamaged;
-    const A = hvPylonTips(a), B = hvPylonTips(b);
+    const TA = hvPylonTips(a), TB = hvPylonTips(b);
+    // conductors clamp to clamp, then the earth wire(s) peak to peak
+    const A = [...TA.c.slice(0, TB.c.length), ...TA.g.slice(0, TB.g.length)];
+    const B = [...TB.c.slice(0, TA.c.length), ...TB.g.slice(0, TA.g.length)];
+    const nC = Math.min(TA.c.length, TB.c.length);
     const len = Math.hypot(bx - ax, by - ay), sag = 8 + len * 0.035;
     // Shadow on the ground: the conductors' footprint, one soft band.
     if (detail) {
@@ -2164,7 +2214,7 @@ function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
       ctx.beginPath(); ctx.moveTo(ax + sx, ay - 20 + sy); ctx.lineTo(bx + sx, by - 20 + sy); ctx.stroke();
     }
     for (let i = 0; i < A.length; i++) {
-      const [x0, y0] = A[i], [x1, y1] = B[i], earth = i === 4;
+      const [x0, y0] = A[i], [x1, y1] = B[i], earth = i >= nC;
       const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag * (earth ? 0.8 : 1);
       ctx.strokeStyle = earth ? '#3a4048' : live ? '#2a3038' : '#4a4e54';
       ctx.lineWidth = lw * (earth ? 0.7 : 1);
@@ -6202,7 +6252,7 @@ function _ssArt(e, px, py, t, mk) {
    and smoke on a failed pole; on the pylon the glowing strings, corona after
    dark, the beacon, and sparks and smoke when lightning has struck. The
    painted versions above are the fallback. */
-const POLE_LAYOUT = {"pole": {"frame": 11.0, "off": 0.6, "K": 0.5, "ins": [[-0.601, -0.151, 7.788], [0.001, -0.153, 7.788], [0.601, -0.153, 7.788]], "tag": [0, -0.135, 1.9], "pier": 0.55}, "tower": {"frame": 33.0, "off": 1.6, "K": 0.25, "beacon": [0, 0, 28.7], "tips": [[-6.6, 0, 21.755], [6.6, 0, 21.755], [-5.3, 0, 16.755], [5.3, 0, 16.755]], "feet": [[-2.964, -2.964], [-2.964, 2.964], [2.964, -2.964], [2.964, 2.964]]}};
+const POLE_LAYOUT = {"hv": {"frame": 64.0, "off": 9.0, "K": 0.25, "earth": [[0, 0, 42.15]], "beacon": [0, 0, 42.45], "tips": [[-11.0, 0, 31.43], [11.0, 0, 31.43]], "anchors": [[-10.2, -10.2], [-10.2, 10.2], [10.2, -10.2], [10.2, 10.2]]}, "pole": {"frame": 11.0, "off": 0.6, "K": 0.5, "ins": [[-0.601, -0.151, 7.788], [0.001, -0.153, 7.788], [0.601, -0.153, 7.788]], "tag": [0, -0.135, 1.9], "pier": 0.55}, "tower": {"frame": 33.0, "off": 1.6, "K": 0.25, "beacon": [0, 0, 28.7], "tips": [[-6.6, 0, 21.755], [6.6, 0, 21.755], [-5.3, 0, 16.755], [5.3, 0, 16.755]], "feet": [[-2.964, -2.964], [-2.964, 2.964], [2.964, -2.964], [2.964, 2.964]]}};
 // Unpowered poles and pylons flash their lamps red: on for half of each
 // 0.8 s, on the wall clock so a cached bitmap (FixtureCache) shows the
 // phase it was baked in and re-bakes as it flips.
