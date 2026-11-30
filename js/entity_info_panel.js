@@ -1153,7 +1153,7 @@ const EntityInfoPanel = (() => {
         _repairBtn.style.display = 'block';
         _repairBtn.textContent = `⚡ Repair Cable: $${_cost}`;
         _repairBtn.onclick = () => {
-          if (!Economy.canAfford(_cost)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+          if (!Economy.canAfford(_cost) && !repairOnCredit(e)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
           Economy.spend(_cost);
           e._weatherFailed = false;
           e.failed = false;

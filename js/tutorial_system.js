@@ -166,8 +166,8 @@ const TutorialSystem = (() => {
           pauseAnyway: true,
         },
         {
-          text: "Power Pole can now be unlocked. You need one after every 3 cables: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
-          more: "Power Pole can now be unlocked at the Research Station.\n\nYou need a pole after every 3 cables. Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
+          text: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere). You need one after every 3 cables: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
+          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nYou need a pole after every 3 cables. Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
           subject: [T.POLE],
           highlight: T.POLE,
           check: () => {
@@ -595,8 +595,8 @@ const TutorialSystem = (() => {
       trigger: () => typeof Economy !== 'undefined' && Economy.balance < 0 && !(typeof DevMode !== 'undefined' && DevMode.enabled),
       steps: [
         {
-          text: "Your balance is negative! Every 6 hours in debt, a customer leaves.\n\nCut upkeep, connect more customers, or take a loan from the GOVERNMENT panel.",
-          more: "Your balance is negative!\n\nEvery 6 in-game hours in debt, a customer disconnects and leaves without paying.\n\nGet back above $0: cut upkeep, connect more customers, or borrow $5,000 to $100,000 from the GOVERNMENT panel. Interest is 8% of the loan daily at noon until repaid ($800 a day on $10,000), so borrow what you can repay.",
+          text: "Your balance is negative! While you're in debt, your maintenance crews go unpaid. Every 6 hours a missed service makes a cable fail, and everything past it loses power. Customers left without power long enough will leave.\n\nRepair the faults (you can, even in debt), then get back above $0: cut upkeep, connect more customers, or take a loan from the GOVERNMENT panel.",
+          more: "Your balance is negative!\n\nIn debt, your company can't pay its maintenance crews. Every 6 in-game hours in the red they skip a service and one of your live cables fails, cutting power to everything past it, just like a storm fault. The longer the debt lasts, the more cables fail at once (up to 4).\n\nThe faults themselves don't drive customers away; the outages do. Homes and businesses left without power lose satisfaction and eventually leave.\n\nYou can repair these faults even while in debt: the repair cost is added to what you owe. To stop the faults, get back above $0: cut upkeep, connect more customers, or borrow $5,000 to $100,000 from the GOVERNMENT panel. Interest is 8% of the loan daily at noon until repaid ($800 a day on $10,000), so borrow what you can repay.",
           manual: true,
           highlightDom: ['income-balance-group', 'gov-stat-btn'],
         },
@@ -1762,6 +1762,8 @@ const TutorialSystem = (() => {
         return `One of your cables has failed.\n\nWildfire smoke settled on a line strung beside trees and it flashed over, ${down}.`;
       case 'geomag':
         return `One of your cables has failed.\n\nThe geomagnetic storm drove currents through your long lines and tripped one open, ${down}. The longer a network, the more it picks up.`;
+      case 'maintenance':
+        return `One of your cables has failed.\n\nYour company is in debt, so its maintenance crews went unpaid and skipped a service. The cable gave out, ${down}.\n\nYou can repair it even while in the red (the cost goes on your debt). Every 6 hours in debt another service is missed, so get back above $0.`;
       case 'fire':
         return `One of your cables has failed.\n\nLightning set a line on fire. Burnt cable has to be replaced, and the line is ${down}.`;
       default:

@@ -71,7 +71,7 @@ const SpliceRepair = (() => {
     const { e, cost } = job;
     if (!e._weatherFailed) { job.done = true; return; }      // fixed some other way meanwhile
     const paid = Math.round(cost * (1 - off));
-    if (!Economy.canAfford(paid)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+    if (!Economy.canAfford(paid) && !repairOnCredit(e)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
     job.done = true;
     Economy.spend(paid);
     e._weatherFailed = false;

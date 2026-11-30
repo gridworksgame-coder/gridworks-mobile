@@ -306,13 +306,26 @@ const InputManager = (() => {
     const visited = _wxVisited;
     const touched = [row * COLS + col];
     visited[touched[0]] = 1;
-    let   frontier = [[col, row, 0]];   // [c, r, depth]
+    // Each walk remembers which side of the candidate it left by (`b`, the
+    // first step), so Rule 2 below only pairs anchors that the candidate
+    // would actually join: one through each of two different neighbours.
+    // Two anchors reached the same way (a cable run on past the pole beside
+    // it, back toward the generator it came from) are both behind the
+    // candidate, not either side of it, and the new tile is just the end of
+    // the line. Pairing those refused the next cable off a line laid beside
+    // its poles (Pierce, Copper Hollow).
+    let   frontier = [[col, row, 0, -1]];   // [c, r, depth, branch]
     const anchorDists = [];             // distances to each anchor found
+    const branchBest = [Infinity, Infinity, Infinity, Infinity];   // nearest anchor per side
+    let   branchesFound = 0;
 
     while (frontier.length) {
       const next = [];
-      for (const [c, r, d] of frontier) {
-        for (const [dc, dr] of dirs) {
+      for (const [c, r, d, b0] of frontier) {
+        // a side that has found its nearest anchor needs walking no further
+        if (b0 >= 0 && branchBest[b0] !== Infinity) continue;
+        for (let k = 0; k < 4; k++) {
+          const [dc, dr] = dirs[k], b = b0 < 0 ? k : b0;
           const nc = c + dc, nr = r + dr;
           if (!GridManager.inBounds(nc, nr)) continue;
           const idx = nr * COLS + nc;
@@ -331,9 +344,15 @@ const InputManager = (() => {
             // the first wire off a freshly placed pole and stopped a run
             // dragged on through one pole toward the next. Whether the pole
             // then carries power is the network's call, as before.
-            if (e.type === T.POLE || PowerNetwork.isRangeAnchor(e)) anchorDists.push(d + 1);
+            if (e.type === T.POLE || PowerNetwork.isRangeAnchor(e)) {
+              // a cable passing beside a pole is at the pole (wirePassesPole)
+              const ad = e.type === T.POLE && PowerNetwork.wirePassesPole
+                && PowerNetwork.wirePassesPole(c, r, nc, nr, (cc, rr) => cc === col && rr === row) ? Math.max(1, d) : d + 1;
+              anchorDists.push(ad);
+              if (branchBest[b] === Infinity) { branchBest[b] = ad; branchesFound++; }
+            }
           } else {
-            next.push([nc, nr, d + 1]);
+            next.push([nc, nr, d + 1, b]);
           }
         }
       }
@@ -342,7 +361,9 @@ const InputManager = (() => {
       // level before getting here, so nothing further out can change the
       // answer. Without this every tile walked the ENTIRE connected wire
       // network — the lag when running wire across a big grid.
-      if (anchorDists.length >= 2) break;
+      // Sides are dropped once they have an anchor (above), so this walks
+      // on only along sides still looking for one.
+      if (branchesFound >= 2) break;
     }
     for (let i = 0; i < touched.length; i++) visited[touched[i]] = 0;
 
@@ -350,16 +371,16 @@ const InputManager = (() => {
     if (anchorDists.length === 0) return true;  // no anchor reachable — floating
     if (Math.min(...anchorDists) > MAX) return true;  // too far from every anchor
 
-    // Rule 2: no pair of anchors may be connected through this wire
-    // with a total chain length > MAX.
+    // Rule 2: no pair of anchors on different sides of this wire may be
+    // connected through it with a total chain length > MAX.
     // Each distance counts the wires from the anchor up to AND including the
     // candidate, so two anchors at d1 and d2 have d1 + d2 - 1 wires between
     // them — the candidate is in both counts. (Summing them straight counted
     // it twice, so a full MAX-tile gap between two towers was refused.)
-    if (anchorDists.length >= 2) {
-      anchorDists.sort((a, b) => a - b);
+    if (branchesFound >= 2) {
+      const sides = branchBest.filter(v => v !== Infinity).sort((a, b) => a - b);
       // Closest pair gives the shortest chain — if even that exceeds MAX, block.
-      if (anchorDists[0] + anchorDists[1] - 1 > MAX) return true;
+      if (sides[0] + sides[1] - 1 > MAX) return true;
     }
 
     return false;
@@ -3587,6 +3608,17 @@ const InputManager = (() => {
     return (state.selectedTool || _bpSelectActive || _selArmed) ? 'crosshair' : 'default';
   }
   let _chopTarget = null;   // { col, row }
+  // The tree or bush under the cursor: by its drawn model (vegHitAt in
+  // render_world_civic.js), so the whole tree answers, not just the tile
+  // it stands on; the tile itself as the fallback.
+  function _vegUnderCursor(col, row, sx, sy) {
+    if (typeof vegHitAt === 'function') {
+      const w = Camera.screenToWorld(sx, sy), hit = vegHitAt(w.x, w.y);
+      if (hit) return hit;
+    }
+    const e = GridManager.getEntity(col, row);
+    return e && (e.type === T.TREE || e.type === T.BUSH) ? e : null;
+  }
   const CHOP_DURATION = 1.5;  // simulated seconds (scales with fast-forward, frozen while paused)
 
   // Path tool drawing state — click-to-place waypoints, double-click/RMB to confirm
@@ -4109,10 +4141,10 @@ const InputManager = (() => {
       return;
     }
     if (e.button === 2 && !state.selectedTool) {
-      const _te = GridManager.getEntity(col, row);
-      if (_te && (_te.type === T.TREE || _te.type === T.BUSH)) {
+      const _te = _vegUnderCursor(col, row, sx, sy);
+      if (_te) {
         if (DevMode.timeScale > 0) {
-          _chopTarget = { col, row };
+          _chopTarget = { col: _te.col, row: _te.row };
           _te._chopProgress = 0;
         } else {
           showToast('⏸ Unpause to chop', '#c0a020', '#0e0a00', '#605020');
@@ -4618,15 +4650,15 @@ const InputManager = (() => {
                       && !(_tool === T.WIRE && wouldExceedWireHops(col, row)))));
 
     if (mouseDown && mouseButton === 2 && !rmbDeselected) {
-      const ent = GridManager.getEntity(col, row);
-      if (ent && (ent.type === T.TREE || ent.type === T.BUSH)) {
+      const ent = _vegUnderCursor(col, row, sx, sy);
+      if (ent) {
         // Hold RMB to chop tree — retarget when the drag lands on a
         // different plant. All progress advancement and completion happens
         // once per frame in updateChop() (simulated-time driven, so it's
         // naturally frozen while paused and scales with fast-forward); this
         // handler only tracks which tile is being chopped.
-        if (DevMode.timeScale > 0 && (!_chopTarget || _chopTarget.col !== col || _chopTarget.row !== row)) {
-          _chopTarget = { col, row };
+        if (DevMode.timeScale > 0 && (!_chopTarget || _chopTarget.col !== ent.col || _chopTarget.row !== ent.row)) {
+          _chopTarget = { col: ent.col, row: ent.row };
           ent._chopProgress = 0;
         }
       } else {

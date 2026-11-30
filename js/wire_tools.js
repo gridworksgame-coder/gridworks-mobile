@@ -35,7 +35,8 @@ const WireRepairSelector = (() => {
     for (const e of EntityRegistry.getByType(T.WIRE)) if (e._weatherFailed) _selected.add(e);
     if (_selected.size === 0) return false;
     const total = costPer() * _selected.size;
-    if (!Economy.canAfford(total)) { _selected.clear(); showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return false; }
+    // missed-maintenance faults may be repaired on credit (economy.js)
+    if (!Economy.canAfford(total) && ![..._selected].every(repairOnCredit)) { _selected.clear(); showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return false; }
     Economy.spend(total);
     _repairing = true;
     _repairProgress = 0;
@@ -177,7 +178,7 @@ const WireInspector = (() => {
         e.stopPropagation();
         if (!target || !target._weatherFailed || WireRepairSelector.has(target)) return;
         const _cost = WireRepairSelector.costPer();
-        if (!Economy.canAfford(_cost)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+        if (!Economy.canAfford(_cost) && !repairOnCredit(target)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
         Economy.spend(_cost);
         target._weatherFailed = false;
         target.failed = false;

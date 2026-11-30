@@ -728,11 +728,12 @@ function renderWire(e, px, py, t) {
       for (const d of terminals) _wireTerminals.push(d.sx, d.sy, d.tdc ?? d.dc, d.tdr ?? d.dr, lit ? ledC : null);
     }
 
-    // Network highlight — brighten all wires on hovered network
+    // Network highlight — brighten all wires on hovered network; a cable
+    // that is live (powered, in range, not faulted) shows a light green
     if (_wireHighlightNetId >= 0 && e.networkId === _wireHighlightNetId && segs.length) {
       ctx.save();
       ctx.globalAlpha = 0.28 + 0.08 * Math.sin(t * 4);
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = (!!e.powered && !e.outOfRange && !faulted) ? HI_ONLINE : '#ffffff';
       ctx.lineWidth   = 6;
       ctx.lineCap     = 'round';
       ctx.stroke(path);
@@ -747,6 +748,9 @@ function renderWire(e, px, py, t) {
       renderPipe(pipe, px, py, t);
     }
   }
+
+// Hover highlight on a live cable: white with a slight green hue.
+const HI_ONLINE = '#b4ffc0';
 
 // ── Batched wire pass ───────────────────────────────────────────
 // The main loop's wire pass. Draws exactly what renderWire draws, but a block
@@ -800,7 +804,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
   const hiNet = _wireHighlightNetId;
   const baseThr = EntityDefs[T.WIRE].throughput;
   const half = TILE / 2;
-  let all = null, hi = null, boxSh = null, box = null, haloHot = null, haloLit = null, ties = null, sparks = null;
+  let all = null, hi = null, hiOn = null, boxSh = null, box = null, haloHot = null, haloLit = null, ties = null, sparks = null;
   const tex = _wireArtReady(); let hP = null, vP = null; const legs = tex ? [] : null, tieAt = tex ? [] : null;
   _wpSpools.length = 0; _wpWeather.length = 0; _wpBoxes.length = 0;
 
@@ -831,6 +835,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
       }
       if (!all) all = new Path2D();
       const isHi = hiNet >= 0 && e.networkId === hiNet;
+      const hiLive = isHi && !!e.powered && !e.outOfRange && !faulted;   // live: the green highlight
       const lit = faulted || (!!e.powered && !e.outOfRange);
 
       // Arms are collected first so a wire running straight through the tile
@@ -858,14 +863,14 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
             all.moveTo(sx, sy); all.lineTo(ex, ey); g.path.moveTo(sx, sy); g.path.lineTo(ex, ey);
             if (legs) legs.push(sx, sy, ex, ey);
             if (pp) { pp.moveTo(sx, sy); pp.lineTo(ex, ey); }
-            if (isHi) { if (!hi) hi = new Path2D(); hi.moveTo(sx, sy); hi.lineTo(ex, ey); }
+            if (isHi) { const hp = hiLive ? (hiOn = hiOn || new Path2D()) : (hi = hi || new Path2D()); hp.moveTo(sx, sy); hp.lineTo(ex, ey); }
             if (sockets) _wireTerminals.push(ex, ey, -dr * sg, dc * sg, lit ? g.ledC : null);
           } else if (sockets) _wireTerminals.push(sx, sy, dc, dr, lit ? g.ledC : null);
         }
         _wpEnd[i * 2] = sx; _wpEnd[i * 2 + 1] = sy;
         mask |= 1 << i;
         if (pp) { pp.moveTo(sx, sy); pp.lineTo(cx, cy); }
-        if (isHi) { if (!hi) hi = new Path2D(); hi.moveTo(sx, sy); hi.lineTo(cx, cy); }
+        if (isHi) { const hp = hiLive ? (hiOn = hiOn || new Path2D()) : (hi = hi || new Path2D()); hp.moveTo(sx, sy); hp.lineTo(cx, cy); }
         arms++; if (i < 2) vert++;
       }
       const E = _wpEnd, gp = g.path;
@@ -1028,14 +1033,15 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
   ctx.restore();
   groups.clear();
 
-  // Network highlight — brighten all wires on the hovered network
-  if (hi) {
+  // Network highlight — brighten all wires on the hovered network: live
+  // cables in a light green, the rest (dead, stranded, faulted) white
+  if (hi || hiOn) {
     ctx.save();
     ctx.globalAlpha = 0.28 + 0.08 * Math.sin(t * 4);
-    ctx.strokeStyle = '#ffffff';
     ctx.lineWidth   = 6;
     ctx.lineCap     = 'round';
-    ctx.stroke(hi);
+    if (hi)   { ctx.strokeStyle = '#ffffff'; ctx.stroke(hi); }
+    if (hiOn) { ctx.strokeStyle = HI_ONLINE; ctx.stroke(hiOn); }
     ctx.restore();
   }
   for (let i = 0; i < _wpWeather.length; i += 3) renderWireSpark(_wpWeather[i], _wpWeather[i + 1], _wpWeather[i + 2], t);

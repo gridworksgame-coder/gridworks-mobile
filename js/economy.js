@@ -25,7 +25,8 @@ const Economy = (() => {
   let carbonTax  = 0;    // $/s, already included in upkeep
   let netExMeridian = 0;    // $/s, last tick's net income without Hyperion's export pay
   let debtTimer  = 0;    // seconds in debt
-  const DEBT_GRACE = 300; // seconds before disconnection
+  const DEBT_GRACE = 300; // seconds (6 in-game hours) between missed services
+  let debtLapses = 0;    // services missed in this spell of debt (more cables fail each time)
 
   // The income breakdown's lines, written by tick() as it adds the money up,
   // so the panel shows exactly what is banked rather than its own guess at
@@ -426,7 +427,12 @@ const Economy = (() => {
 
       if (!DevMode.enabled) balance += (income - upkeep) * dt;
 
-      // Debt system — warn then disconnect customers.
+      // Debt system: with the company in the red its maintenance crews go
+      // unpaid, and every DEBT_GRACE a missed service fails live cables
+      // (more each time the debt drags on). The lines past a fault go dark,
+      // and customers react to that outage the way they react to any other.
+      // (It used to just delete a customer outright, which had no reason a
+      // customer would care about: Pierce.)
       // Suspended on a job site: the only customers reachable there are the
       // client's, and disconnecting one over the player's balance would
       // vandalise a town they were hired to fix.
@@ -434,11 +440,14 @@ const Economy = (() => {
         debtTimer += dt;
         if (debtTimer >= DEBT_GRACE) {
           debtTimer = 0;
-          disconnectOneCustomer();
+          debtLapses++;
+          missedMaintenance(Math.min(4, 1 + Math.floor((debtLapses - 1) / 2)));
         }
       } else if (!_onSite) {
         debtTimer = 0;
+        debtLapses = 0;
       }
+      _maintNotifCheck(dt);
     },
 
     get upkeep()  { return upkeep;  },
@@ -466,18 +475,51 @@ const Economy = (() => {
 })();
 
 
-// Disconnect one powered customer when in debt (they leave unpaid)
-function disconnectOneCustomer() {
-  const candidates = [];
-  for (const t of [T.HOUSE, T.COMMERCIAL]) {
-    for (const e of EntityRegistry.getByType(t)) if (e.powered) candidates.push(e);
-  }
-  if (!candidates.length) return;
-  const victim = candidates[Math.floor(Math.random() * candidates.length)];
-  GridManager.removeEntityFootprint(victim);
-  showToast(`⚠ ${victim.type === T.COMMERCIAL ? 'Business' : 'Family'} left: grid debt!`, '#ff6040', '#180800', '#803020');
+// Debt: a missed maintenance service. `n` live cables (powered, in range, not
+// already faulted, the busiest first in line) fail open the way a storm fault
+// does, with their own cause so the fault card and repair buttons can say why.
+// They can be repaired on credit (see the repair buttons): the cure for the
+// faults is getting back above $0, not being locked out of fixing them.
+function missedMaintenance(n) {
+  const live = [];
+  for (const w of EntityRegistry.getByType(T.WIRE)) if (w.powered && !w.failed && !w.outOfRange) live.push(w);
+  if (!live.length) return;
+  // shuffle, then favour cables carrying load (a fault there is felt)
+  for (let i = live.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [live[i], live[j]] = [live[j], live[i]]; }
+  live.sort((a, b) => ((b.load || 0) > 0) - ((a.load || 0) > 0));
+  const hit = live.slice(0, n);
+  for (const w of hit) { w.failed = true; w._weatherFailed = true; w._faultCause = 'maintenance'; w._faultEvent = ''; }
+  PowerNetwork.recomputeWireHops();
+  if (typeof GridBreakWatch !== 'undefined') GridBreakWatch.noteChanged();
+  NotificationStack.push({
+    icon: '🔧',
+    title: 'Missed Maintenance',
+    message: (hit.length === 1 ? 'In debt, your crews skipped a service and a cable failed'
+                               : `In debt, your crews skipped a service and ${hit.length} cables failed`)
+           + '. Repair it on credit; get above $0 to stop the faults. Click to jump to the break.',
+    color: '#ff8030',
+    border: '#704018',
+    tag: 'maintfault',
+    glow: true,
+    onClick: () => {
+      if (typeof GridBreakWatch !== 'undefined' && GridBreakWatch.any()) GridBreakWatch.jumpNext();
+      for (const w of EntityRegistry.getByType(T.WIRE)) if (w._weatherFailed && w._faultCause === 'maintenance') { WireInspector.open(w); break; }
+    },
+  });
+  _maintNotif = true;
   try { SFX.customerLeft?.(); } catch (_e) {}
 }
+// The notice goes once every missed-maintenance fault has been repaired.
+let _maintNotif = false, _maintCheckT = 0;
+function _maintNotifCheck(dt) {
+  if (!_maintNotif || (_maintCheckT += dt) < 2) return;
+  _maintCheckT = 0;
+  for (const w of EntityRegistry.getByType(T.WIRE)) if (w._weatherFailed && w._faultCause === 'maintenance') return;
+  NotificationStack.dismissTag('maintfault');
+  _maintNotif = false;
+}
+// A cable fault from missed maintenance can be repaired in debt (on credit).
+function repairOnCredit(w) { return !!w && w._faultCause === 'maintenance'; }
 
 /* ═══════════════════════════════════════════════════════════════════
    DAY / NIGHT CYCLE

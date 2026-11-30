@@ -510,6 +510,23 @@ const PowerNetwork = (() => {
     ensureWireHopsFresh();
   }
 
+  // A cable laid BESIDE a line of poles: the cable tile touching a pole that
+  // carries on past it on both sides (across the pole's direction) counts as
+  // standing on the pole itself, so the pole's reach starts there. Poles
+  // every 4 tiles with the cable beside them then join just as they do with
+  // the cable run through them (Pierce, Copper Hollow). A cable that only
+  // ends at a pole counts as before. `extra(c, r)` marks a tile about to be
+  // cabled (the wire tool's candidate).
+  function _lineAt(c, r) {
+    const ne = GridManager.getEntity(c, r);
+    return !!ne && (ne.type === T.WIRE || (typeof pipeOnWire === 'function' && pipeOnWire(ne)) || (ne.type === T.CONVEYOR && !!ne._underWire));
+  }
+  function wirePassesPole(wc, wr, pc, pr, extra) {
+    const dx = pc - wc, dy = pr - wr;
+    const at = (c, r) => (extra && extra(c, r)) || _lineAt(c, r);
+    return at(wc + dy, wr + dx) && at(wc - dy, wr - dx);
+  }
+
   // For each wire, BFS outward to find distances to all reachable anchors.
   // A wire is out-of-range if:
   //   - its nearest anchor is > MAX hops away, OR
@@ -551,8 +568,13 @@ const PowerNetwork = (() => {
             seen.add(idx);
             const ne = _hopEntity(nc, nr);
             if (!ne) continue;
-            if (ne.type === T.WIRE || pipeOnWire(ne) || (ne.type === T.CONVEYOR && ne._underWire)) { if (d + 1 <= MAX_WIRE_HOPS) next.push([nc, nr, d+1]); }
-            else if (ne.type === T.POLE) { if (d <= MAX_WIRE_HOPS) poles.push(ne); }
+            if (ne.type === T.WIRE || pipeOnWire(ne) || (ne.type === T.CONVEYOR && ne._underWire)) {
+              // off the pole itself (d 0): a cable passing beside it is at the pole
+              const nd = d === 0 && fc === e.col && fr === e.row && wirePassesPole(nc, nr, fc, fr) ? 0 : d + 1;
+              // one past the limit: a cable passing the far pole counts one less
+              if (nd <= MAX_WIRE_HOPS + 1) next.push([nc, nr, nd]);
+            }
+            else if (ne.type === T.POLE) { if ((wirePassesPole(fc, fr, nc, nr) ? Math.max(0, d - 1) : d) <= MAX_WIRE_HOPS) poles.push(ne); }
             else if (isRangeAnchor(ne) && d <= MAX_WIRE_HOPS) anchored = true;
           }
         }
@@ -587,13 +609,21 @@ const PowerNetwork = (() => {
         const startIdx = r * COLS + c;
         _hopVisited[startIdx] = 1;
         _hopTouched.push(startIdx);
-        let frontier  = [[c, r, 0]];
-        const anchors = []; // { dist, isPole }
+        // Each walk keeps the side it left this wire by (`b`, the first
+        // step). With a cable laid beside a line of poles the cable runs on
+        // past every pole, so two poles can be reached the same way; only
+        // anchors on different sides make this wire a bridge between them.
+        let frontier  = [[c, r, 0, -1]];
+        const anchors = []; // { dist, isPole, side }
+        const anchorSide = [false, false, false, false];
+        let sidesFound = 0;
 
         while (frontier.length) {
           const next = [];
-          for (const [fc, fr, d] of frontier) {
-            for (const [dc, dr] of dirs) {
+          for (const [fc, fr, d, b0] of frontier) {
+            if (b0 >= 0 && anchorSide[b0]) continue;   // this side has its nearest anchor
+            for (let k = 0; k < 4; k++) {
+              const [dc, dr] = dirs[k], b = b0 < 0 ? k : b0;
               const nc = fc + dc, nr = fr + dr;
               if (!GridManager.inBounds(nc, nr)) continue;
               const nidx = nr * COLS + nc;
@@ -603,16 +633,22 @@ const PowerNetwork = (() => {
               const ne = _hopEntity(nc, nr);
               if (!ne) continue;
               if (ne.type === T.WIRE || pipeOnWire(ne) || (ne.type === T.CONVEYOR && ne._underWire)) {
-                next.push([nc, nr, d + 1]);
+                next.push([nc, nr, d + 1, b]);
               } else if (ne.type === T.POLE) {
                 // Only count pole as anchor if it's in-range itself
-                if (!ne.outOfRange) anchors.push({ dist: d + 1, isPole: true });
+                if (!ne.outOfRange) {
+                  anchors.push({ dist: wirePassesPole(fc, fr, nc, nr) ? Math.max(1, d) : d + 1, isPole: true, side: b });
+                  if (!anchorSide[b]) { anchorSide[b] = true; sidesFound++; }
+                }
                 // Always stop BFS at poles (don't traverse through them)
               } else {
                 // Generator, substation, research stn etc. — always valid anchor.
                 // A struck tower still blocks the BFS (it's a solid building
                 // wires can't route through) but no longer anchors anything.
-                if (isRangeAnchor(ne)) anchors.push({ dist: d + 1, isPole: false });
+                if (isRangeAnchor(ne)) {
+                  anchors.push({ dist: d + 1, isPole: false, side: b });
+                  if (!anchorSide[b]) { anchorSide[b] = true; sidesFound++; }
+                }
               }
             }
           }
@@ -631,7 +667,9 @@ const PowerNetwork = (() => {
           // of visited-set operations per tick, tanking frame rate. Most
           // wires sit within a couple of hops of 2 anchors, so this exits
           // almost immediately in the common case.
-          if (anchors.length >= 2) break;
+          // Sides stop once they have an anchor (above), so only sides still
+          // looking walk on; two sides with one each settle the bridge check.
+          if (sidesFound >= 2) break;
         }
 
         // Cleanup: unmark only the indices this wire's BFS actually touched,
@@ -657,8 +695,10 @@ const PowerNetwork = (() => {
 
         // Bridging check
         let bridgedOOR = false;
-        if (anchors.length >= 2) {
-          const a1 = anchors[0], a2 = anchors[1];
+        // the nearest anchor on a different side from the nearest one
+        const other = anchors.find(a => a.side !== anchors[0].side);
+        if (other) {
+          const a1 = anchors[0], a2 = other;
           bridgedOOR = (a1.dist + a2.dist) > (effectiveLimit(a1) + effectiveLimit(a2));
         }
 
@@ -1645,6 +1685,7 @@ const PowerNetwork = (() => {
     updatePipeConnectivity,
     setWireHops(v) { MAX_WIRE_HOPS = v; },
     isRangeAnchor,
+    wirePassesPole,
     getWireHops()  { return MAX_WIRE_HOPS; },
     setDragBatching,
     isDragBatching() { return _dragBatching; },
