@@ -2115,6 +2115,10 @@ const MenuSystem = (() => {
       // (its own handler), rather than closing the list.
       if (e.key === 'Escape' && e.target && e.target.id === 'load-game-search' && e.target.value) return;
       if (e.key === 'Escape') {
+        // A held Escape is one press. Its auto-repeat keydowns used to toggle
+        // the pause menu on and off for as long as the key stayed down (and,
+        // after closing a panel, go on to open the pause menu behind it).
+        if (e.repeat) { e.preventDefault(); e.stopPropagation(); return; }
         // Modals are dismissed topmost-first, in the same order they stack
         // visually, so Escape always closes just the thing in front and
         // reveals whatever is underneath (typically the pause menu). Without
