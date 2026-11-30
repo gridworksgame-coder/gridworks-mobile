@@ -508,6 +508,20 @@ const TutorialSystem = (() => {
       ],
     },
     {
+      id: 'hvpylon',
+      title: 'Going the Distance',
+      trigger: () => T.HVPYLON && (Progression.isReady(T.HVPYLON) || Progression.isUnlocked(T.HVPYLON)),
+      steps: [
+        {
+          text: "You can now unlock the HV Transmission Pylon at your MK3! Pylons up to 40 tiles apart link with an overhead line: no cable in between.",
+          more: "You can now unlock the HV Transmission Pylon at your Research Station MK3.\n\nEach pylon links to its neighbours up to 40 tiles away with an overhead line, crossing water, roads and buildings with no cable in between. Cable your grid into the first pylon and out of the last.\n\nThey're tall, so they draw lightning: a struck pylon cuts the line until it's repaired.",
+          subject: [T.HVPYLON],
+          manual: true,
+          highlight: T.HVPYLON,
+        },
+      ],
+    },
+    {
       id: 'wireoverload',
       title: 'Running Hot',
       // Fires while a line is still glowing red rather than after it burns

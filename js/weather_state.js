@@ -2432,7 +2432,7 @@ const AuroraSystem = (() => {
       }
 
       // Arcs across the transformers.
-      if (intensity >= 0.05) for (const type of [T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.BATTERY, T.POWERTOWER]) {
+      if (intensity >= 0.05) for (const type of [T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.BATTERY, T.POWERTOWER, T.HVPYLON].filter(Boolean)) {
         for (const e of EntityRegistry.getByType(type)) {
           const w = e.width || 1, h = e.height || 1;
           if (e.col + w < cStart || e.col > cEnd || e.row + h < rStart || e.row > rEnd) continue;

@@ -881,6 +881,16 @@ const InspectionPanel = (() => {
           getProgress() { return { current: EntityRegistry.getByType(T.COALMINE).size > 0 ? 1 : 0, target: 1, unit: 'Coal Mine placed' }; },
         },
         {
+          type: T.HVPYLON,
+          name: 'HV Transmission Pylon',
+          desc: '3×3 lattice pylon, $5,000, $0.5/s upkeep. Carries power overhead to other pylons up to 40 tiles away, with no cable in between: over water, roads and buildings. Cable it in and out at either end. Tall, so it draws lightning. Unlocks once you have found a uranium deposit and a sulfur deposit.',
+          cost: 0,
+          getProgress() {
+            const n = (UraniumSystem.hasDeposits() ? 1 : 0) + (SulfurSystem.hasDeposits() ? 1 : 0);
+            return { current: n, target: 2, unit: 'deposits found (uranium, sulfur)' };
+          },
+        },
+        {
           type: T.LIGHTNINGROD3,
           name: 'Lightning Rod MK3',
           desc: '5×6 storm spire, $105,000, $32/s upkeep. Intercepts 93% of strikes on its own across an 18 tile radius, and banks 70 kW; up to 130 kW stacked; back into the grid over 2 in-game hours. Stacks with MK1/MK2 rods. Requires the MK4 Research Station + $4,000/s income.',

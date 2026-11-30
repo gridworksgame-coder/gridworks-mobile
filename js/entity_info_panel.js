@@ -96,7 +96,7 @@ const EntityInfoPanel = (() => {
   // somewhere to go. Mirrors the `_hasWire` gate PowerNetwork applies to the
   // rod's output (see the _rodSurge branch there).
   function _rodWired(e) {
-    const CONDUCTORS = [T.WIRE, T.POLE, T.POWERTOWER];
+    const CONDUCTORS = [T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON];
     for (let r = e.row - 1; r <= e.row + (e.height || 1); r++) {
       for (let c = e.col - 1; c <= e.col + (e.width || 1); c++) {
         // Footprint interior isn't a neighbour — only the ring around it
@@ -396,7 +396,7 @@ const EntityInfoPanel = (() => {
     }
     // Buildings the run brushes against (a neighbour that isn't pipe, belt or wire).
     const beside = new Map();
-    const skip = new Set([T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.WIRE, T.POLE, T.POWERTOWER, T.ROAD, T.TREE, T.BUSH, T.WATER].filter(Boolean));
+    const skip = new Set([T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON, T.ROAD, T.TREE, T.BUSH, T.WATER].filter(Boolean));
     for (const key of net) {
       const [c, r] = key.split(',').map(Number);
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -2344,6 +2344,29 @@ const EntityInfoPanel = (() => {
         row('Footprint',  `${e.width || _td.width}×${e.height || _td.height} tiles`, 'dim'),
         row('Cost',       e._waterFooting ? `${formatMoney(_paid)} (incl. ${formatMoney(WaterBuild.TOWER_FOOTING)} footings)` : formatMoney(_paid), 'dim'),
         ...(e._waterFooting ? [row('Placement', 'On concrete footings in water', 'dim')] : []),
+      );
+      if (e.networkId >= 0 && typeof GridAnalyzer !== 'undefined') body.appendChild(GridAnalyzer.buttonFor(e.networkId));
+    }
+    // ── HV Transmission Pylon: its overhead lines (PowerNetwork.hvLinks) ─
+    else if (e.type === T.HVPYLON) {
+      const _hd = EntityDefs[T.HVPYLON];
+      const _hv = PowerNetwork.hvLinks(), _to = _hv.of.get(e) || [];
+      const _struck = !!e._lightningDamaged;
+      titleEl.textContent = _hd.label;
+      titleEl.style.color = _hd.glowColor;
+      statusEl.textContent = _struck ? 'STRUCK' : e.powered ? 'LIVE' : 'UNPOWERED';
+      statusEl.className   = `ep-status ${!_struck && e.powered ? 'good' : 'bad'}`;
+      let _longest = 0;
+      for (const [a, b, d] of _hv.pairs) if (a === e || b === e) _longest = Math.max(_longest, d);
+      section(
+        row('Function',  `Overhead line, up to ${_hd.hvSpan} tiles a span`, 'dim'),
+        row('Lines',     _to.length ? `${_to.length} to other pylon${_to.length > 1 ? 's' : ''} · longest ${Math.round(_longest)} tiles`
+                                    : `None: no pylon within ${_hd.hvSpan} tiles`, _to.length ? 'good' : 'warn'),
+        ...(_struck ? [row('Circuit', 'Open: struck by lightning, the line is cut here', 'bad')] : []),
+        row('Feeds in',  'Cable to any side, as for any building', 'dim'),
+        row('Upkeep',    `-$${_hd.upkeep}/s`, 'bad'),
+        row('Footprint', `${e.width || _hd.width}×${e.height || _hd.height} tiles`, 'dim'),
+        row('Cost',      formatMoney(e._paid !== undefined ? e._paid : _hd.cost), 'dim'),
       );
       if (e.networkId >= 0 && typeof GridAnalyzer !== 'undefined') body.appendChild(GridAnalyzer.buttonFor(e.networkId));
     }

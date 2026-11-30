@@ -379,6 +379,19 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.beginPath(); c.moveTo(W/2, 10); c.lineTo(W/2+7, 6); c.stroke();
         c.beginPath(); c.arc(W/2+7, 6, 4, 0, Math.PI*2);
         c.fillStyle = '#ffe090'; c.fill();
+      } else if (type === T.HVPYLON) {
+        // HV Transmission Pylon: a tapered lattice with two crossarms and a
+        // sagging overhead line running off to the right.
+        c.strokeStyle = '#7fd0ff'; c.lineCap = 'round'; c.lineWidth = 1.6;
+        c.beginPath(); c.moveTo(W/2-6, H-3); c.lineTo(W/2-1.5, 5); c.lineTo(W/2+1.5, 5); c.lineTo(W/2+6, H-3); c.stroke();
+        c.lineWidth = 0.7; c.beginPath();
+        for (let k = 0; k < 4; k++) { const y0 = H-3 - k*(H-8)/4, y1 = y0 - (H-8)/4, w0 = 6 - k*1.1, w1 = 6 - (k+1)*1.1;
+          c.moveTo(W/2-w0, y0); c.lineTo(W/2+w1, y1); c.moveTo(W/2+w0, y0); c.lineTo(W/2-w1, y1); }
+        c.stroke();
+        c.lineWidth = 1.4;
+        c.beginPath(); c.moveTo(W/2-9, H*0.3); c.lineTo(W/2+9, H*0.3); c.moveTo(W/2-6.5, H*0.47); c.lineTo(W/2+6.5, H*0.47); c.stroke();
+        c.strokeStyle = 'rgba(127,208,255,0.7)'; c.lineWidth = 0.9;
+        c.beginPath(); c.moveTo(W/2+9, H*0.3+2); c.quadraticCurveTo(W-4, H*0.42, W-1, H*0.32); c.stroke();
       } else if (type === T.POWERTOWER) {
         c.strokeStyle = '#4080c0'; c.lineWidth = 2; c.lineCap = 'round';
         c.beginPath(); c.moveTo(W/2, H-4); c.lineTo(W/2, 4); c.stroke();
@@ -1484,6 +1497,19 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.beginPath(); c.moveTo(W/2+1, H-7); c.lineTo(W/2+1, 6); c.stroke();
         c.beginPath(); c.moveTo(W/2+1, H/2+2); c.lineTo(W/2+5, H/2-1); c.stroke();
         c.beginPath(); c.moveTo(W/2+1, H/2-3); c.lineTo(W/2+5, H/2-6); c.stroke();
+      } else if (type === T.HVPYLON) {
+        // HV Transmission Pylon: a tapered lattice with two crossarms and a
+        // sagging overhead line running off to the right.
+        c.strokeStyle = '#7fd0ff'; c.lineCap = 'round'; c.lineWidth = 1.6;
+        c.beginPath(); c.moveTo(W/2-6, H-3); c.lineTo(W/2-1.5, 5); c.lineTo(W/2+1.5, 5); c.lineTo(W/2+6, H-3); c.stroke();
+        c.lineWidth = 0.7; c.beginPath();
+        for (let k = 0; k < 4; k++) { const y0 = H-3 - k*(H-8)/4, y1 = y0 - (H-8)/4, w0 = 6 - k*1.1, w1 = 6 - (k+1)*1.1;
+          c.moveTo(W/2-w0, y0); c.lineTo(W/2+w1, y1); c.moveTo(W/2+w0, y0); c.lineTo(W/2-w1, y1); }
+        c.stroke();
+        c.lineWidth = 1.4;
+        c.beginPath(); c.moveTo(W/2-9, H*0.3); c.lineTo(W/2+9, H*0.3); c.moveTo(W/2-6.5, H*0.47); c.lineTo(W/2+6.5, H*0.47); c.stroke();
+        c.strokeStyle = 'rgba(127,208,255,0.7)'; c.lineWidth = 0.9;
+        c.beginPath(); c.moveTo(W/2+9, H*0.3+2); c.quadraticCurveTo(W-4, H*0.42, W-1, H*0.32); c.stroke();
       } else if (type === T.POWERTOWER) {
         // Two parallel lines with longer span
         c.strokeStyle = '#40c0ff'; c.lineWidth = 2; c.lineCap = 'round';

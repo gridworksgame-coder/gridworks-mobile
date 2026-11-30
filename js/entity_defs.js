@@ -130,6 +130,22 @@ const EntityDefs = {
     width:       2,
     height:      2,
   },
+  // Long-distance overhead line: every pylon links to its neighbours within
+  // hvSpan tiles (a spanning tree, power_network.js hvLinks), with no cable
+  // between them. Cable in and out at either end as for any building.
+  [T.HVPYLON]: {
+    label:       'HV Transmission Pylon',
+    color:       '#1c2430',
+    glowColor:   '#7fd0ff',
+    powerOutput: 0,
+    powerInput:  0,
+    throughput:  0,
+    cost:        5000,
+    upkeep:      0.5,
+    width:       3,
+    height:      3,
+    hvSpan:      40,
+  },
   [T.LIGHTNINGROD]: {
     label:       'Lightning Rod',
     color:       '#181c24',

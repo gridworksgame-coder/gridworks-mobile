@@ -213,6 +213,7 @@ function updateProgressTracker() {
     { type: T.COALGENERATOR, label: 'Coal Generator' },
     { type: T.WATEREXTRACTOR, label: 'Water Extractor' },
     { type: T.POWERTOWER,    label: 'Cable MK2' },
+    { type: T.HVPYLON,       label: 'HV Pylon' },
     { type: T.BLUEPRINT,     label: 'Blueprints' },
     { type: T.DAM,           label: 'Dam' },
     { type: T.HYDROTURBINE,  label: 'Hydro Turbine' },

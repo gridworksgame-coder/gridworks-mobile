@@ -1844,6 +1844,9 @@ function _renderEntitySprite(e, x, y, t) {
       }
       renderPowerTower(e, x + poleKerbShift(e, 35), y, t);
       break;
+    case T.HVPYLON:
+      renderPowerTower(e, x, y, t, true);
+      break;
     case T.LIGHTNINGROD:    renderLightningRod(e, x, y, t); break;
     case T.LIGHTNINGROD2:   renderLightningRod2(e, x, y, t); break;
     case T.LIGHTNINGROD3:   renderLightningRod3(e, x, y, t); break;
@@ -2620,6 +2623,9 @@ RenderSystem.render = function (t, inputState) {
 
       // 5b'. Wire sockets — the plate where a cable enters a building, queued
       // by the wire pass but drawn now so the building doesn't paint over it.
+      // 5b2. HV overhead lines between pylons, over every building and person
+      // painted above: they hang high (renderHVLines, render_grid_electric.js).
+      if (typeof renderHVLines === 'function') renderHVLines(t, cStart, cEnd, rStart, rEnd);
       _renderWireTerminals();
       // Everything riding the belts — after every belt tile, so none paints
       // over an item crossing onto it (see belt_cargo_system.js).
@@ -2789,6 +2795,7 @@ RenderSystem.render = function (t, inputState) {
           _drawRodZone({ col: _ga ? _ga.col : inputState.hoverCol, row: _ga ? _ga.row : inputState.hoverRow,
                          width: _d.width || 1, height: _d.height || 1 }, _d.protectRange ?? 7, t, null);
         }
+        if (inputState.selectedTool === T.HVPYLON && typeof renderHVPlacement === 'function') renderHVPlacement(inputState.hoverCol, inputState.hoverRow, t);
         renderGhost(
           _ga ? _ga.col : inputState.hoverCol,
           _ga ? _ga.row : inputState.hoverRow,

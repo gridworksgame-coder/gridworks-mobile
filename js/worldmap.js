@@ -163,7 +163,7 @@ const WorldMapSystem = (() => {
   // Which VIEW layer a type drawn in the buildings pass belongs to.
   const _PIPE_TYPES = new Set([T.PIPE, T.UNDERGNDPIPE].filter(v => v !== undefined));
   const _CONV_TYPES = new Set([T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER].filter(v => v !== undefined));
-  const _POLE_TYPES = new Set([T.POWERTOWER, T.PROTECTOR].filter(v => v !== undefined));
+  const _POLE_TYPES = new Set([T.POWERTOWER, T.HVPYLON, T.PROTECTOR].filter(v => v !== undefined));
   const _typeShown = type => _PIPE_TYPES.has(type) ? _layer('Pipes')
     : _CONV_TYPES.has(type) ? _layer('Conveyors')
     : _POLE_TYPES.has(type) ? _showPowerLines()
@@ -287,6 +287,7 @@ const WorldMapSystem = (() => {
     [T.COMPANYHQ,      '#ffce6e'],
     [T.CELLTOWER,      '#40c0ff'],
     [T.POWERTOWER,     '#40a0ff'],
+    [T.HVPYLON,        '#7fd0ff'],
     [T.PROTECTOR,      '#40e0ff'],
     [T.PROTECTOR2,     '#00ffcc'],
     [T.PROTECTOR3,     '#b070ff'],
@@ -1394,7 +1395,7 @@ const WorldMapSystem = (() => {
   // drawn bright and solid, one that isn't is the same hue dimmed and dashed.
   // A faulted or burnt-out span is red whatever network it's on.
   const LINE_HUES = ['#40d8ff', '#ffb040', '#60f080', '#ff70c0', '#b090ff', '#f0f060', '#ff7050', '#50f0d0'];
-  const LINE_TYPES = [T.WIRE, T.POLE, T.POWERTOWER].filter(v => v !== undefined);
+  const LINE_TYPES = [T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON].filter(v => v !== undefined);
   // Every separate run of lines, numbered 1..n, with its hue, whether it's
   // delivering power, and the conductor nearest its middle (where the map
   // tag goes). Shared by the line layer and the legend.
@@ -1506,8 +1507,16 @@ const WorldMapSystem = (() => {
         const b = centre(n);
         p.segs.moveTo(a.x, a.y); p.segs.lineTo(b.x, b.y);
       }
+      // An HV pylon's overhead lines to the pylons it links to (each laid once).
+      if (e.type === T.HVPYLON && PowerNetwork.hvLinks) {
+        for (const n of PowerNetwork.hvLinks().of.get(e) || []) {
+          if (n.row * COLS + n.col < e.row * COLS + e.col) continue;
+          const b = centre(n);
+          p.segs.moveTo(a.x, a.y); p.segs.lineTo(b.x, b.y);
+        }
+      }
       // Poles and towers as dots; wires only once zoomed in enough to matter.
-      const r = e.type === T.WIRE ? (es >= 3 ? dotR * 0.6 : 0) : e.type === T.POWERTOWER ? dotR * 1.8 : dotR * 1.25;
+      const r = e.type === T.WIRE ? (es >= 3 ? dotR * 0.6 : 0) : e.type === T.HVPYLON ? dotR * 2.2 : e.type === T.POWERTOWER ? dotR * 1.8 : dotR * 1.25;
       if (r > 0) { p.dots.moveTo(a.x + r, a.y); p.dots.arc(a.x, a.y, r, 0, Math.PI * 2); }
     }
 
@@ -2127,7 +2136,7 @@ const WorldMapSystem = (() => {
       }));
       if (faulted) entries.push({ swatch: 'line', color: '#ff4040', label: 'Faulted cable', kind: 'powernet', type: 'fault', count: faulted });
       // The dots along the lines, so they're named too.
-      for (const t of [T.POLE, T.POWERTOWER]) {
+      for (const t of [T.POLE, T.POWERTOWER, T.HVPYLON]) {
         if (t === undefined || !EntityRegistry.getByType(t).size) continue;
         entries.push({ swatch: 'dot', color: '#d8ecff', label: EntityDefs[t]?.label || 'Pole', kind: 'powerpart', type: t, count: EntityRegistry.getByType(t).size });
       }

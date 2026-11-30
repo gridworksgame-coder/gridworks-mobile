@@ -886,7 +886,7 @@ let _wireHighlightNetId = -1;
     }
   }
   const _GENERIC_GHOST = new Set([T.SOLAR, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.HOUSE, T.SOLAR2, T.SOLAR3,
-                                  T.PUMPJACK, T.MK4RESEARCH, T.MK5RESEARCH, T.COALMINE2, T.POWERTOWER,
+                                  T.PUMPJACK, T.MK4RESEARCH, T.MK5RESEARCH, T.COALMINE2, T.POWERTOWER, T.HVPYLON,
                                   T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3,
                                   T.LAMP, T.CAMERA, T.POLE]);   // were stick-figure line drawings
   const _ART_GHOST = new Set([T.FIBERHUB, T.BEACON, T.MONITOR, T.ENGOFFICE, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEOWELL,

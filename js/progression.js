@@ -1126,6 +1126,15 @@ const Progression = (() => {
       hint:  'Place a Coal Mine first',
     },
     {
+      // Uranium and sulfur fields are rarely near town: the overhead line
+      // arrives with the need to reach them. Researched on the MK3.
+      id:    T.HVPYLON,
+      tier:  3,
+      label: 'HV Transmission Pylon',
+      check: () => UraniumSystem.hasDeposits() && SulfurSystem.hasDeposits(),
+      hint:  'Discover a uranium deposit and a sulfur deposit',
+    },
+    {
       id:    T.SUBSTATION2,
       tier:  2,
       label: 'Substation MK2',
@@ -1796,6 +1805,7 @@ const Progression = (() => {
         return Math.min(1, _totalPropertiesPlaced() / 85);
       }
       if (type === T.MONITOR)    return Math.min(1, EntityRegistry.getByType(T.WIND).size / 5);
+      if (type === T.HVPYLON)    return ((UraniumSystem.hasDeposits() ? 1 : 0) + (SulfurSystem.hasDeposits() ? 1 : 0)) / 2;
       // Nothing until the Research MK3 stands: a Monitoring Station is an
       // early-game building, and counting it as half the way there put the
       // MK2 at 50% from the first hour.

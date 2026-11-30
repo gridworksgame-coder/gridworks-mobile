@@ -117,7 +117,62 @@ const PowerNetwork = (() => {
   // conducting (canConnect) AND stops anchoring wire runs, so wires that
   // were only in range because of it drop out of range too. Anchoring and
   // conduction are separate systems here, so both need the check.
-  const isDeadRelay     = (e) => e && e.type === T.POWERTOWER && e._lightningDamaged;
+  const isDeadRelay     = (e) => e && (e.type === T.POWERTOWER || e.type === T.HVPYLON) && e._lightningDamaged;
+
+  // ── HV overhead lines ───────────────────────────────────────────
+  // Every HV Transmission Pylon links to its neighbours within its def's
+  // hvSpan (tiles, centre to centre): the shortest links that join them all
+  // without a loop (a minimum spanning forest, Kruskal), so a line of pylons
+  // reads as one line, not a web. Derived from where the pylons stand, never
+  // saved: build or remove one and the lines re-route. A struck pylon keeps
+  // its lines drawn but conducts nothing (canConnect), so it cuts the line.
+  let _hvCache = null, _hvVer = -1;
+  function _hvCentre(p) { return { x: p.col + (p.width || 3) / 2, y: p.row + (p.height || 3) / 2 }; }
+  function hvLinks() {
+    const ver = EntityRegistry.getTopologyVersion();
+    if (_hvCache && ver === _hvVer) return _hvCache;
+    const ps = T.HVPYLON ? [...EntityRegistry.getByType(T.HVPYLON)] : [];
+    ps.sort((a, b) => a.row - b.row || a.col - b.col);   // same lines however the registry is ordered
+    const span = (EntityDefs[T.HVPYLON] && EntityDefs[T.HVPYLON].hvSpan) || 40;
+    const edges = [];
+    for (let i = 0; i < ps.length; i++) {
+      const a = _hvCentre(ps[i]);
+      for (let j = i + 1; j < ps.length; j++) {
+        const b = _hvCentre(ps[j]), d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d <= span) edges.push([d, i, j]);
+      }
+    }
+    edges.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2]);
+    const root = ps.map((_, i) => i);
+    const find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+    const pairs = [], of = new Map();
+    for (const [d, i, j] of edges) {
+      const ri = find(i), rj = find(j);
+      if (ri === rj) continue;
+      root[ri] = rj;
+      pairs.push([ps[i], ps[j], d]);
+      if (!of.has(ps[i])) of.set(ps[i], []);
+      if (!of.has(ps[j])) of.set(ps[j], []);
+      of.get(ps[i]).push(ps[j]); of.get(ps[j]).push(ps[i]);
+    }
+    _hvVer = ver;
+    return (_hvCache = { pairs, of, span });
+  }
+  // The pylons a pylon at (col, row) would link to if built there: the
+  // nearest one in reach (a spanning tree always keeps a new node's nearest
+  // in-reach neighbour), for the placement preview.
+  function hvPreview(col, row) {
+    const d = EntityDefs[T.HVPYLON]; if (!d) return { near: null, inReach: [] };
+    const c = { x: col + d.width / 2, y: row + d.height / 2 }, inReach = [];
+    let near = null, best = Infinity;
+    for (const p of EntityRegistry.getByType(T.HVPYLON)) {
+      const q = _hvCentre(p), dist = Math.hypot(c.x - q.x, c.y - q.y);
+      if (dist > d.hvSpan) continue;
+      inReach.push(p);
+      if (dist < best) { best = dist; near = p; }
+    }
+    return { near, inReach, span: d.hvSpan };
+  }
   // Parks are decorative: powerInput 0, powerOutput 0. They must never join a
   // network at all — otherwise a park touching a wire pulls itself onto the
   // grid and reads as "powered", and any rule that later treats network
@@ -156,7 +211,7 @@ const PowerNetwork = (() => {
     // separately (they're skipped in the component pass and forced
     // unpowered); they must keep conducting, since a struck house sitting
     // mid-run would otherwise sever the whole street behind it.
-    if (entity.type === T.POWERTOWER && entity._lightningDamaged) return false;
+    if ((entity.type === T.POWERTOWER || entity.type === T.HVPYLON) && entity._lightningDamaged) return false;
     if (entity.type === T.TREE || entity.type === T.BUSH) return false;
     // Parks conduct nothing and consume nothing — same as scenery.
     if (isPark(entity)) return false;
@@ -446,10 +501,13 @@ const PowerNetwork = (() => {
   // thousands of wires. Used by both hop and component caches.
   function _deadRelaySignature() {
     let sig = 0, n = 0;
-    for (const e of EntityRegistry.getByType(T.POWERTOWER)) {
-      if (!e._lightningDamaged) continue;
-      n++;
-      sig = (sig * 31 + (e.row * COLS + e.col)) | 0;
+    for (const type of [T.POWERTOWER, T.HVPYLON]) {
+      if (!type) continue;
+      for (const e of EntityRegistry.getByType(type)) {
+        if (!e._lightningDamaged) continue;
+        n++;
+        sig = (sig * 31 + (e.row * COLS + e.col)) | 0;
+      }
     }
     return { sig, n };
   }
@@ -960,6 +1018,19 @@ const PowerNetwork = (() => {
         if (hasWire) {
           visited[nidx] = 1;
           queue.push({ col: n.col, row: n.row });
+        }
+      }
+
+      // Along an HV overhead line to the pylons this one links to (hvLinks).
+      // No cable between them: the line itself conducts.
+      if (entity.type === T.HVPYLON) {
+        const linked = hvLinks().of.get(entity);
+        if (linked) for (const p of linked) {
+          if (!canConnect(p)) continue;
+          const pidx = p.row * COLS + p.col;
+          if (visited[pidx]) continue;
+          visited[pidx] = 1;
+          queue.push({ col: p.col, row: p.row });
         }
       }
 
@@ -1677,6 +1748,8 @@ const PowerNetwork = (() => {
     getNetworkDemand(netId) { return networkDemand.get(netId) || 0; },
     getNetworkHeadroom(netId) { return networkHeadroom.get(netId) || null; },
     recomputeWireHops: forceRecomputeWireHops,
+    hvLinks,
+    hvPreview,
     // Escape hatch: drop the cached network components. The cache keys off
     // topology, wire-failure signature, and dead-relay signature; hops
     // recompute also clears it when outOfRange may have changed. Use this
@@ -2709,7 +2782,7 @@ const GridBreakWatch = (() => {
     // "one network → dozens" cut). Poles/wires only count when the storm
     // or a wire fire marked them — ordinary overload trips are transient
     // and would drown the list during peak demand.
-    if (e.type === T.POWERTOWER && e._lightningDamaged) return true;
+    if ((e.type === T.POWERTOWER || e.type === T.HVPYLON) && e._lightningDamaged) return true;
     if ((e.type === T.WIRE || e.type === T.POLE) && e._weatherFailed) return true;
     return false;
   }
@@ -2725,8 +2798,11 @@ const GridBreakWatch = (() => {
   function _rescan() {
     const list = [];
     // Towers first — a struck tower is the usual "one network → dozens" cut.
-    for (const e of EntityRegistry.getByType(T.POWERTOWER)) {
-      if (e._lightningDamaged) list.push({ e, kind: 'tower', label: _labelFor(e, 'tower') });
+    for (const type of [T.HVPYLON, T.POWERTOWER]) {
+      if (!type) continue;
+      for (const e of EntityRegistry.getByType(type)) {
+        if (e._lightningDamaged) list.push({ e, kind: 'tower', label: _labelFor(e, 'tower') });
+      }
     }
     for (const e of EntityRegistry.getByType(T.POLE)) {
       if (e._weatherFailed) list.push({ e, kind: 'pole', label: _labelFor(e, 'pole') });

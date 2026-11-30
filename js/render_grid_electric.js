@@ -1954,8 +1954,20 @@ function renderSubstation3(e, px, py, t) {
     ctx.textAlign = 'left';
   }
 
-function renderPowerTower(e, px, py, t) {
-    if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) return _towerArt(e, px, py, t);
+// The HV Transmission Pylon is this tower drawn bigger (hv): its 3×3 plot,
+// 1.6× taller (the base stays on the plot, the peak rises above it), and
+// always the painted lattice (the rendered tower art is a 2×2).
+const HV_PYLON_STRETCH = 1.6;
+// Where an HV pylon's overhead conductors hang, in world px: the four
+// insulator clamps on its crossarms and the earth-wire peak (the same points
+// renderPowerTower draws, in its 80-unit frame).
+function hvPylonTips(e) {
+  const u = TILE * (e.width || 3) / 80, px = e.col * TILE, py = e.row * TILE;
+  const X = v => px + v * u, Y = v => py + 77 * u - (77 - v) * u * HV_PYLON_STRETCH;
+  return [[X(11.5), Y(23.75)], [X(68.5), Y(23.75)], [X(18), Y(41.25)], [X(62), Y(41.25)], [X(40), Y(3)]];
+}
+function renderPowerTower(e, px, py, t, hv = false) {
+    if (!hv && typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) return _towerArt(e, px, py, t);
     // Power Tower — a steel lattice transmission pylon standing in its 2×2
     // plot: tapered legs on concrete footings, X-braced lattice panels, two
     // crossarms with hanging insulator strings, an earth-wire peak with a
@@ -1968,8 +1980,8 @@ function renderPowerTower(e, px, py, t) {
     // LOD: below zoom 0.5 only the legs, arms and base are drawn — towers
     // routinely number in the hundreds in a developed city, and the lattice,
     // strings and beacon are invisible at that scale anyway.
-    const W = TILE*2, u = W / 80;
-    const X = (v) => px + v*u, Y = (v) => py + v*u;
+    const W = TILE*(hv ? 3 : 2), u = W / 80, vs = hv ? HV_PYLON_STRETCH : 1;
+    const X = (v) => px + v*u, Y = (v) => py + 77*u - (77 - v)*u*vs;
     const on = e.powered, damaged = !!e._lightningDamaged;
     const live = on && !damaged;
     const detail = Camera.zoom > 0.5;
@@ -1982,6 +1994,27 @@ function renderPowerTower(e, px, py, t) {
 
     ctx.save();
     ctx.lineCap = 'round';
+
+    // An HV pylon stands in a fenced gravel compound filling its plot, so
+    // the 3×3 reads as taken rather than as grass round a thin tower.
+    if (hv) {
+      const P = W, m = 3*u;
+      ctx.fillStyle = 'rgba(120,116,104,0.55)'; ctx.fillRect(px + m, py + m, P - 2*m, P - 2*m);
+      if (detail) {
+        ctx.fillStyle = 'rgba(70,66,58,0.35)';
+        for (let k = 0; k < 40; k++) {
+          const gx = ((k * 37 + e.col * 13) % 97) / 97, gy = ((k * 61 + e.row * 7) % 89) / 89;
+          ctx.fillRect(px + m + gx*(P - 2*m), py + m + gy*(P - 2*m), 1.2*u, 1.2*u);
+        }
+        ctx.strokeStyle = 'rgba(190,196,200,0.75)'; ctx.lineWidth = 0.7*u;
+        ctx.strokeRect(px + m, py + m, P - 2*m, P - 2*m);
+        ctx.fillStyle = '#8a9096';
+        for (let k = 0; k <= 8; k++) {
+          const f = k / 8;
+          for (const [fx, fy] of [[f, 0], [f, 1], [0, f], [1, f]]) ctx.fillRect(px + m + fx*(P - 2*m) - 0.6*u, py + m + fy*(P - 2*m) - 0.6*u, 1.2*u, 1.2*u);
+        }
+      }
+    }
 
     // Shadow and footings. A footing standing in water (water_build.js) is
     // a round concrete pier instead, the water lapping at it in rings.
@@ -2103,6 +2136,76 @@ function renderPowerTower(e, px, py, t) {
 
     ctx.restore();
   }
+
+// ── HV overhead lines ───────────────────────────────────────────────────
+// The lines between linked HV pylons (PowerNetwork.hvLinks), drawn after
+// every building and person: they hang high over all of it. Each conductor
+// runs clamp to matching clamp and sags in the middle; the shadow of the
+// line lies on the ground below, off to the lower right. A line with either
+// end struck or unpowered is dead: plain grey, no shine.
+function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
+  if (!T.HVPYLON || typeof PowerNetwork === 'undefined' || !PowerNetwork.hvLinks) return;
+  const L = PowerNetwork.hvLinks();
+  if (!L.pairs.length) return;
+  const zoom = Camera.zoom, lw = Math.max(1.4, 1.1 / zoom), detail = zoom > 0.5;
+  const vx0 = cStart * TILE, vx1 = (cEnd + 1) * TILE, vy0 = (rStart - 3) * TILE, vy1 = (rEnd + 3) * TILE;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const [a, b] of L.pairs) {
+    const ax = (a.col + a.width / 2) * TILE, ay = (a.row + a.height) * TILE, bx = (b.col + b.width / 2) * TILE, by = (b.row + b.height) * TILE;
+    if (Math.max(ax, bx) < vx0 || Math.min(ax, bx) > vx1 || Math.max(ay, by) < vy0 || Math.min(ay, by) - 4 * TILE > vy1) continue;
+    const live = a.powered && b.powered && !a._lightningDamaged && !b._lightningDamaged;
+    const A = hvPylonTips(a), B = hvPylonTips(b);
+    const len = Math.hypot(bx - ax, by - ay), sag = 8 + len * 0.035;
+    // Shadow on the ground: the conductors' footprint, one soft band.
+    if (detail) {
+      const sx = 26, sy = 16;
+      ctx.strokeStyle = 'rgba(0,0,0,0.13)'; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(ax + sx, ay - 20 + sy); ctx.lineTo(bx + sx, by - 20 + sy); ctx.stroke();
+    }
+    for (let i = 0; i < A.length; i++) {
+      const [x0, y0] = A[i], [x1, y1] = B[i], earth = i === 4;
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag * (earth ? 0.8 : 1);
+      ctx.strokeStyle = earth ? '#3a4048' : live ? '#2a3038' : '#4a4e54';
+      ctx.lineWidth = lw * (earth ? 0.7 : 1);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
+      if (detail && live && !earth) {              // a glint along the top of the aluminium
+        ctx.strokeStyle = 'rgba(215,232,248,0.45)'; ctx.lineWidth = lw * 0.4;
+        ctx.beginPath(); ctx.moveTo(x0, y0 - lw * 0.35); ctx.quadraticCurveTo(mx, my - lw * 0.35, x1, y1 - lw * 0.35); ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// Placing an HV pylon: its reach as a dashed ring, a faint line to every
+// pylon in reach and a solid one to the nearest (the one a new pylon is
+// sure to link to), or a note that this one starts a line of its own.
+function renderHVPlacement(col, row, t) {
+  if (typeof PowerNetwork === 'undefined' || !PowerNetwork.hvPreview) return;
+  const d = EntityDefs[T.HVPYLON], P = PowerNetwork.hvPreview(col, row);
+  const cx = (col + d.width / 2) * TILE, cy = (row + d.height / 2) * TILE, z = Camera.zoom;
+  ctx.save();
+  ctx.lineWidth = 1.5 / z; ctx.setLineDash([8 / z, 7 / z]); ctx.lineDashOffset = -t * 12 / z;
+  ctx.strokeStyle = 'rgba(127,208,255,0.55)';
+  ctx.beginPath(); ctx.arc(cx, cy, P.span * TILE, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = 'rgba(127,208,255,0.04)'; ctx.fill();
+  for (const p of P.inReach) {
+    const px = (p.col + p.width / 2) * TILE, py = (p.row + p.height / 2) * TILE, near = p === P.near;
+    ctx.setLineDash(near ? [] : [5 / z, 6 / z]);
+    ctx.strokeStyle = near ? 'rgba(150,230,255,0.9)' : 'rgba(127,208,255,0.35)';
+    ctx.lineWidth = (near ? 2.4 : 1.4) / z;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  if (!P.near && EntityRegistry.getByType(T.HVPYLON).size > 0) {
+    ctx.font = `bold ${Math.round(12 / z)}px sans-serif`; ctx.textAlign = 'center';
+    ctx.lineWidth = 3 / z; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#ffd27a';
+    const msg = `No pylon within ${P.span} tiles: this one starts a new line`;
+    ctx.strokeText(msg, cx, row * TILE - 70); ctx.fillText(msg, cx, row * TILE - 70);
+  }
+  ctx.restore();
+}
 
 // ── Monitoring Station MK2 (4×4) ─────────────────────────────────────────
 // The grid operations centre, authored natively at 160×160 units. A low
