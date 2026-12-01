@@ -46,7 +46,7 @@ const RareEarthSystem = (() => {
   }
 
   return {
-    getScanCost()     { const c = Math.round(FIRST_SCAN_COST * Math.pow(1.25, rareEarthScans)); return typeof Difficulty !== 'undefined' ? Difficulty.price(c) : c; },
+    getScanCost()     { const c = scanPriceLadder(FIRST_SCAN_COST, rareEarthScans); return typeof Difficulty !== 'undefined' ? Difficulty.price(c) : c; },
     isScanUnlocked()  { return Progression.isUnlocked(T.RAREEARTHSCAN); },
     getTotalScans()   { return rareEarthScans; },
     incrementScans()  { rareEarthScans++; },

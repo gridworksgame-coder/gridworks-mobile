@@ -118,8 +118,9 @@ const HeliumSystem = (() => {
     wellRate,
     // Every Helium Well, both tiers.
     allWells() { return [...EntityRegistry.getByType(T.HELIUMWELL), ...EntityRegistry.getByType(T.HELIUMWELL2)]; },
-    getScanCost()     { return (typeof Difficulty !== 'undefined' ? Difficulty.price(SCAN_COST) : SCAN_COST); },
-    getScanCost()     { return (typeof Difficulty !== 'undefined' ? Difficulty.price(SCAN_COST) : SCAN_COST); },
+    // $400k first, then up the ladder like every other survey (it was a
+    // flat $400k however many were bought).
+    getScanCost()     { return (typeof Difficulty !== 'undefined' ? Difficulty.price(scanPriceLadder(SCAN_COST, heliumScans)) : scanPriceLadder(SCAN_COST, heliumScans)); },
     isScanUnlocked()  { return Progression.isUnlocked(T.HELIUMSCAN); },
     getTotalScans()   { return heliumScans; },
     incrementScans()  { heliumScans++; },

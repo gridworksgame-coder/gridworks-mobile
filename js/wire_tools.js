@@ -288,9 +288,15 @@ const WireInspector = (() => {
       _sb.addEventListener('mousedown', e => e.stopPropagation());
       panel().insertBefore(_sb, _fb.nextSibling);
     }
+    // Shown on any cable or pole's panel while something is open, the way
+    // Repair All Faults is (Pierce, 2026-12-01): when this cable is the open
+    // one, "Fix manually" above covers it alone, so the run needs a second.
     const _run = typeof SpliceRepair !== 'undefined' && SpliceRepair.runList ? SpliceRepair.runList(target) : [];
-    if (_run.length >= 2) {
-      _sb.textContent = `🛠 Splice them all (${_run.length}): streak bonus up to +20%`;
+    const _selfFix = _fb.style.display === 'block';
+    if (_run.length >= (_selfFix ? 2 : 1)) {
+      _sb.textContent = _run.length === 1
+        ? `🛠 Fix manually (1 open cable): save up to $${Math.round(_run[0].cost * 0.5).toLocaleString()}`
+        : `🛠 Splice them all (${_run.length}): streak bonus up to +20%`;
       _sb.style.display = 'block';
       _sb.onclick = (e) => { e.stopPropagation(); SpliceRepair.openRun(_run, () => refresh()); };
     } else {

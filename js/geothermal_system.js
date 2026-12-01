@@ -336,9 +336,7 @@ const GeothermalSystem = (() => {
     // same way). The escalation still stops the map being carpeted in
     // permanent deposits for a flat fee.
     getScanCost() {
-      const c = geoScans === 0 ? 12500
-              : geoScans === 1 ? 21250   // escalation halved: was $30k then ×1.5
-              : Math.round(21250 * Math.pow(1.25, geoScans - 1));
+      const c = scanPriceLadder(12500, geoScans, 21250);   // $12.5k, $21.25k, then up the ladder (coal_system.js)
       return (typeof Difficulty !== 'undefined' ? Difficulty.price(c) : c);
     },
     getTotalScans()  { return geoScans; },

@@ -3,6 +3,21 @@
    Coal deposit extraction, mining, and conveyor delivery logic.
    ═══════════════════════════════════════════════════════════════════ */
 
+// Survey prices (Pierce, 2026-12-01). Each resource keeps its own count of
+// scans bought, n, and climbs its own ladder: `first` for the first scan,
+// `second` (or first ×1.25) for the next, then ×1.25 a scan up to the
+// fifth rung and ×1.15 after, so a resource you lean on keeps getting
+// dearer without running away (coal's 20th was ~$2.4M at a flat ×1.25).
+// The station rounds what it charges (CoalSystem.scanCostAt).
+function scanPriceLadder(first, n, second) {
+  let c = first, i = 0;
+  if (n >= 1) { c = second != null ? second : first * 1.25; i = 1; }
+  for (; i < n; i++) c *= i < 4 ? 1.25 : 1.15;
+  return Math.round(c);
+}
+// A price as the panel shows it: to the nearest $1,000 from $100k, else $500.
+function scanPriceRound(c) { const q = c >= 100000 ? 1000 : 500; return Math.round(c / q) * q; }
+
 const CoalSystem = (() => {
   // The seam drains slower than coal comes out of it, so every deposit
   // (fresh, saved, or contract) lasts 85% longer at the same mine output,
@@ -356,7 +371,7 @@ const CoalSystem = (() => {
       const k = SCAN_KINDS[kind];
       if (!k) return Infinity;
       const base = k.system().getScanCost();
-      return Math.round(base * (1 - this.scanDiscount(e)));
+      return scanPriceRound(base * (1 - this.scanDiscount(e)));
     },
     // Whether the panel should list this scan at all (researched yet?).
     scanVisible(kind) {
@@ -382,8 +397,8 @@ const CoalSystem = (() => {
       const k    = SCAN_KINDS[kind];
       const cost = this.scanCostAt(e, kind);
       Economy.spend(cost);
-      // Power draw ramps off the station's shared scan counter (coal's), but
-      // the PRICE is each kind's own ladder, so only that counter advances.
+      // Power draw ramps off every survey bought (getNextScanPower), the
+      // PRICE off each kind's own ladder, so only that counter advances.
       const power = this.getNextScanPower();
       k.system().incrementScans();
       const duration = _rollScanDuration(kind);
@@ -407,12 +422,6 @@ const CoalSystem = (() => {
         if (sys && typeof sys.getTotalScans === 'function') n += sys.getTotalScans() || 0;
       }
       return n;
-    },
-
-    getScanCost() {
-      const scans = CoalSystem.getTotalScans();
-      // $25k first, ×1.25 each time after
-      return (typeof Difficulty !== 'undefined' ? Difficulty.price(Math.round(25000 * Math.pow(1.25, scans))) : Math.round(25000 * Math.pow(1.25, scans)));
     },
 
     // Label/icon for whatever a survey station's active scan is looking for,
@@ -646,13 +655,13 @@ const CoalSystem = (() => {
     loadTotalMined(v)    { if (v !== undefined) totalCoalMined = v; },
     getTotalScans()      { return totalScans; },
     incrementScans()     { totalScans++; },
-    // First scan $25k, second $42.5k, then ×1.25 each (the escalation was
-    // halved — it used to jump to $60k and climb ×1.5; the first scan's price
-    // is unchanged).
-    getScanCost()        { const c = totalScans === 0 ? 25000 : totalScans === 1 ? 42500 : Math.round(42500 * Math.pow(1.25, totalScans - 1)); return (typeof Difficulty !== 'undefined' ? Difficulty.price(c) : c); },
-    // Each successive scan draws +5 kW more than the last while active —
-    // mirrors the rising cost, so later scans are a real power-budget cost too.
-    getNextScanPower()   { return EntityDefs[T.SURVEY].scanPowerInput + 5 * totalScans; },
+    // First scan $25k, second $42.5k, then up the ladder (scanPriceLadder).
+    getScanCost()        { const c = scanPriceLadder(25000, totalScans, 42500); return (typeof Difficulty !== 'undefined' ? Difficulty.price(c) : c); },
+    // A running scan draws 40 kW plus 10 kW for every survey ever bought,
+    // of any kind (it read coal's count alone, +5 kW, which was noise on
+    // a grid of hundreds of kW): the more you survey, the more it costs
+    // the grid as well as the bank.
+    getNextScanPower()   { return EntityDefs[T.SURVEY].scanPowerInput + 10 * this.getAllSurveyCount(); },
     loadTotalScans(v)    { if (v !== undefined) totalScans = v; },
 
     // Every tile bordering the mine's full footprint (any side) — mirrors

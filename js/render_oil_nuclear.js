@@ -9178,6 +9178,7 @@ function _refArt(e, px, py, t) {
   ctx.restore();
 }
 
+const _SB_HEAP_LEVELS = 8;   // sb_heap_<side>_<0..7> (scripts/render_fuel.py)
 const _sbHeapCache = new Map();
 function _sbHeap(side, level, mat, col) {
   const key = side + '|' + level + '|' + mat;
@@ -9238,13 +9239,24 @@ function _sbArt(e, px, py, t) {
     F.draw(CoalWaterArt.get('sb_base_' + side));
     // the heap, seen over the rim, in the stored material's colour
     if (stored > 0) {
-      const lv = Math.min(7, Math.floor(fill * 8)), im = _sbHeap(side, lv, mat, _SB_MAT[mat] || _SB_MAT.coal);   // 8 steps: a heap under the chute first, then spreading, then rising
+      // 24 rendered levels (a heap under the chute first, then spreading,
+      // then rising), the two either side of the fill crossfaded so the
+      // heap grows smoothly instead of popping from size to size (Pierce,
+      // 2026-12-01). The renders hold the bin out, so the guard rail and
+      // near wall stay in front of the heap.
+      const col = _SB_MAT[mat] || _SB_MAT.coal, pos = fill * (_SB_HEAP_LEVELS - 1);
+      const k0 = Math.min(_SB_HEAP_LEVELS - 1, Math.floor(pos)), k1 = Math.min(_SB_HEAP_LEVELS - 1, k0 + 1), a1 = pos - k0;
+      const im = _sbHeap(side, k0, mat, col), im1 = k1 !== k0 && a1 > 0.02 ? _sbHeap(side, k1, mat, col) : null;
       if (im) {
         const B = L.B, [ax, ay] = P(-B + 0.1, B - 0.1, L.BH + 1.4), [bx, by] = P(B - 0.1, -B + 0.1, L.BH);
         ctx.save(); ctx.beginPath(); ctx.rect(ax, ay, bx - ax, by - ay); ctx.clip();
-        ctx.drawImage(im, F.fx, F.fy, F.fw, F.fh);
         const gl = _SB_GLOW[mat];
-        if (gl && dark > 0.2) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 * dark; ctx.drawImage(im, F.fx, F.fy, F.fw, F.fh); ctx.globalAlpha = 1; }   // the heap itself glows, not the whole bin
+        const lay = (img, a) => {
+          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = a; ctx.drawImage(img, F.fx, F.fy, F.fw, F.fh);
+          if (gl && dark > 0.2) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.35 * dark * a; ctx.drawImage(img, F.fx, F.fy, F.fw, F.fh); }   // the heap itself glows, not the whole bin
+        };
+        lay(im, 1);
+        if (im1) lay(im1, a1);
         ctx.restore();
       }
     }
