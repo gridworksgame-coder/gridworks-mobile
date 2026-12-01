@@ -482,7 +482,8 @@ const Economy = (() => {
 // faults is getting back above $0, not being locked out of fixing them.
 function missedMaintenance(n) {
   const live = [];
-  for (const w of EntityRegistry.getByType(T.WIRE)) if (w.powered && !w.failed && !w.outOfRange) live.push(w);
+  for (const w of EntityRegistry.getByType(T.WIRE)) if (w.powered && !w.failed && !w.outOfRange
+      && Math.random() < (typeof SpliceRepair !== 'undefined' ? SpliceRepair.toughMult(w) : 1)) live.push(w);   // a reinforced cable (perfect splice) is mostly passed over
   if (!live.length) return;
   // shuffle, then favour cables carrying load (a fault there is felt)
   for (let i = live.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [live[i], live[j]] = [live[j], live[i]]; }

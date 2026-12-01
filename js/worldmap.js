@@ -2566,7 +2566,7 @@ const WorldMapSystem = (() => {
   function _tryFastTravel(col, row) {
     if (!_fastTravelUnlocked()) {
       if (typeof showToast === 'function')
-        showToast('🔒 Fast Travel locked; unlock it at a Research Station', '#ff8040', '#180a02', '#603010');
+        showToast('🔒 Fast Travel locked; unlock it at a Research Station MK2', '#ff8040', '#180a02', '#603010');
       return;
     }
     _fastTravelTo(Math.max(0, Math.min(COLS - 1, col)), Math.max(0, Math.min(ROWS - 1, row)));

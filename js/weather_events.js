@@ -566,7 +566,8 @@ const WeatherEventSystem = (() => {
       // here, which is why MK2 banks never seemed to help during storms.
       const resist     = PowerNetwork.faultResistance
                        ? PowerNetwork.faultResistance(pick.e.networkId) : 1;
-      const failChance = (pick.stress - 0.95) * 0.175 * loadRatio * resist; // reduced 65% from 0.5
+      const failChance = (pick.stress - 0.95) * 0.175 * loadRatio * resist   // reduced 65% from 0.5
+                       * (typeof SpliceRepair !== 'undefined' ? SpliceRepair.toughMult(pick.e) : 1);   // a reinforced cable (perfect splice)
       if (Math.random() < failChance) {
         pick.e.failed = true;
         pick.e._weatherFailed = true; // mark as weather-caused for repair UI
@@ -658,7 +659,7 @@ const WeatherEventSystem = (() => {
     const tripped = [];
     for (let k = 0; k < tries; k++) {
       const w = nearTrees[Math.floor(Math.random() * nearTrees.length)];
-      if (w.failed || Math.random() >= 0.5 * resist(w.networkId)) continue;
+      if (w.failed || Math.random() >= 0.5 * resist(w.networkId) * (typeof SpliceRepair !== 'undefined' ? SpliceRepair.toughMult(w) : 1)) continue;
       w.failed = true; w._weatherFailed = true; _markFault(w, 'smoke'); tripped.push(w);
     }
     if (!tripped.length) return;
@@ -718,7 +719,7 @@ const WeatherEventSystem = (() => {
       for (let k = 0; k < tries; k++) {
         if (Math.random() >= chance * resist(id)) continue;
         const w = wires[Math.floor(Math.random() * wires.length)];
-        if (w.failed) continue;
+        if (w.failed || Math.random() >= (typeof SpliceRepair !== 'undefined' ? SpliceRepair.toughMult(w) : 1)) continue;   // reinforced: a quarter as likely
         w.failed = true; w._weatherFailed = true; _markFault(w, 'geomag'); tripped++;
         trippedWires.push(w);
       }

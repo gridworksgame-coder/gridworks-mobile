@@ -612,6 +612,8 @@ const SaveSystem = (() => {
     // one keeps its fire.
     if (e._weatherFailed) o._wf = [e._faultCause || null, e._faultEvent || null];
     if (e._wireOnFire) o._wfire = e._wireBurnLeft ?? null;
+    if (e._crewLeft > 0) o._wfCrew = [e._crewLeft, e._crewTotal || e._crewLeft];
+    if (e._toughUntil) o._tough = e._toughUntil;
     if ((v = e._fireOut          || undefined) !== undefined) o._fireOut = v;
     if ((v = e._strikesAbsorbed  || undefined) !== undefined) o._strikesAbsorbed = v;
     if ((v = e._repairRemaining  || undefined) !== undefined) o._repairRemaining = v;
@@ -2511,6 +2513,8 @@ const SaveSystem = (() => {
           if (s._wf[0]) entity._faultCause = s._wf[0];
           if (s._wf[1] != null) entity._faultEvent = s._wf[1];
         }
+        if (s._wfCrew && entity._weatherFailed) { entity._crewLeft = s._wfCrew[0]; entity._crewTotal = s._wfCrew[1]; if (typeof WireRepairSelector !== 'undefined') WireRepairSelector.adopt(entity); }
+        if (s._tough) entity._toughUntil = s._tough;
         if (s._wfire !== undefined) { entity._wireOnFire = true; entity._wireFireT = 0; if (s._wfire != null) entity._wireBurnLeft = s._wfire; }
         if (s._fireOut          !== undefined) entity._fireOut          = s._fireOut;
         if (s._strikesAbsorbed  !== undefined) entity._strikesAbsorbed  = s._strikesAbsorbed;
