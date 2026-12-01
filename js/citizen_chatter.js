@@ -784,7 +784,7 @@ const CitizenChatter = (() => {
       if (typeof HOTBAR_CATEGORIES !== 'undefined') for (const c of HOTBAR_CATEGORIES) for (const x of c.tools || []) if (typeof x === 'string') _catOf.set(x, c.id);
     }
     const cat = _catOf.get(t), id = String(t);
-    const skip = ['WIRE', 'POLE', 'POWERTOWER', 'PROTECTOR', 'TRUCK', 'HAULER', 'ROAD', 'BRIDGE', 'PATHTOOL', 'FISHINGPOLE', 'DRONECHARGER'];
+    const skip = ['WIRE', 'POLE', 'POWERTOWER', 'HVPYLON', 'PROTECTOR', 'TRUCK', 'HAULER', 'ROAD', 'BRIDGE', 'PATHTOOL', 'FISHINGPOLE', 'DRONECHARGER'];
     if (skip.some(n => T[n] !== undefined && t === T[n])) return null;
     if (cat === 'generation') {
       if (/fusion|tokamak/.test(id)) return 'fusion';

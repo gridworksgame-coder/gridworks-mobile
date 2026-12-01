@@ -4,6 +4,101 @@
    and category popup for each placeable type.
    ═══════════════════════════════════════════════════════════════════ */
 
+// ── Truck, Hauler and Fishing Pole icons ────────────────────────────────
+// The map thumbnail of a truck came out as a flat striped block (it is a
+// vehicle drawn after the main pass, not a building), and the fishing pole
+// was a thin line drawn at 28px and blown up. These are drawn at the icon's
+// own size: the trucks from their Blender sprites (scripts/render_trucks.py)
+// set on the diagonal, the pole by hand.
+function _iconTruck(c, W, H, hauler) {
+  const keys = ['trk_base', hauler ? 'trk_cab_h' : 'trk_cab_w', 'trk_bed', hauler ? 'trk_tank' : 'trk_load_coal_4'];
+  const TA = typeof TRUCK_ART_LAYOUT !== 'undefined' ? TRUCK_ART_LAYOUT : null;
+  const ims = typeof IndArt !== 'undefined' ? keys.map(k => IndArt.get('ind_' + k)) : [];
+  const m = Math.min(W, H) * 1.32 / 6.9;          // px a metre: 6.7 m of truck across the diagonal
+  c.save();
+  c.translate(W / 2, H / 2);
+  c.rotate(Math.PI / 4);                          // front to the top right
+  c.shadowColor = 'rgba(0,0,0,0.5)';
+  c.shadowBlur = Math.max(1, W * 0.05);
+  c.shadowOffsetX = W * 0.035; c.shadowOffsetY = W * 0.05;
+  if (TA && ims.length && ims.every(Boolean)) {
+    keys.forEach((k, i) => {
+      const [x0, x1, y0, y1] = TA[k].rect;
+      c.drawImage(ims[i], x0 * m, -y1 * m, (x1 - x0) * m, (y1 - y0) * m);
+      if (i === 1) c.shadowColor = 'transparent';   // shadow from the chassis and cab only
+    });
+  } else {
+    // painted stand-in while the sprites load; look again shortly and
+    // repaint the icons once they're in
+    if (!_iconTruck._wait) {
+      let n = 0;
+      _iconTruck._wait = setInterval(() => {
+        const ok = typeof IndArt !== 'undefined' && keys.every(k => IndArt.get('ind_' + k));
+        if (ok || ++n > 60) { clearInterval(_iconTruck._wait); _iconTruck._wait = 0; if (ok && RenderSystem.repaintIcons) RenderSystem.repaintIcons(); }
+      }, 500);
+    }
+    const rr = (x, y, w, h, r, col) => { c.fillStyle = col; c.beginPath(); c.roundRect(x * m, y * m, w * m, h * m, r * m); c.fill(); };
+    rr(-1.3, -3.35, 2.6, 6.7, 0.3, '#2a2e34');
+    c.shadowColor = 'transparent';
+    rr(-1.3, -1.75, 2.6, 4.9, 0.25, '#6a6e74');
+    rr(-1.15, -1.5, 2.3, 4.5, 0.2, hauler ? '#8a9aa8' : '#2a2420');
+    rr(-1.5, -3.4, 3.0, 2.4, 0.45, hauler ? '#3080b8' : '#3f8a30');
+    rr(-1.2, -3.2, 2.4, 0.7, 0.2, 'rgba(170,215,240,0.85)');
+  }
+  c.restore();
+}
+
+function _iconFishingPole(c, W, H) {
+  const s = Math.min(W, H) / 64;
+  const X = v => v * s;
+  c.save();
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  // water and ripples round the bobber
+  const bx = X(40), by = X(50);
+  c.fillStyle = 'rgba(60,150,210,0.35)';
+  c.beginPath(); c.ellipse(bx, by + X(2), X(17), X(6), 0, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(190,235,255,0.75)'; c.lineWidth = Math.max(1, X(1.2));
+  c.beginPath(); c.ellipse(bx, by + X(2), X(11), X(3.6), 0, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = 'rgba(190,235,255,0.4)';
+  c.beginPath(); c.ellipse(bx, by + X(2), X(15.5), X(5.2), 0, 0, Math.PI * 2); c.stroke();
+  // the rod: cork grip, dark blank bending toward the tip
+  const tipX = X(54), tipY = X(8);
+  c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = X(4.2);
+  c.beginPath(); c.moveTo(X(9), X(57)); c.quadraticCurveTo(X(26), X(20), tipX, tipY); c.stroke();
+  const g = c.createLinearGradient(X(9), X(57), tipX, tipY);
+  g.addColorStop(0, '#3a2a1c'); g.addColorStop(0.45, '#2b3a4a'); g.addColorStop(1, '#5a7088');
+  c.strokeStyle = g; c.lineWidth = X(3.2);
+  c.beginPath(); c.moveTo(X(9), X(57)); c.quadraticCurveTo(X(26), X(20), tipX, tipY); c.stroke();
+  c.strokeStyle = '#c8955a'; c.lineWidth = X(5);                         // cork grip
+  c.beginPath(); c.moveTo(X(8), X(59)); c.lineTo(X(13), X(49)); c.stroke();
+  c.strokeStyle = 'rgba(255,230,190,0.5)'; c.lineWidth = X(1.4);
+  c.beginPath(); c.moveTo(X(8.6), X(57)); c.lineTo(X(12.6), X(49.4)); c.stroke();
+  // guides along the blank
+  c.fillStyle = '#d8dde4';
+  for (const u of [0.42, 0.62, 0.8, 0.94]) {
+    const t1 = 1 - u, qx = t1 * t1 * X(9) + 2 * t1 * u * X(26) + u * u * tipX, qy = t1 * t1 * X(57) + 2 * t1 * u * X(20) + u * u * tipY;
+    c.beginPath(); c.arc(qx, qy, Math.max(0.8, X(1.3)), 0, Math.PI * 2); c.fill();
+  }
+  // reel under the grip
+  c.fillStyle = '#9aa6b2'; c.beginPath(); c.arc(X(17), X(46), X(5), 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#5a6672'; c.beginPath(); c.arc(X(17), X(46), X(2.6), 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#c8d0d8'; c.lineWidth = Math.max(1, X(1.4));
+  c.beginPath(); c.moveTo(X(17), X(46)); c.lineTo(X(22.5), X(49.5)); c.stroke();
+  c.fillStyle = '#2a2e34'; c.beginPath(); c.arc(X(22.5), X(49.5), X(1.5), 0, Math.PI * 2); c.fill();
+  // line from the tip, sagging down to the bobber
+  c.strokeStyle = 'rgba(235,245,255,0.85)'; c.lineWidth = Math.max(0.8, X(0.9));
+  c.beginPath(); c.moveTo(tipX, tipY); c.quadraticCurveTo(X(52), X(34), bx, by - X(4)); c.stroke();
+  // bobber: red over white with a dark band and a highlight
+  const r = X(4.6);
+  c.fillStyle = '#f2f2ee'; c.beginPath(); c.arc(bx, by, r, 0, Math.PI); c.fill();
+  c.fillStyle = '#e8402e'; c.beginPath(); c.arc(bx, by, r, Math.PI, Math.PI * 2); c.fill();
+  c.fillStyle = '#2a2e34'; c.fillRect(bx - r, by - X(0.6), r * 2, X(1.2));
+  c.fillStyle = 'rgba(255,255,255,0.7)'; c.beginPath(); c.arc(bx - r * 0.35, by - r * 0.45, r * 0.28, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = Math.max(0.6, X(0.8));
+  c.beginPath(); c.arc(bx, by, r, 0, Math.PI * 2); c.stroke();
+  c.restore();
+}
+
 // Render tiny icon previews into hotbar button canvases
 RenderSystem.renderIcon = function (iconCanvas, type) {
       const c = iconCanvas.getContext('2d');
@@ -74,32 +169,8 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.fillStyle='rgba(160,235,255,0.85)'; c.fill();
         c.font='bold 6px sans-serif'; c.fillStyle='rgba(128,224,255,0.95)';
         c.textAlign='right'; c.fillText('3', W-4, H-3); c.textAlign='left';
-      } else if (type === T.HAULER) {
-        // Mini Hauler: blue cab, steel tank body with bands
-        c.fillStyle = '#2a6a9a';
-        c.beginPath(); c.roundRect(4, 2, W-8, H*0.3, 2); c.fill();
-        c.fillStyle = 'rgba(160,220,255,0.55)';
-        c.beginPath(); c.roundRect(5, 3, W-10, H*0.15, 1); c.fill();
-        const tg = c.createLinearGradient(4, 0, W-4, 0);
-        tg.addColorStop(0, '#6a7480'); tg.addColorStop(0.5, '#dfe5ea'); tg.addColorStop(1, '#6a7480');
-        c.fillStyle = tg;
-        c.beginPath(); c.roundRect(4, H*0.35, W-8, H*0.6, 4); c.fill();
-        c.fillStyle = 'rgba(0,0,0,0.3)';
-        for (let i = 1; i < 4; i++) c.fillRect(4, H*0.35 + i*H*0.15, W-8, 1);
-        c.strokeStyle = '#143a58'; c.lineWidth = 1; c.strokeRect(3, 1, W-6, H-2);
-      } else if (type === T.TRUCK) {
-        // Mini truck icon — green cab on top, brown cargo below
-        c.fillStyle = '#3a6e28';
-        c.beginPath(); c.roundRect(4, 2, W-8, H*0.38, 2); c.fill();
-        c.fillStyle = 'rgba(160,220,255,0.5)';
-        c.beginPath(); c.roundRect(5, 3, W-10, H*0.2, 1); c.fill();
-        const segH2 = (H*0.58) / 3;
-        for (let i=0;i<3;i++) {
-          c.fillStyle = i%2===0?'#7a5030':'#6e4828';
-          c.beginPath(); c.roundRect(4, H*0.42+i*segH2, W-8, segH2-1, 2); c.fill();
-          if (i<2) { c.fillStyle='#221810'; c.fillRect(4, H*0.42+(i+1)*segH2-1, W-8, 2); }
-        }
-        c.strokeStyle='#204010'; c.lineWidth=1; c.strokeRect(3,1,W-6,H-2);
+      } else if (type === T.TRUCK || type === T.HAULER) {
+        _iconTruck(c, W, H, type === T.HAULER);
       } else if (type === T.ROAD) {
         c.fillStyle = '#1a1a1a';
         c.beginPath(); c.roundRect(2, 2, W-4, H-4, 2); c.fill();
@@ -308,6 +379,26 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.beginPath(); c.moveTo(W/2, 10); c.lineTo(W/2+7, 6); c.stroke();
         c.beginPath(); c.arc(W/2+7, 6, 4, 0, Math.PI*2);
         c.fillStyle = '#ffe090'; c.fill();
+      } else if (type === T.HVPYLON) {
+        // HV Transmission Pylon: the guyed mast (render_poles.py) — a slender
+        // mast, a wide crossarm stayed up to the peak in an arrowhead,
+        // insulators at its tips, and guy wires out to the ground.
+        const mx = W/2, top = 3, arm = H*0.3, foot = H-2, reach = W/2-2;
+        c.lineCap = 'round';
+        c.strokeStyle = 'rgba(127,208,255,0.55)'; c.lineWidth = 0.7;            // guy wires
+        c.beginPath(); c.moveTo(mx, H*0.52); c.lineTo(2, foot); c.moveTo(mx, H*0.52); c.lineTo(W-2, foot);
+        c.moveTo(mx, H*0.7); c.lineTo(5, foot); c.moveTo(mx, H*0.7); c.lineTo(W-5, foot); c.stroke();
+        c.strokeStyle = '#7fd0ff'; c.lineWidth = 2;                              // the mast
+        c.beginPath(); c.moveTo(mx, foot); c.lineTo(mx, top + 2); c.stroke();
+        c.lineWidth = 0.6; c.beginPath();                                       // its lattice
+        for (let y = foot - 2; y > arm + 2; y -= 3) { c.moveTo(mx - 1, y); c.lineTo(mx + 1, y - 1.5); }
+        c.stroke();
+        c.lineWidth = 1.4;                                                      // crossarm and stays to the peak
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx + reach, arm);
+        c.moveTo(mx - reach, arm); c.lineTo(mx, top); c.lineTo(mx + reach, arm); c.stroke();
+        c.fillStyle = '#ff5a40'; c.beginPath(); c.arc(mx, top, 1.3, 0, Math.PI*2); c.fill();   // beacon
+        c.strokeStyle = '#60d0a0'; c.lineWidth = 1.6;                           // insulators
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx - reach, arm + 4); c.moveTo(mx + reach, arm); c.lineTo(mx + reach, arm + 4); c.stroke();
       } else if (type === T.POWERTOWER) {
         c.strokeStyle = '#4080c0'; c.lineWidth = 2; c.lineCap = 'round';
         c.beginPath(); c.moveTo(W/2, H-4); c.lineTo(W/2, 4); c.stroke();
@@ -1413,6 +1504,26 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.beginPath(); c.moveTo(W/2+1, H-7); c.lineTo(W/2+1, 6); c.stroke();
         c.beginPath(); c.moveTo(W/2+1, H/2+2); c.lineTo(W/2+5, H/2-1); c.stroke();
         c.beginPath(); c.moveTo(W/2+1, H/2-3); c.lineTo(W/2+5, H/2-6); c.stroke();
+      } else if (type === T.HVPYLON) {
+        // HV Transmission Pylon: the guyed mast (render_poles.py) — a slender
+        // mast, a wide crossarm stayed up to the peak in an arrowhead,
+        // insulators at its tips, and guy wires out to the ground.
+        const mx = W/2, top = 3, arm = H*0.3, foot = H-2, reach = W/2-2;
+        c.lineCap = 'round';
+        c.strokeStyle = 'rgba(127,208,255,0.55)'; c.lineWidth = 0.7;            // guy wires
+        c.beginPath(); c.moveTo(mx, H*0.52); c.lineTo(2, foot); c.moveTo(mx, H*0.52); c.lineTo(W-2, foot);
+        c.moveTo(mx, H*0.7); c.lineTo(5, foot); c.moveTo(mx, H*0.7); c.lineTo(W-5, foot); c.stroke();
+        c.strokeStyle = '#7fd0ff'; c.lineWidth = 2;                              // the mast
+        c.beginPath(); c.moveTo(mx, foot); c.lineTo(mx, top + 2); c.stroke();
+        c.lineWidth = 0.6; c.beginPath();                                       // its lattice
+        for (let y = foot - 2; y > arm + 2; y -= 3) { c.moveTo(mx - 1, y); c.lineTo(mx + 1, y - 1.5); }
+        c.stroke();
+        c.lineWidth = 1.4;                                                      // crossarm and stays to the peak
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx + reach, arm);
+        c.moveTo(mx - reach, arm); c.lineTo(mx, top); c.lineTo(mx + reach, arm); c.stroke();
+        c.fillStyle = '#ff5a40'; c.beginPath(); c.arc(mx, top, 1.3, 0, Math.PI*2); c.fill();   // beacon
+        c.strokeStyle = '#60d0a0'; c.lineWidth = 1.6;                           // insulators
+        c.beginPath(); c.moveTo(mx - reach, arm); c.lineTo(mx - reach, arm + 4); c.moveTo(mx + reach, arm); c.lineTo(mx + reach, arm + 4); c.stroke();
       } else if (type === T.POWERTOWER) {
         // Two parallel lines with longer span
         c.strokeStyle = '#40c0ff'; c.lineWidth = 2; c.lineCap = 'round';
@@ -1544,17 +1655,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.fillStyle = '#e0b0ff';
         c.beginPath(); c.arc(cx, cy, 1.6, 0, Math.PI*2); c.fill();
       } else if (type === T.FISHINGPOLE) {
-        // Fishing pole icon — diagonal rod, taut line, red-white bobber
-        c.strokeStyle = '#8a5a28'; c.lineWidth = 1.8; c.lineCap = 'round';
-        c.beginPath(); c.moveTo(4, H-4); c.lineTo(W-5, 4); c.stroke();
-        c.strokeStyle = 'rgba(210,230,255,0.65)'; c.lineWidth = 1;
-        c.beginPath(); c.moveTo(W-5, 4); c.lineTo(W/2-1, H-6); c.stroke();
-        c.beginPath(); c.arc(W/2-1, H-6, 2.2, 0, Math.PI, false);
-        c.fillStyle = '#ff5040'; c.fill();
-        c.beginPath(); c.arc(W/2-1, H-6, 2.2, Math.PI, Math.PI*2, false);
-        c.fillStyle = '#f0f0f0'; c.fill();
-        c.strokeStyle = 'rgba(0,0,0,0.4)'; c.lineWidth = 0.6;
-        c.beginPath(); c.arc(W/2-1, H-6, 2.2, 0, Math.PI*2); c.stroke();
+        _iconFishingPole(c, W, H);
       } else if (type === 'delete') {
         // Trash / X symbol
         c.strokeStyle = '#ff4444';
@@ -1640,10 +1741,10 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   const legacy = RenderSystem.renderIcon;
   const SKIP = new Set([T.WIRE, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, T.ROAD, T.BRIDGE, T.PATHTOOL, T.BLUEPRINT,
     T.FASTTRAVEL, T.COALSCAN, T.OILSCAN, T.URANIUMSCAN, T.SULFURSCAN, T.LITHIUMSCAN, T.HELIUMSCAN, T.RAREEARTHSCAN, T.FISHINGPOLE,
-    T.WATER, 'delete', 'zone-delete', 'select', 'undo', 'redo']);
+    T.TRUCK, T.HAULER, T.WATER, T.HVPYLON, 'delete', 'zone-delete', 'select', 'undo', 'redo']);   // HV pylon: its guyed mast is hairlines at icon size, so it keeps its drawn icon
   // Hand-drawn icons that scale themselves to their canvas: drawn at the
   // requested size rather than at 28px and blown up.
-  const VECTOR = new Set([T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, 'copy', 'select']);
+  const VECTOR = new Set([T.TRUCK, T.HAULER, T.FISHINGPOLE, T.HVPYLON, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, 'copy', 'select']);
   const SIZE = 112;                       // cached resolution; icons are drawn at 38–64px
   const cache = new Map();
 
@@ -1686,6 +1787,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
       _repaint();
     });
   }
+  RenderSystem.repaintIcons = () => _repaint();
   function _repaint() {
     try {
       document.querySelectorAll('[data-tool] > canvas').forEach(c => {
@@ -1789,6 +1891,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     return out;
   }
   function thumb(type) {
+    if (SKIP.has(type)) return null;
     if (!cache.has(type)) {
       cache.set(type, build(type));
       if (_artPending()) { provisional.set(type, _artVer()); _watch(); }

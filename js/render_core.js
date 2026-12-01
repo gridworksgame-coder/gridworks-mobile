@@ -352,11 +352,15 @@ let ctx = canvas.getContext('2d');
 // with the square of the scale.
 const RENDER_SCALE_KEY = 'gw_render_scale';
 const RENDER_SCALES    = [1, 0.85, 0.75, 0.6, 0.5];
-let RENDER_SCALE = 1;
+// RENDER_SCALE_USER is the Resolution setting; RENDER_SCALE, what the
+// renderer uses (backing-store px per CSS px), is that times the UI scale,
+// so a page zoomed for a bigger interface still draws the map at full sharpness.
+let RENDER_SCALE_USER = 1;
 try {
   const _rs = parseFloat(localStorage.getItem(RENDER_SCALE_KEY));
-  if (RENDER_SCALES.includes(_rs)) RENDER_SCALE = _rs;
+  if (RENDER_SCALES.includes(_rs)) RENDER_SCALE_USER = _rs;
 } catch (_) {}
+let RENDER_SCALE = RENDER_SCALE_USER * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
 
 /* ── Static / animated sprite split ──────────────────────────────────
    A building sprite is mostly masonry that never moves, plus a handful of
@@ -552,19 +556,27 @@ const RenderSplit = {
 const SPLIT_FAR_ZOOM = 0.5;
 
 const RenderScale = {
-  get()     { return RENDER_SCALE; },
+  get()     { return RENDER_SCALE; },        // effective: the setting x UI scale
+  user()    { return RENDER_SCALE_USER; },   // the Resolution setting itself
   options() { return RENDER_SCALES.slice(); },
-  label(v)  { return Math.round((v === undefined ? RENDER_SCALE : v) * 100) + '%'; },
+  label(v)  { return Math.round((v === undefined ? RENDER_SCALE_USER : v) * 100) + '%'; },
   // Applies immediately: every cached bitmap in the renderer was
   // rasterised at the old scale, so they all have to go.
   set(v) {
     const n = RENDER_SCALES.includes(v) ? v : 1;
-    if (n === RENDER_SCALE) return RENDER_SCALE;
-    RENDER_SCALE = n;
+    if (n === RENDER_SCALE_USER) return RENDER_SCALE_USER;
+    RENDER_SCALE_USER = n;
+    RENDER_SCALE = n * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
     try { localStorage.setItem(RENDER_SCALE_KEY, String(n)); } catch (_) {}
     resize();   // re-sizes the canvas + background caches and drops them
     if (typeof BuildingSpriteCache !== 'undefined') BuildingSpriteCache.clear();
-    return RENDER_SCALE;
+    return RENDER_SCALE_USER;
+  },
+  // UI scale changed (camera.js UIScale): redraw at the new backing scale
+  _applyUi() {
+    RENDER_SCALE = RENDER_SCALE_USER * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
+    resize();
+    if (typeof BuildingSpriteCache !== 'undefined') BuildingSpriteCache.clear();
   },
 };
 
@@ -886,7 +898,7 @@ let _wireHighlightNetId = -1;
     }
   }
   const _GENERIC_GHOST = new Set([T.SOLAR, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.HOUSE, T.SOLAR2, T.SOLAR3,
-                                  T.PUMPJACK, T.MK4RESEARCH, T.MK5RESEARCH, T.COALMINE2, T.POWERTOWER,
+                                  T.PUMPJACK, T.MK4RESEARCH, T.MK5RESEARCH, T.COALMINE2, T.POWERTOWER, T.HVPYLON,
                                   T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3,
                                   T.LAMP, T.CAMERA, T.POLE]);   // were stick-figure line drawings
   const _ART_GHOST = new Set([T.FIBERHUB, T.BEACON, T.MONITOR, T.ENGOFFICE, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEOWELL,
@@ -1384,8 +1396,14 @@ let _wireHighlightNetId = -1;
       return { fw: (def?.width || 1) * TILE, fh: (def?.height || 1) * TILE };
     })();
 
+    // The fishing rod isn't placed on a tile: FishingSystem.renderWorld draws
+    // its own cursor and colours it by whether a cast can start there. The
+    // building rules behind canPlace turned the tile red over water the rod
+    // can still cast from (Pierce), so no footprint box or tint for it.
+    const _footprintFx = type !== T.FISHINGPOLE;
+
     // Night glow — cyan outline to make ghost pop in darkness
-    if (_dark > 0.3) {
+    if (_dark > 0.3 && _footprintFx) {
       const { fw, fh } = _footprint;
       ctx.save();
       ctx.globalAlpha = _dark * 0.5;
@@ -1398,7 +1416,7 @@ let _wireHighlightNetId = -1;
     }
 
     // Red tint if can't place — cover full footprint
-    if (!canPlace) {
+    if (!canPlace && _footprintFx) {
       const { fw, fh } = _footprint;
       ctx.save();
       ctx.globalAlpha = 0.25;

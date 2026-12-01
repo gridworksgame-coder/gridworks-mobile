@@ -8,6 +8,22 @@
      screen = (world - pan) * zoom
      world  = screen / zoom + pan
    ═══════════════════════════════════════════════════════════════════ */
+// ── UI scale ─────────────────────────────────────────────────────────
+// Options → UI Scale: menus, panels, buttons and text bigger or smaller.
+// It is the desktop app's own page zoom (webFrame, via the preload bridge),
+// so every panel, tooltip and click lines up by itself. That zoom would
+// also blow the map up and soften it, so the camera's zoom limits are
+// divided by it (the same range of map on screen as before) and the canvas
+// is drawn that much finer (RENDER_SCALE in render_core.js). A browser page
+// can't set its own zoom, so outside the desktop app the option is hidden.
+const UI_SCALE_KEY = 'gw_ui_scale';
+const UI_SCALES = [0.8, 1, 1.15, 1.3, 1.5];
+const _uiZoomApi = () => typeof window !== 'undefined' && !!window.GridworksDesktop
+  && typeof window.GridworksDesktop.setZoomFactor === 'function';
+let UI_SCALE = 1;
+try { const v = parseFloat(localStorage.getItem(UI_SCALE_KEY)); if (_uiZoomApi() && UI_SCALES.includes(v)) UI_SCALE = v; } catch (_) {}
+try { if (_uiZoomApi()) window.GridworksDesktop.setZoomFactor(UI_SCALE); } catch (_) {}
+
 const Camera = (() => {
   const ZOOM_STEP  = 0.12;
   // Max zoom-out limited to 2 scroll-steps in from the previous max zoom-out (0.25),
@@ -15,6 +31,9 @@ const Camera = (() => {
   // Mobile: zoom out further (a phone screen shows far less map).
   const ZOOM_MIN   = window.GW_MOBILE ? 0.18 : 0.25 * Math.pow(1 + ZOOM_STEP, 2);
   const ZOOM_MAX   = 3.0;
+  // the limits as set, divided by the UI scale (see UI_SCALE above)
+  let uiK = UI_SCALE;
+  const zMin = () => ZOOM_MIN / uiK, zMax = () => ZOOM_MAX / uiK;
   const FRICTION   = 0.88;   // velocity multiplier per frame (lower = more slide)
   const KEY_ACCEL  = 0.8;    // keyboard acceleration per frame (world units)
   const DRAG_INERTIA = 0.75; // how much drag velocity is kept on release
@@ -190,14 +209,14 @@ const Camera = (() => {
     zoomAt(sx, sy, delta) {
       if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.locksInput()) return;
       const factor = delta > 0 ? 1 + ZOOM_STEP : 1 - ZOOM_STEP;
-      let newZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * factor));
+      let newZoom = Math.min(zMax(), Math.max(zMin(), zoom * factor));
       // Clamping pan alone still lets the player zoom out until the empty
       // world beyond a limited area fills the screen. Hold zoom at the
       // point where the allowed area exactly fills the viewport.
       if (limit) {
         const fitZoom = Math.max(window.innerWidth  / (limit.maxX - limit.minX),
                                  window.innerHeight / (limit.maxY - limit.minY));
-        newZoom = Math.max(newZoom, Math.min(ZOOM_MAX, fitZoom));
+        newZoom = Math.max(newZoom, Math.min(zMax(), fitZoom));
       }
       const wx = sx / zoom + panX;
       const wy = sy / zoom + panY;
@@ -213,11 +232,11 @@ const Camera = (() => {
     zoomByFactorAt(sx, sy, f) {
       if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.locksInput()) return;
       if (!(f > 0)) return;
-      let newZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * f));
+      let newZoom = Math.min(zMax(), Math.max(zMin(), zoom * f));
       if (limit) {
         const fitZoom = Math.max(window.innerWidth  / (limit.maxX - limit.minX),
                                  window.innerHeight / (limit.maxY - limit.minY));
-        newZoom = Math.max(newZoom, Math.min(ZOOM_MAX, fitZoom));
+        newZoom = Math.max(newZoom, Math.min(zMax(), fitZoom));
       }
       targetX = null; targetY = null;
       manualPanSeq++;
@@ -239,9 +258,17 @@ const Camera = (() => {
     // write the scale on its own. Assigning Camera.zoom silently did nothing
     // (sloppy-mode write to an accessor without a setter), which is exactly
     // the kind of no-op that looks like it worked.
-    ZOOM_MIN, ZOOM_MAX,
+    get ZOOM_MIN() { return zMin(); },
+    get ZOOM_MAX() { return zMax(); },
+    // UI scale changed: keep the map the same size on screen
+    setUiScale(u) {
+      if (!(u > 0) || u === uiK) return;
+      zoom = Math.min(ZOOM_MAX / u, Math.max(ZOOM_MIN / u, zoom * uiK / u));
+      uiK = u;
+      clampPan();
+    },
     setZoom(z) {
-      zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z || 1));
+      zoom = Math.min(zMax(), Math.max(zMin(), z || 1));
       clampPan();
     },
 
@@ -343,7 +370,7 @@ const Camera = (() => {
       cutting = true;
       try { return fn(); } finally { cutting = was; }
     },
-    loadState({ panX: px, panY: py, zoom: z }) { panX = px; panY = py; zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)); vx = 0; vy = 0; clampPan(); },
+    loadState({ panX: px, panY: py, zoom: z }) { panX = px; panY = py; zoom = Math.min(zMax(), Math.max(zMin(), z)); vx = 0; vy = 0; clampPan(); },
     centreOnGrid,
     // Smoothly pan so world point (wx, wy) is centred on screen — used to
     // follow a driven truck. dt-scaled exponential smoothing so the follow
@@ -369,6 +396,22 @@ const Camera = (() => {
     },
   };
 })();
+
+const UIScale = {
+  available: () => _uiZoomApi(),
+  get: () => UI_SCALE,
+  options: () => UI_SCALES.slice(),
+  set(v) {
+    const n = UI_SCALES.includes(v) ? v : 1;
+    if (!_uiZoomApi() || n === UI_SCALE) return UI_SCALE;
+    UI_SCALE = n;
+    try { localStorage.setItem(UI_SCALE_KEY, String(n)); } catch (_) {}
+    try { window.GridworksDesktop.setZoomFactor(n); } catch (_) {}
+    Camera.setUiScale(n);
+    if (typeof RenderScale !== 'undefined' && RenderScale._applyUi) RenderScale._applyUi();
+    return UI_SCALE;
+  },
+};
 
 /* ═══════════════════════════════════════════════════════════════════
    RENDER SYSTEM

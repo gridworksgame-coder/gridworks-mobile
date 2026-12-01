@@ -1230,7 +1230,7 @@ const ApocalypseSystem = (() => {
   // hundreds of them strung across empty fields, and weighting them like
   // buildings sent whole shots to a row of pylons in open grass. The city
   // is what the camera is for.
-  const _INFRA = new Set([T.POWERTOWER, T.POLE, T.LAMP, T.CELLTOWER, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.CAMERA, T.BEACON, T.MONITOR, T.MONITOR2]);
+  const _INFRA = new Set([T.POWERTOWER, T.HVPYLON, T.POLE, T.LAMP, T.CELLTOWER, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.CAMERA, T.BEACON, T.MONITOR, T.MONITOR2]);
   function _shotWeight(v) {
     if (_INFRA.has(v.e?.type)) return 0.1;
     return v.big ? 3 : 1;

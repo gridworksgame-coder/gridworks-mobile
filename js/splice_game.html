@@ -199,7 +199,8 @@
         <li id="ruleTracer"><span class="ic"><i style="--c:#2f74d8"></i><i class="st" style="--c:#2f74d8"></i></span>
           <span><b>Striped</b> and <b>solid</b> strands of one colour are different strands.</span></li>
         <li id="ruleLive"><span class="ic live">⚡</span>
-          <span>The <b style="color:var(--live)">arcing</b> strand is live. Splice it <b>last</b> or it shocks you.</span></li>
+          <span id="ruleLiveText">The <b style="color:var(--live)">arcing</b> strand is live. Splice it <b>last</b> or it shocks you.</span></li>
+        <li id="ruleCause" hidden><span class="ic" id="ruleCauseIc">🔥</span><span id="ruleCauseText"></span></li>
         <li><span class="ic time" id="ruleTime">14s</span>
           <span>Beat the clock. A wrong match costs time.</span></li>
       </ul>
@@ -268,6 +269,26 @@ const LEVELS = {
 };
 for (const L of Object.values(LEVELS)) L.time = BASE_TIME + PER_STRAND * L.n;
 const WRONG_PENALTY = 1.5, SHOCK_PENALTY = 2.5, AUTO_WAIT = 8;
+// What broke the cable changes the splice (2026-12-01). From the game's
+// fault cause: fire and lightning char the insulation (each colour only reads
+// clean where it leaves the jacket), a geomagnetic surge leaves two strands
+// live, a missed service leaves the ends corroded (strip each before it
+// takes a splice). Storm, overload and smoke faults are the plain splice.
+const CAUSES = {
+  fire:        { name: 'Fire damage',       ic: '🔥', charred: true, time: 2,
+                 rule: 'The insulation is <b>charred</b>. Read each colour where it leaves the jacket.' },
+  strike:      { name: 'Lightning strike',  ic: '🔥', charred: true, time: 2,
+                 rule: 'The strike <b>charred</b> the insulation. Read each colour where it leaves the jacket.' },
+  geomag:      { name: 'Geomagnetic surge', ic: '⚡', live2: true, time: 1.5,
+                 rule: 'The surge left <b>two strands live</b>. Splice every other strand before either.' },
+  maintenance: { name: 'Corrosion',         ic: '🟢', corroded: true, perStrand: 0.6,
+                 rule: 'The ends are <b>corroded</b>. Click each green end once to strip it before splicing.' },
+};
+const PLAIN = { name: null };
+const STRIP_PENALTY = 1;
+// A splice run (several open cables, one after another): every splice
+// landed in a row adds STREAK_STEP more off the next, up to STREAK_MAX.
+const STREAK_STEP = 0.05, STREAK_MAX = 0.20;
 const GRADES = { // discount off the Repair All bill
   perfect: { name: 'PERFECT SPLICE', off: 0.50, cls: 'gold' },
   clean:   { name: 'CLEAN SPLICE',   off: 0.35, cls: 'good' },
@@ -315,7 +336,13 @@ const opt = { lvl: store.get('lvl', 'storm'), faults: store.get('faults', 4),
 // choices are not saved over the prototype's.
 const Q = new URLSearchParams(location.search);
 const EMBED = Q.has('embed');
-const EMBED_COST = Math.max(0, +Q.get('cost') || 0);
+let EMBED_COST = Math.max(0, +Q.get('cost') || 0);
+let CAUSE = CAUSES[Q.get('cause')] || PLAIN;
+// A run: RUN.total cables, this is number RUN.idx; spliced / saved so far,
+// and the streak of splices landed in a row.
+const RUN = { total: Math.max(1, +Q.get('run') || 1), idx: Math.max(1, +Q.get('idx') || 1), spliced: 0, saved: 0, streak: 0 };
+const inRun = () => RUN.total > 1;
+const streakBonus = () => inRun() ? Math.min(STREAK_MAX, STREAK_STEP * RUN.streak) : 0;
 if (EMBED) {
   document.body.classList.add('embed');
   if (LEVELS[Q.get('lvl')]) opt.lvl = Q.get('lvl');
@@ -324,6 +351,16 @@ if (EMBED) {
 }
 const toGame = msg => { if (EMBED) try { parent.postMessage(Object.assign({ gwSplice: '' }, msg), '*'); } catch {} };
 const closeToGame = () => toGame({ gwSplice: 'close' });
+// The game answers 'next' with the next cable of a run.
+if (EMBED) addEventListener('message', ev => {
+  const d = ev.data;
+  if (ev.source !== parent || !d || d.gwSplice !== 'load') return;
+  EMBED_COST = Math.max(0, +d.cost || 0);
+  CAUSE = CAUSES[d.cause] || PLAIN;
+  if (LEVELS[d.lvl] && d.lvl !== opt.lvl) { opt.lvl = d.lvl; makeRain(); }
+  RUN.idx = d.idx || RUN.idx + 1;
+  start();
+});
 if (EMBED) {
   addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeToGame(); } });
   new ResizeObserver(() => toGame({ gwSplice: 'height', h: document.documentElement.scrollHeight })).observe(document.body);
@@ -333,7 +370,7 @@ if (EMBED) {
 let W = 0, H = 0, DPR = 1;
 const G = { state: 'intro', strands: [], time: 0, timeMax: 1, miss: 0, drag: null, hover: null, sel: null, ptr: null,
   sparks: [], floats: [], rain: [], shake: 0, flash: 0, sky: 0, t: 0, seed: 1, result: null,
-  tut: null, paused: false, lastAct: 0 };
+  tut: null, paused: false, lastAct: 0, cause: null };
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -358,19 +395,31 @@ function newRound(step) {
         if (specs.length < L.n) specs.push({ c: cols[i], tr: true });
       }
     } else for (let i = 0; i < L.n; i++) specs.push({ c: cols[i], tr: false });
-    if (L.live) liveIdx = Math.random() * L.n | 0;
+    if (L.live || CAUSE.live2) liveIdx = Math.random() * L.n | 0;
   }
   const n = specs.length;
-  G.strands = specs.map((s, i) => ({ id: i, col: s.c, tracer: s.tr, live: i === liveIdx, done: false, L: 0, R: 0, doneT: 0 }));
+  const cz = step ? PLAIN : CAUSE;
+  // A second live strand (geomagnetic surge), never the same one.
+  let live2 = -1;
+  if (cz.live2 && n >= 3) do { live2 = Math.random() * n | 0; } while (live2 === liveIdx);
+  G.strands = specs.map((s, i) => ({ id: i, col: s.c, tracer: s.tr, live: i === liveIdx || i === live2, done: false, L: 0, R: 0, doneT: 0,
+    corL: !!cz.corroded, corR: !!cz.corroded }));
+  G.cause = cz;
   const idx = [...Array(n).keys()];
   const lo = shuffle(idx.slice());
   let ro; do { ro = shuffle(idx.slice()); } while (n > 2 && ro.every((v, i) => v === lo[i]));
   G.strands.forEach((s, i) => { s.L = lo[i]; s.R = ro[i]; });
-  G.timeMax = G.time = step ? (step.timed || 10) : L.time; G.miss = 0; G.drag = G.hover = G.sel = null;
+  G.timeMax = G.time = step ? (step.timed || 10) : L.time + roundExtra(L); G.miss = 0; G.drag = G.hover = G.sel = null;
   G.paused = !!step && !step.timed; G.seed = (Math.random() * 1e6) | 0; G.lastAct = G.t;
   G.sparks.length = 0; G.floats.length = 0; G.shake = G.flash = 0;
   makeRain();
 }
+
+// The cause's extra seconds on the clock.
+const roundExtra = L => (CAUSE.time || 0) + (CAUSE.perStrand || 0) * L.n;
+// A live strand can't be touched while any dead one is still open.
+const blocked = s => s.live && G.strands.some(x => !x.done && !x.live);
+const corroded = h => h.side < 0 ? h.s.corL : h.s.corR;
 
 // --- Layout --------------------------------------------------------------------
 function geo() {
@@ -460,6 +509,7 @@ const sfx = {
   win()   { [660, 880, 1320].forEach((f, i) => setTimeout(() => tone(f, 0.18, 0.07, 'triangle'), i * 90)); },
   fail()  { noise(0.7, 0.9, 900, 0.4); tone(220, 0.6, 0.08, 'sawtooth', 0.3); },
   crackle() { noise(0.03, 0.12, rnd(2500, 6000), 3); },
+  strip() { noise(0.12, 0.45, 4200, 1.2); tone(1200, 0.06, 0.03, 'triangle', 0.7); },
   thunder() { setTimeout(() => noise(1.6, 0.5, 140, 0.6, 'lowpass'), rnd(150, 600)); },
 };
 
@@ -492,7 +542,8 @@ cv.addEventListener('pointerdown', e => {
     if (!hit || hit.s === sel.s) return; // tap on empty space or the same end: deselect
   }
   if (!hit) return;
-  if (hit.s.live && remaining() > 1) { shock(tip(hit.s, hit.side)); return; }
+  if (blocked(hit.s)) { shock(tip(hit.s, hit.side)); return; }
+  if (corroded(hit)) { strip(hit); return; }
   try { cv.setPointerCapture(e.pointerId); } catch {}
   G.drag = { ...hit, x: p.x, y: p.y, x0: p.x, y0: p.y };
   sfx.grab();
@@ -516,8 +567,9 @@ cv.addEventListener('pointerup', () => {
 cv.addEventListener('pointercancel', () => { G.drag = G.hover = null; });
 function resolve(from, to) {
   G.hover = null;
+  if (blocked(to.s)) return shock(tip(to.s, to.side));
+  if (corroded(to)) return stripFirst(tip(to.s, to.side));
   if (to.s === from.s) return connect(from.s);
-  if (to.s.live && remaining() > 1) return shock(tip(to.s, to.side));
   wrong(tip(from.s, from.side), tip(to.s, to.side));
 }
 
@@ -535,6 +587,20 @@ function wrong(a, b) {
   burst(a.x, a.y, 16); burst(b.x, b.y, 16);
   G.shake = 0.25; sfx.wrong();
   floatText(b.x, b.y - 18, G.paused ? 'Colours must match' : '−' + WRONG_PENALTY + 's', '#ff6b6b');
+}
+// A corroded end: one click strips it back to bright copper.
+function strip(h) {
+  if (h.side < 0) h.s.corL = false; else h.s.corR = false;
+  G.lastAct = G.t;
+  const p = tip(h.s, h.side); burst(p.x, p.y, 10, false); sfx.strip();
+  floatText(p.x, p.y - 16, 'STRIPPED', '#7fe0b0');
+}
+// Spliced onto an end still corroded: a slip.
+function stripFirst(p) {
+  G.miss++; G.lastAct = G.t;
+  if (!G.paused) G.time -= STRIP_PENALTY;
+  burst(p.x, p.y, 12); G.shake = 0.2; sfx.wrong();
+  floatText(p.x, p.y - 18, 'STRIP IT FIRST −' + STRIP_PENALTY + 's', '#7fe0b0');
 }
 function shock(p) {
   G.miss++; G.lastAct = G.t; G.drag = G.hover = G.sel = null;
@@ -578,16 +644,23 @@ function showIntro() {
   G.tut = null; $('#skipTut').hidden = true; $('#btnAgain').textContent = 'Try again';
   G.state = 'intro'; newRound();
   const L = LEVELS[opt.lvl], b = bill();
-  $('#introStorm').textContent = L.name;
+  $('#introStorm').textContent = L.name + (CAUSE.name ? ' · ' + CAUSE.name : '');
   $('#introText').innerHTML = EMBED
-    ? `This cable opened in the storm. Splice its <b>${L.n} strands</b> yourself: a good splice cuts the <b>${money(b)}</b> repair bill. If it arcs over, the cable stays down and nothing is charged.`
+    ? (inRun()
+      ? `<b>${RUN.total} cables</b> are open. Splice them one after another: each splice landed in a row takes another <b>${Math.round(STREAK_STEP * 100)}%</b> off the next (up to +${Math.round(STREAK_MAX * 100)}%). Close any time; what you spliced stays fixed.`
+      : `This cable is open. Splice its <b>${L.n} strands</b> yourself: a good splice cuts the <b>${money(b)}</b> repair bill. If it arcs over, the cable stays down and nothing is charged.`)
     : `<b>${opt.faults}</b> cable${opt.faults !== 1 ? 's' : ''} opened in the storm. One splice of <b>${L.n} strands</b> brings them all back with no crew wait, and a good one cuts the bill.`;
   $('#ruleTracer').hidden = !L.tracer;
-  $('#ruleLive').hidden = !L.live;
-  $('#ruleTime').textContent = L.time + 's';
+  $('#ruleLive').hidden = !(L.live || CAUSE.live2);
+  $('#ruleLiveText').innerHTML = CAUSE.live2
+    ? 'The <b style="color:var(--live)">arcing</b> strands are live. Splice them <b>last</b> or they shock you.'
+    : 'The <b style="color:var(--live)">arcing</b> strand is live. Splice it <b>last</b> or it shocks you.';
+  $('#ruleCause').hidden = !CAUSE.rule;
+  if (CAUSE.rule) { $('#ruleCauseIc').textContent = CAUSE.ic; $('#ruleCauseText').innerHTML = CAUSE.rule; }
+  $('#ruleTime').textContent = Math.round(L.time + roundExtra(L)) + 's';
   $('#startSub').textContent = `save up to ${money(Math.round(b * GRADES.perfect.off))} · no wait`;
   $('#autoSub').textContent = `${money(b)} · ${AUTO_WAIT} s crew wait`;
-  if (EMBED) { $('#startSub').textContent = `save up to ${money(Math.round(b * GRADES.perfect.off))}`; $('#btnAuto span').textContent = 'Not now'; $('#autoSub').textContent = 'back to the game'; }
+  if (EMBED) { $('#startSub').textContent = `back now, no crew wait · save up to ${money(Math.round(b * GRADES.perfect.off))}`; $('#btnAuto span').textContent = 'Not now'; $('#autoSub').textContent = 'back to the game'; }
   $('#intro').hidden = false; $('#result').hidden = true;
   updateHud();
 }
@@ -610,10 +683,12 @@ function finish(ok) {
   const frac = Math.max(0, G.time) / G.timeMax;
   const g = !ok ? 'fail' : G.miss === 0 && frac >= 0.4 ? 'perfect' : G.miss === 0 ? 'clean' : 'rough';
   const used = G.timeMax - G.time;
-  G.result = { g, used, frac };
+  const bonus = ok ? streakBonus() : 0, off = ok ? GRADES[g].off + bonus : 0;
+  G.result = { g, used, frac, bonus, off };
+  if (ok) { RUN.spliced++; RUN.saved += Math.round(bill() * off); RUN.streak++; } else RUN.streak = 0;
   // The game repairs the cable the moment it is spliced, so closing the
   // report any way (Done, Escape, the X) keeps the repair.
-  if (ok) toGame({ gwSplice: 'result', grade: g, off: GRADES[g].off });
+  if (ok) toGame({ gwSplice: 'result', grade: g, off });
   if (ok) {
     sfx.win();
     const best = store.get('best.' + opt.lvl, null);
@@ -627,10 +702,11 @@ function finish(ok) {
 }
 const rowsHtml = rows => rows.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('');
 function showResult() {
-  const r = G.result, gr = GRADES[r.g], b = bill(), paid = Math.round(b * (1 - gr.off));
+  const r = G.result, gr = GRADES[r.g], b = bill(), off = r.off ?? gr.off, paid = Math.round(b * (1 - off));
   const el = $('#resGrade'); el.textContent = gr.name; el.className = 'grade ' + gr.cls;
   $('#result').className = 'card ' + (r.g === 'fail' ? 'fail' : 'ok');
-  $('#resEyebrow').textContent = 'Splice report · ' + LEVELS[opt.lvl].name;
+  $('#resEyebrow').textContent = 'Splice report · ' + LEVELS[opt.lvl].name + (CAUSE.name ? ' · ' + CAUSE.name : '')
+    + (inRun() ? ` · cable ${RUN.idx}/${RUN.total}` : '');
   const lines = {
     perfect: 'Tight, fast and clean. This line is storm-proofed.',
     clean: 'No slips, but the clock got close.',
@@ -641,14 +717,21 @@ function showResult() {
   if (EMBED && r.g === 'perfect') lines.perfect = 'Tight, fast and clean.';
   $('#resLine').textContent = lines[r.g];
   const save = $('#resSave');
-  save.hidden = !gr.off;
-  if (gr.off) save.innerHTML = `<span>YOU SAVED</span><b>${money(b - paid)}</b><em>−${Math.round(gr.off * 100)}%</em>`;
+  save.hidden = !off;
+  if (off) save.innerHTML = `<span>YOU SAVED</span><b>${money(b - paid)}</b><em>−${Math.round(off * 100)}%</em>`;
   const rows = [['Cables repaired', opt.faults]];
   if (r.g !== 'fail') rows.push(['Splice time', r.used.toFixed(1) + ' s']);
   rows.push(['Slips', G.miss ? `<span class="bad">${G.miss}</span>` : '<span class="good">0</span>']);
   if (EMBED) {
     rows[0][1] = r.g === 'fail' ? '<span class="bad">0</span>' : 1;
     rows.push(['Bill', r.g === 'fail' ? '<span class="good">$0</span>' : `<s>${money(b)}</s><span class="good">${money(paid)}</span>`]);
+    if (r.g === 'perfect') rows.push(['Bonus', '<span class="gold">Reinforced for 3 days</span>']);
+    if (inRun()) {
+      if (r.bonus) rows.push(['Streak bonus', `<span class="gold">+${Math.round(r.bonus * 100)}%</span>`]);
+      rows.push(['Run so far', `${RUN.spliced} of ${RUN.total} spliced · saved ${money(RUN.saved)}`]);
+      const nb = streakBonus();
+      if (RUN.idx < RUN.total) rows.push(['Next cable', nb ? `<span class="gold">+${Math.round(nb * 100)}% streak</span>` : 'streak reset']);
+    }
   } else {
     rows.push(['Bill', gr.off ? `<s>${money(b)}</s><span class="good">${money(paid)}</span>` : money(b)]);
     rows.push(['Crew wait', r.g === 'fail' ? AUTO_WAIT + ' s' : '<span class="good">none</span>']);
@@ -656,11 +739,12 @@ function showResult() {
   }
   $('#resRows').innerHTML = rowsHtml(rows);
   if (EMBED) {
-    // Spliced: the only way on is back to the game. Arced over: retry or leave it.
-    const ok = r.g !== 'fail';
-    $('#btnAgain').textContent = ok ? 'Done' : 'Try again';
-    $('#btnBack').textContent = 'Back to the game';
-    $('#btnBack').hidden = ok;
+    // Spliced: the only way on is back to the game (or, in a run, the next
+    // cable). Arced over: retry, skip to the next cable, or leave it.
+    const ok = r.g !== 'fail', more = inRun() && RUN.idx < RUN.total;
+    $('#btnAgain').textContent = ok ? (more ? 'Next cable ›' : 'Done') : 'Try again';
+    $('#btnBack').textContent = !ok && more ? 'Skip to the next cable ›' : more ? 'Stop here' : 'Back to the game';
+    $('#btnBack').hidden = ok && !more;
   }
   const best = store.get('best.' + opt.lvl, null);
   $('#resBest').textContent = best != null ? `${r.newBest ? '★ New best' : 'Best'} clean time (${LEVELS[opt.lvl].name}): ${best.toFixed(1)} s` : '';
@@ -680,8 +764,16 @@ function autoRepair() {
 }
 
 $('#btnStart').onclick = start;
-$('#btnAgain').onclick = () => EMBED && G.result && G.result.g !== 'fail' && G.tut == null && G.state === 'end' ? closeToGame() : start();
-$('#btnBack').onclick = EMBED ? closeToGame : showIntro;
+const runNext = () => toGame({ gwSplice: 'next' });
+const moreInRun = () => inRun() && RUN.idx < RUN.total;
+$('#btnAgain').onclick = () => {
+  const spliced = EMBED && G.result && G.result.g !== 'fail' && G.tut == null && G.state === 'end';
+  if (spliced) return moreInRun() ? runNext() : closeToGame();
+  start();
+};
+$('#btnBack').onclick = EMBED
+  ? () => (G.result && G.result.g === 'fail' && moreInRun() && G.state === 'end' ? runNext() : closeToGame())
+  : showIntro;
 $('#btnAuto').onclick = EMBED ? closeToGame : autoRepair;
 $('#btnTut').onclick = startTutorial;
 $('#skipTut').onclick = () => endTutorial(false);
@@ -712,7 +804,10 @@ function updateHud() {
   const t = G.state === 'intro' ? G.timeMax : Math.max(0, G.time);
   const ht = $('#hudTime'); ht.innerHTML = G.paused && G.tut != null ? '--' : t.toFixed(1) + '<small>s</small>'; ht.classList.toggle('low', low);
   const m = $('#hudMiss'); m.textContent = '✕ ' + G.miss; m.classList.toggle('hit', G.miss > 0);
-  const tag = G.tut != null ? `<b>TUTORIAL</b> ${G.tut + 1}/${TUTORIAL.length}` : `<b>${opt.faults}</b> CABLE${opt.faults !== 1 ? 'S' : ''} DOWN`;
+  const sb = streakBonus();
+  const tag = G.tut != null ? `<b>TUTORIAL</b> ${G.tut + 1}/${TUTORIAL.length}`
+    : inRun() ? `<b>CABLE ${RUN.idx}/${RUN.total}</b>${sb ? ` · STREAK +${Math.round(sb * 100)}%` : ''}`
+    : `<b>${opt.faults}</b> CABLE${opt.faults !== 1 ? 'S' : ''} DOWN`;
   if (tag !== hudTagKey) { hudTagKey = tag; $('#hudTag').innerHTML = tag; }
   const key = G.strands.map(s => s.done ? 1 : 0).join('');
   if (key !== hudDotsKey) {
@@ -819,6 +914,18 @@ function copperRod(pts, w, cap = 'butt') {
   band(pts, -w * 0.2, w * 0.2, 'rgba(255,214,160,.8)', cap);
   band(pts, w * 0.3, w * 0.12, 'rgba(40,12,0,.35)', cap);
 }
+// Copper gone green (a missed service): verdigris, crusted.
+function corrodedRod(pts, w, seed) {
+  band(pts, 0, w, '#1f3a32');
+  band(pts, -w * 0.06, w * 0.8, '#3f8a6c');
+  across(pts, w, 2, 'rgba(10,40,30,.5)', 0.9, w * 0.35);
+  band(pts, -w * 0.2, w * 0.18, 'rgba(170,240,205,.45)');
+  const r = srand(seed);
+  for (let i = 0; i < 6; i++) {
+    const p = pts[(r() * pts.length) | 0];
+    ellipse(p.x + (r() - 0.5) * w * 0.6, p.y + (r() - 0.5) * w * 0.6, 0.8 + r() * 1.6, 0.8 + r() * 1.4, r() < 0.5 ? '#8fd8b4' : '#244a3e');
+  }
+}
 function frayed(x, y, dir, w, seed, t) {
   const r = srand(seed);
   for (let k = 0; k < 7; k++) {
@@ -920,14 +1027,38 @@ function drawStrand(s, side, g, glow) {
     band(pts.concat(linePts(ins, p.y, p.x, p.y)), 0, w + 7, glow, 'round'); ctx.restore();
   }
   const light = isLight(s.col.hex);
-  tube(pts, w, { base: s.col.hex, tracer: s.tracer ? (s.col.n === 'White' ? '#1d222b' : 'rgba(250,252,255,.92)') : null,
-    ink: w >= 7 ? STRAND_INK : null, inkSize: Math.max(5, Math.round(w * 0.55)),
-    inkCol: light ? 'rgba(0,0,0,.42)' : 'rgba(255,255,255,.42)', seed: G.seed + s.id * 7 + side, scuff: true });
-  // stripped end: insulation lip, then bare copper
-  copperRod(linePts(ins, p.y, p.x, p.y, 1.5), w * 0.62);
+  const tracerCol = s.tracer ? (s.col.n === 'White' ? '#1d222b' : 'rgba(250,252,255,.92)') : null;
+  if (G.cause && G.cause.charred && !s.done) {
+    // Burned: soot over the whole run; the colour only reads clean for a
+    // short stretch where the strand leaves the jacket.
+    tube(pts, w, { base: charOf(s.col.hex), tracer: s.tracer ? 'rgba(200,196,190,.28)' : null, rib: false, gloss: 0.18,
+      scuff: true, seed: G.seed + s.id * 7 + side });
+    const k = Math.max(3, Math.round(pts.length * 0.2));
+    tube(finishPts(pts.slice(0, k).map(q => ({ x: q.x, y: q.y }))), w, { base: s.col.hex, tracer: tracerCol, seed: G.seed + s.id * 7 + side });
+    const r = srand(G.seed + s.id * 31 + side * 3);
+    for (let i = 0; i < 4; i++) {
+      const q = pts[k + ((r() * (pts.length - k)) | 0)] || pts[pts.length - 1];
+      ellipse(q.x + (r() - 0.5) * w * 0.4, q.y + (r() - 0.5) * w * 0.4, 1.5 + r() * 2.5, 1 + r() * 1.5, 'rgba(10,8,6,.55)');
+    }
+  } else {
+    tube(pts, w, { base: s.col.hex, tracer: tracerCol,
+      ink: w >= 7 ? STRAND_INK : null, inkSize: Math.max(5, Math.round(w * 0.55)),
+      inkCol: light ? 'rgba(0,0,0,.42)' : 'rgba(255,255,255,.42)', seed: G.seed + s.id * 7 + side, scuff: true });
+  }
+  // stripped end: insulation lip, then bare copper (or green, still corroded)
+  const cor = side < 0 ? s.corL : s.corR;
+  if (cor) corrodedRod(linePts(ins, p.y, p.x, p.y, 1.5), w * 0.62, G.seed + s.id * 5 + side);
+  else copperRod(linePts(ins, p.y, p.x, p.y, 1.5), w * 0.62);
   const lp = linePts(ins + side * 1.5, p.y, ins - side * 0.5, p.y, 1);
-  band(lp, 0, w * 1.02, shade(s.col.hex, -0.35)); band(lp, -w * 0.25, w * 0.15, 'rgba(255,255,255,.3)');
-  if (!s.done) frayed(p.x, p.y, -side, w, G.seed + s.id * 13 + side * 5, G.t);
+  const lipCol = G.cause && G.cause.charred && !s.done ? charOf(s.col.hex) : s.col.hex;
+  band(lp, 0, w * 1.02, shade(lipCol, -0.35)); band(lp, -w * 0.25, w * 0.15, 'rgba(255,255,255,.3)');
+  if (!s.done && !cor) frayed(p.x, p.y, -side, w, G.seed + s.id * 13 + side * 5, G.t);
+}
+// A colour under soot: most of the way to black-brown, a hint of hue left.
+function charOf(hex) {
+  const n = parseInt(hex.slice(1), 16), m = (c, t) => Math.round(c + (t - c) * 0.8);
+  const r = m(n >> 16, 0x24), g = m(n >> 8 & 255, 0x1e), b = m(n & 255, 0x1a);
+  return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
 }
 
 function drawSplice(s, g) {
@@ -1149,6 +1280,10 @@ function frame(now) {
       if (Math.random() < dt * (0.25 + heat * 2.2 + (s.live ? 1.5 : 0))) {
         const p = tip(s, side, g); burst(p.x, p.y, 3); if (Math.random() < 0.5) sfx.crackle();
       }
+    }
+    if (G.cause && G.cause.charred && Math.random() < dt * 6) {
+      const s = G.strands[(Math.random() * G.strands.length) | 0];
+      if (s && !s.done) { const p = tip(s, Math.random() < 0.5 ? -1 : 1, g); burst(p.x + rnd(-30, 30) * (p.x < W / 2 ? -1 : 1), p.y, 1); }
     }
     if (G.time <= 0) { G.time = 0; finish(false); }
   }

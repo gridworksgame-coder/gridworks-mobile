@@ -233,56 +233,6 @@ const BuildingSpriteCache = (() => {
     if (type === T.FUSIONFUELPLANT || type === T.HULKINGFUSIONREACTOR || type === T.ADVFUSIONREACTOR || type === T.MHDRING || type === T.HE3SEPARATOR || type === T.TRITIUMBREEDER) return 2;
     return _wide.has(type) ? 2 : MX;
   }
-  // A rendered (Blender) home, shop or plant: its sprite's own extent
-  // (layout `rect`, metres) past its footprint (`frame`), so a big one isn't
-  // cut off flat. The stadium's roof reaches about four tiles over its top
-  // edge: with the one-tile margin it was sheared off, and the people on the
-  // street below (drawn under the buildings) showed through where it was.
-  const _artMg = new Map();
-  // Parks and amenities draw rendered art too (_parkArtTry), keyed by type;
-  // a Tree-Lined Street turned on end uses its own sprite. They had no key
-  // here, so they kept the one-tile margin and the street's treetops were
-  // sliced off flat in the cached bitmap (Pierce, 2026-11-29).
-  function _parkArtKey(e) {
-    if (typeof _PARK_ART_KEY === 'undefined') return null;
-    const key = _PARK_ART_KEY[e.type];
-    if (key !== 'tst') return key || null;
-    const d = EntityDefs[e.type] || {}, W = d.width || 1, H = d.height || 1;
-    return (e.width || 1) === H && (e.height || 1) === W && W !== H ? 'tstv' : 'tst';
-  }
-  function _artMargin(e) {
-    if (!e || typeof IND_ART_LAYOUT === 'undefined') return 0;
-    const sub = e.commercialSubtype;
-    let key = null;
-    // A corner store is a COMMERCIAL from the park menu or a HOUSE from a
-    // house request; both draw the cst art (_cornerArtTry). As a HOUSE it
-    // found no key, kept the one-tile margin and its roof deck was cut off
-    // (Pierce's Lucky Mart, with the cell tower behind showing through).
-    if (sub === 'cornerstore') key = 'cst0';
-    else if (e.type === T.HOUSE) key = typeof _HOME_ART_KEY !== 'undefined' && _HOME_ART_KEY[sub];
-    else if (e.type === T.COMMERCIAL) key = sub === 'cornerstore' ? 'cst0' : (typeof _COM_ART_KEY !== 'undefined' && _COM_ART_KEY[sub]);
-    // Industrial plants too (Pierce, 2026-11-29: "trees getting cut off on
-    // sprites"): they had no key here, so they kept the one-tile margin and
-    // anything standing further over the lot (the sawmill's pines, about two
-    // tiles) was sliced off flat in the cached bitmap.
-    else if (e.type === T.INDUSTRIAL) key = _indArtKeyOf(e);
-    else if (typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type]) key = _GOV_ART_KEY[e.type];
-    else key = _parkArtKey(e);
-    if (!key) return 0;
-    const w = e.width || 1, h = e.height || 1, ck = key + ':' + w + 'x' + h;
-    let mg = _artMg.get(ck);
-    if (mg !== undefined) return mg;
-    const L = IND_ART_LAYOUT[key], f = L && L.frame, r = L && L.rect;
-    mg = 0;
-    if (f && r) {
-      const mx = (f[1] - f[0]) / w, my = (f[3] - f[2]) / h;   // metres a tile
-      const over = Math.max((f[0] - r[0]) / mx, (r[1] - f[1]) / mx, (f[2] - r[2]) / my, (r[3] - f[3]) / my);
-      mg = Math.max(0, Math.ceil(over + 0.25));
-    }
-    _artMg.set(ck, mg);
-    return mg;
-  }
-  const _marginOf = (e) => Math.max(_margin(e.type), _artMargin(e));
   const _ext = new Map();
   function _artKey(e) {
     if (typeof IND_ART_LAYOUT === 'undefined') return null;
@@ -294,7 +244,7 @@ const BuildingSpriteCache = (() => {
     // sprites"): with no key they kept the one-tile margin and anything
     // standing further over the lot was sliced off flat in the cached bitmap.
     if (e.type === T.INDUSTRIAL) return _indArtKeyOf(e);
-    return typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type] || _parkArtKey(e);
+    return typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type] || null;
   }
   function extent(e) {
     const w = e.width || 1, h = e.height || 1, ck = e.type + '|' + (e.commercialSubtype || '') + '|' + w + 'x' + h;
@@ -352,7 +302,6 @@ const BuildingSpriteCache = (() => {
       else if (e.type === T.COMMERCIAL) key = sub === 'cornerstore' ? 'cst0' : (typeof _COM_ART_KEY !== 'undefined' && _COM_ART_KEY[sub]);
       else if (e.type === T.INDUSTRIAL) key = _indArtKeyOf(e);
       else if (typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type]) key = _GOV_ART_KEY[e.type];
-      else key = _parkArtKey(e);
     }
     const L = key && IND_ART_LAYOUT[key], f = L && L.frame, r = L && L.rect;
     if (f && r) v = Math.max(0, (r[3] - f[3]) / ((f[3] - f[2]) / h));
@@ -822,7 +771,7 @@ const BuildingSpriteCache = (() => {
   // offscreen context so the entity renderers need no knowledge of any of
   // this, and always puts it back.
   function _bake(e, en, x, y, t, zoom, now, interval) {
-    const mg = _marginOf(e);
+    const mg = _margin(e.type);
     const wx0 = x - mg * TILE, wy0 = y - mg * TILE;
     const ww = ((e.width || 1) + mg * 2) * TILE, wh = ((e.height || 1) + mg * 2) * TILE;
     const z = Math.min(zoom, MAX_DIM / Math.max(ww, wh));
@@ -940,7 +889,7 @@ const BuildingSpriteCache = (() => {
 
   // m: the world transform in effect; W/H: canvas size in pixels.
   function draw(e, x, y, t, now, lv, m, W, H) {
-    const mg = _marginOf(e);
+    const mg = _margin(e.type);
     const wx0 = x - mg * TILE, wy0 = y - mg * TILE;
     const ww = ((e.width || 1) + mg * 2) * TILE, wh = ((e.height || 1) + mg * 2) * TILE;
     const sx = m.a * wx0 + m.e, sy = m.d * wy0 + m.f;
@@ -1014,8 +963,9 @@ const BuildingSpriteCache = (() => {
 // the player is doing something there (placing, bulldozing, moving a
 // building, a building's panel open) every building whose picture covers
 // that spot fades back, and the hidden building's footprint is outlined.
-// Holding Alt fades every tall building at once. Plain hovering never fades
-// anything, so sweeping the mouse over downtown doesn't flicker.
+// Plain hovering never fades anything, so sweeping the mouse over downtown
+// doesn't flicker. (Holding Alt used to fade every tall building too, but Alt
+// is fast forward: pressing it dimmed the City Hall each time. Pierce.)
 const OcclusionFade = (() => {
   const FADED = 0.3;          // alpha a faded building settles at
   const RATE = 1 / 0.2;       // full fade in 0.2 s
@@ -1032,11 +982,10 @@ const OcclusionFade = (() => {
   const _typing = e => e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable]');
 
   window.addEventListener('keydown', e => {
-    if (e.key === 'Alt') { xray = true; e.preventDefault(); }
     if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey && !_typing(e)) cHeld = true;
   });
   window.addEventListener('keyup', e => {
-    if (e.key === 'Alt') { xray = false; e.preventDefault(); }   // keeps Chrome from focusing its menu
+    if (e.key === 'Alt') e.preventDefault();   // keeps Chrome from focusing its menu
     if (e.code === 'KeyC') cHeld = false;
   });
   window.addEventListener('blur', () => { xray = false; cHeld = false; });
@@ -1338,16 +1287,19 @@ const FixtureCache = (() => {
   // enough to re-bake. A failed pole arcs and smokes, an out-of-range one
   // blinks its tag, and one in a lake has its water drawn with it: those stay
   // live.
+  // Unpowered poles and pylons are drawn live, not baked: their red lamps
+  // flash every 0.4 s, and with many fixtures on screen the eight-a-frame
+  // bake budget left some stuck on one phase, so they never flashed.
   FixtureCache.register(T.POLE, {
     maxZoom: 0.5, nearZoom: 1.6, nearRefreshMs: 200,
-    key: e => (e.failed || e.outOfRange || e._underWater || hovered(e)) ? null : (e.powered ? '1|' : '0|' + ((performance.now() % 800) < 400 ? 'r|' : '')) + kerb(e, 17),
+    key: e => (e.failed || e.outOfRange || e._underWater || !e.powered) ? null : '1|' + kerb(e, 17),
   });
   // Pylons: below 0.5 only legs, arms and footings are drawn; closer, the
   // lattice, the insulator glow and the beacon. Lightning damage sparks and
   // smokes; footings in water bring their water tiles.
   FixtureCache.register(T.POWERTOWER, {
     maxZoom: 0.5, nearZoom: 1.6, nearRefreshMs: 200, margin: 2,
-    key: e => (e._lightningDamaged || e._waterFooting || hovered(e)) ? null : (e.powered ? '1|' : '0|' + ((performance.now() % 800) < 400 ? 'r|' : '')) + kerb(e, 35),
+    key: e => (e._lightningDamaged || e._waterFooting || !e.powered) ? null : '1|' + kerb(e, 35),
   });
   // Surge protectors: the load meter and lamps follow the load (which moves
   // every tick, hence minMs); the arcs and the status beacon keep a little
@@ -1870,7 +1822,7 @@ function _renderEntitySprite(e, x, y, t) {
     // Poles and towers on a north–south road between zones stand at its kerb
     // (verticalRoadKerbShift, render_core.js), not down the middle; on a
     // commercial or industrial zone's own street, at its kerb too (zoneStreetKerbShift).
-    case T.POLE:            if (e._underWater) renderWater(e._underWater, x, y, t); renderPole(e, x + poleKerbShift(e, 17), y, t); if (_wireHighlightNetId >= 0 && !CoalWaterArt.ready('pole')) drawNetworkHighlight(e, x, y, t); break;
+    case T.POLE:            if (e._underWater) renderWater(e._underWater, x, y, t); renderPole(e, x + poleKerbShift(e, 17), y, t); break;
     case T.PROTECTOR:       renderProtector(e, x, y, t); break;
     case T.PROTECTOR2:      renderProtector2(e, x, y, t); break;
     case T.PROTECTOR3:      renderProtector3(e, x, y, t); break;
@@ -1894,7 +1846,9 @@ function _renderEntitySprite(e, x, y, t) {
         if (w.entity instanceof Entity && w.entity.type === T.WATER) renderWater(w.entity, w.c * TILE, w.r * TILE, t);
       }
       renderPowerTower(e, x + poleKerbShift(e, 35), y, t);
-      if (_wireHighlightNetId >= 0 && !CoalWaterArt.ready('tower')) drawNetworkHighlight(e, x, y, t);   // the painted pylon: generators' outline
+      break;
+    case T.HVPYLON:
+      renderPowerTower(e, x, y, t, true);
       break;
     case T.LIGHTNINGROD:    renderLightningRod(e, x, y, t); break;
     case T.LIGHTNINGROD2:   renderLightningRod2(e, x, y, t); break;
@@ -2461,10 +2415,7 @@ RenderSystem.render = function (t, inputState) {
       const _living = typeof ApocalypseSystem === 'undefined' || ApocalypseSystem.clipLiving(ctx);
       if (_living && typeof ZoneLife !== 'undefined') {
         const _t0 = performance.now();
-        // The street's people are held and drawn in the entity pass at the
-        // row their feet are on (ZoneLife.drawHeldUpTo below).
-        ZoneLife.holdFigures(true);
-        try { ZoneLife.render(ctx, t, cStart, cEnd, rStart, rEnd); } finally { ZoneLife.holdFigures(false); }
+        ZoneLife.render(ctx, t, cStart, cEnd, rStart, rEnd);
         PerfMonitor.record('Zone life', performance.now() - _t0);
         // What's going on at the buildings themselves: arrivals, gardens,
         // terraces, deliveries, shift changes (zone_moments.js).
@@ -2539,8 +2490,6 @@ RenderSystem.render = function (t, inputState) {
       const _bpRows = typeof BeltPipeRows === 'undefined' ? null
         : BeltPipeRows.begin(_worldM, cStart, cEnd, rStart, rEnd, viewC0, viewC1, viewR0, viewR1, t,
                              _prevPipeHighlighted.length > 0 || _prevConveyorHighlighted.length > 0);
-      const _zlHeld = typeof ZoneLife !== 'undefined' && ZoneLife.drawHeldUpTo;
-      if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, rStart - 1);
       for (let r = rStart; r < rEnd; r++) {
         for (let c = cStart; c < cEnd; c++) {
           const e = GridManager.getEntity(c, r);
@@ -2617,9 +2566,7 @@ RenderSystem.render = function (t, inputState) {
           if (_markOutages && OutageWatch.isFlagged(e)) _outageMarked.push(e, x, y);
         }
         if (_bpRows !== null) _bpRows.flush();
-        if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, r);
       }
-      if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, Infinity);
       if (_bpRows !== null) _bpRows.end();
       BuildingSpriteCache.endFrame(_frameNow, _eligibleSeen, _liveBuildingMs, _gfxLv);
       if (_fadeOn) OcclusionFade.renderHidden(_worldM);
@@ -2679,6 +2626,9 @@ RenderSystem.render = function (t, inputState) {
 
       // 5b'. Wire sockets — the plate where a cable enters a building, queued
       // by the wire pass but drawn now so the building doesn't paint over it.
+      // 5b2. HV overhead lines between pylons, over every building and person
+      // painted above: they hang high (renderHVLines, render_grid_electric.js).
+      if (typeof renderHVLines === 'function') renderHVLines(t, cStart, cEnd, rStart, rEnd);
       _renderWireTerminals();
       // Everything riding the belts — after every belt tile, so none paints
       // over an item crossing onto it (see belt_cargo_system.js).
@@ -2848,6 +2798,7 @@ RenderSystem.render = function (t, inputState) {
           _drawRodZone({ col: _ga ? _ga.col : inputState.hoverCol, row: _ga ? _ga.row : inputState.hoverRow,
                          width: _d.width || 1, height: _d.height || 1 }, _d.protectRange ?? 7, t, null);
         }
+        if (inputState.selectedTool === T.HVPYLON && typeof renderHVPlacement === 'function') renderHVPlacement(inputState.hoverCol, inputState.hoverRow, t);
         renderGhost(
           _ga ? _ga.col : inputState.hoverCol,
           _ga ? _ga.row : inputState.hoverRow,

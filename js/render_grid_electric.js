@@ -56,6 +56,10 @@ function _wireSkipsNeighbour(n) {
   // wire along a shoreline mustn't sprout stubs into the lake. A wire laid
   // ACROSS water is a WIRE tile itself and still joins up normally.
   if (type === T.TREE || type === T.BUSH || type === T.TRUCK || type === T.WATER) return true;
+  // Street lamps and security cameras tap a cable beside them without a
+  // connection (power_network.js floodFill: amenities draw from any adjacent
+  // conductor), so the cable runs past them rather than into them (Pierce).
+  if (type === T.LAMP || type === T.CAMERA) return true;
   // Pipes carry water, not current. A pipe merely running alongside a wire was
   // sprouting a stub into it, which read as the two networks being joined. The
   // one exception is a pipe the player has run a wire THROUGH (_underWire) —
@@ -365,7 +369,7 @@ function _renderWireTerminalBatch(q, from, to) {
       const key = led || '';
       let L = leds.get(key);
       if (!L) { L = { dot: new Path2D(), halo: led ? new Path2D() : null }; leds.set(key, L); }
-      const lx = x + dc * gu * M, ly = y + dr * gu * M - up;
+      const lx = x + dc * gu * M * WIRE_THIN, ly = y + dr * gu * M * WIRE_THIN - up;
       L.dot.moveTo(lx + 0.7, ly); L.dot.arc(lx, ly, 0.7, 0, Math.PI * 2);
       if (led) { L.halo.moveTo(lx + 1.8, ly); L.halo.arc(lx, ly, 1.8, 0, Math.PI * 2); }
     }
@@ -519,12 +523,26 @@ function _loneWireBeacon(cx, cy, t) {
 // and the glands where a cable enters a building are rendered sprites. Only
 // the LEDs, the current pulses and the fault / out-of-range cores are live.
 const WIRE_LAYOUT = { z: 0.14, boxLed: 0.255, glandLed: [0.3, 0.352] };
+// Cables are drawn 25% thinner than the rendered art (Pierce, so the people
+// walking under them show): the texture is squashed across the run, and its
+// corners, ties, splices, glands and their lights shrink with it.
+const WIRE_THIN = 0.75;
 let _wirePat = null;
 function _wireArtReady() { return typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('wire'); }
 function _wirePats() {
   if (_wirePat) return _wirePat;
   const h = CoalWaterArt.get('wire_h'), v = CoalWaterArt.get('wire_v');
-  const ph = ctx.createPattern(h, 'repeat'), pv = ctx.createPattern(v, 'repeat');
+  // Squashed toward the strip's centre line (WIRE_THIN), the tile period kept
+  // so the pattern still lines up with every row and column.
+  const squash = (im, across) => {
+    const c = document.createElement('canvas'), w = im.naturalWidth, hh = im.naturalHeight;
+    c.width = w; c.height = hh;
+    const g = c.getContext('2d');
+    if (across === 'y') g.drawImage(im, 0, hh * (1 - WIRE_THIN) / 2, w, hh * WIRE_THIN);
+    else g.drawImage(im, w * (1 - WIRE_THIN) / 2, 0, w * WIRE_THIN, hh);
+    return c;
+  };
+  const ph = ctx.createPattern(squash(h, 'y'), 'repeat'), pv = ctx.createPattern(squash(v, 'x'), 'repeat');
   const k = TILE / h.naturalWidth, m = new DOMMatrix().scale(k);
   ph.setTransform(m); pv.setTransform(m);
   return (_wirePat = { h: ph, v: pv, k, m });
@@ -533,7 +551,7 @@ function _wirePats() {
 // runs off them (a turn along a building's edge), each re-anchored.
 function _wireTexStroke(hPath, vPath, legs) {
   const P = _wirePats();
-  ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 1.1 * 20 * (TILE / 40);   // the cable and all of its shadow
+  ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 1.1 * 20 * (TILE / 40) * WIRE_THIN;   // the cable and all of its shadow
   if (hPath) { ctx.strokeStyle = P.h; ctx.stroke(hPath); }
   if (vPath) { ctx.strokeStyle = P.v; ctx.stroke(vPath); }
   for (let i = 0; legs && i < legs.length; i += 4) {
@@ -546,10 +564,10 @@ function _wireTexStroke(hPath, vPath, legs) {
 }
 function _wireSprite(name, cx, cy, frameM) {
   const im = CoalWaterArt.get(name); if (!im) return;
-  const fw = frameM * 20 * (TILE / 40);
+  const fw = frameM * 20 * (TILE / 40) * WIRE_THIN;
   ctx.drawImage(im, cx - fw / 2, cy - fw / 2, fw, fw);
 }
-const _wireLedUp = (z) => (z - WIRE_LAYOUT.z) * _CW_TAN * 20 * (TILE / 40);
+const _wireLedUp = (z) => (z - WIRE_LAYOUT.z) * _CW_TAN * 20 * (TILE / 40) * WIRE_THIN;
 // Load at which a rendered cable starts to glow hot: the sim's at-risk band
 // (WIRE_RISK_STRESS in _wireState). 0 -> 1 across it, full by 0.95.
 const _WIRE_HOT = 0.8;
@@ -572,9 +590,9 @@ function _wireJacket(path) {
     _wireJacketPat = ctx.createPattern(c, 'repeat');
     if (_wireJacketPat && _wireJacketPat.setTransform) _wireJacketPat.setTransform(new DOMMatrix().scale(0.25));
   }
-  if (_wireJacketPat) { ctx.strokeStyle = _wireJacketPat; ctx.lineWidth = 4.8; ctx.stroke(path); }
-  ctx.save(); ctx.translate(1.2, 1.3); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1.3; ctx.stroke(path); ctx.restore();
-  ctx.save(); ctx.translate(-1.2, -1.3); ctx.strokeStyle = 'rgba(220,228,236,0.28)'; ctx.lineWidth = 1.1; ctx.stroke(path); ctx.restore();
+  if (_wireJacketPat) { ctx.strokeStyle = _wireJacketPat; ctx.lineWidth = 4.8 * WIRE_THIN; ctx.stroke(path); }
+  ctx.save(); ctx.translate(1.2 * WIRE_THIN, 1.3 * WIRE_THIN); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1.3 * WIRE_THIN; ctx.stroke(path); ctx.restore();
+  ctx.save(); ctx.translate(-1.2 * WIRE_THIN, -1.3 * WIRE_THIN); ctx.strokeStyle = 'rgba(220,228,236,0.28)'; ctx.lineWidth = 1.1 * WIRE_THIN; ctx.stroke(path); ctx.restore();
 }
 // A junction box face, baked once: brushed housing, bevel, four screws and
 // the LED bezel (the LED itself is drawn live in the state's colour).
@@ -659,25 +677,26 @@ function renderWire(e, px, py, t) {
     if (segs.length) {
       if (glowRGB && detail) {
         ctx.strokeStyle = `rgba(${glowRGB},${(0.13 + 0.05 * Math.sin(t * 4)).toFixed(3)})`;
-        ctx.lineWidth = 8; ctx.stroke(path);
+        ctx.lineWidth = 8 * WIRE_THIN; ctx.stroke(path);
       }
-      if (detail) {
-        ctx.save(); ctx.translate(1.2, 1.8);
-        ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 4.4; ctx.stroke(path);
+      if (detail) {                                                                // shadow on the ground: it hangs overhead
+        ctx.save(); ctx.translate(2.4, 3.6);
+        ctx.strokeStyle = 'rgba(0,0,0,0.14)'; ctx.lineWidth = 7.47 * WIRE_THIN; ctx.stroke(path);
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 3.47 * WIRE_THIN; ctx.stroke(path);
         ctx.restore();
       }
-      ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6; ctx.stroke(path);            // sheath
+      ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6 * WIRE_THIN; ctx.stroke(path);            // sheath
       if (detail) _wireJacket(path);
       if (coreW > 0) {                                                             // core: faults / out of range only
         if (stranded) ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = core; ctx.lineWidth = coreW; ctx.stroke(path);
+        ctx.strokeStyle = core; ctx.lineWidth = coreW * WIRE_THIN; ctx.stroke(path);
         ctx.setLineDash([]);
       }
       if (e.powered && !e.outOfRange && !faulted && detail) {                       // current pulses
         ctx.setLineDash([2, 10]);
         ctx.lineDashOffset = -(t * (12 + 36 * loadPct));
         ctx.strokeStyle = `rgba(255,255,255,${(0.16 + 0.2 * loadPct).toFixed(3)})`;
-        ctx.lineWidth = 0.9; ctx.stroke(path);
+        ctx.lineWidth = 0.9 * WIRE_THIN; ctx.stroke(path);
         ctx.setLineDash([]); ctx.lineDashOffset = 0;
       }
     }
@@ -728,11 +747,12 @@ function renderWire(e, px, py, t) {
       for (const d of terminals) _wireTerminals.push(d.sx, d.sy, d.tdc ?? d.dc, d.tdr ?? d.dr, lit ? ledC : null);
     }
 
-    // Network highlight — brighten all wires on hovered network
+    // Network highlight — brighten all wires on hovered network; a cable
+    // that is live (powered, in range, not faulted) shows a light green
     if (_wireHighlightNetId >= 0 && e.networkId === _wireHighlightNetId && segs.length) {
       ctx.save();
       ctx.globalAlpha = 0.28 + 0.08 * Math.sin(t * 4);
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = (!!e.powered && !e.outOfRange && !faulted) ? HI_ONLINE : '#ffffff';
       ctx.lineWidth   = 6;
       ctx.lineCap     = 'round';
       ctx.stroke(path);
@@ -747,6 +767,9 @@ function renderWire(e, px, py, t) {
       renderPipe(pipe, px, py, t);
     }
   }
+
+// Hover highlight on a live cable: white with a slight green hue.
+const HI_ONLINE = '#b4ffc0';
 
 // ── Batched wire pass ───────────────────────────────────────────
 // The main loop's wire pass. Draws exactly what renderWire draws, but a block
@@ -795,12 +818,93 @@ function renderWirePass(cStart, cEnd, rStart, rEnd, t) {
   _wpSlow.length = 0;
 }
 
-function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
+// ── Cables over the people walking under them ────────────────────────
+// A cable is strung overhead, so people should pass under it. The wire pass
+// still goes down before the buildings (their art covers a cable's end), but
+// the street's people are drawn later, row by row with the buildings
+// (ZoneLife.drawHeldUpTo), so they walked across the cables (Pierce). After
+// each row of people, the cable is drawn again over just those of them who
+// stand under one: they go into a small offscreen mask, the cable round them
+// into another, which keeps only the people's pixels and is laid on the map.
+// Buildings, and the ground beside the people, are untouched.
+const WireOverFigures = (() => {
+  let mask = null, mg = null, layer = null, lg = null;
+  const _rect = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  // A generous box round a figure, in world px: (x, y) are its feet.
+  function _box(r) {
+    const s = r.type === 1 ? (r.sc || 1) : 1, hw = (r.type === 2 ? 34 : 16) * s;
+    _rect.x0 = r.x - hw; _rect.x1 = r.x + hw; _rect.y0 = r.y - 36 * s; _rect.y1 = r.y + 4 * s;
+    return _rect;
+  }
+  function _wireUnder(b) {
+    for (let r = Math.floor(b.y0 / TILE); r <= Math.floor(b.y1 / TILE); r++)
+      for (let c = Math.floor(b.x0 / TILE); c <= Math.floor(b.x1 / TILE); c++) {
+        const e = GridManager.getEntity(c, r);
+        if (e && e.type === T.WIRE && !e._underPipe) return true;
+      }
+    return false;
+  }
+  // list[i0..i1): figure records (ZoneLife's held list); drawOne(g, base, i)
+  // draws figure i onto g with the given world->device transform.
+  function after(main, base, list, i0, i1, drawOne, t) {
+    if (Camera.zoom <= 0.35) return;                       // too small to tell
+    let ux0 = Infinity, uy0 = Infinity, ux1 = -Infinity, uy1 = -Infinity, any = null;
+    for (let i = i0; i < i1; i++) {
+      const b = _box(list[i]);
+      if (!_wireUnder(b)) continue;
+      (any || (any = [])).push(i);
+      if (b.x0 < ux0) ux0 = b.x0; if (b.y0 < uy0) uy0 = b.y0;
+      if (b.x1 > ux1) ux1 = b.x1; if (b.y1 > uy1) uy1 = b.y1;
+    }
+    if (!any) return;
+    // The union in device pixels, clipped to the canvas.
+    const p0 = base.transformPoint(new DOMPoint(ux0, uy0)), p1 = base.transformPoint(new DOMPoint(ux1, uy1));
+    const cw = main.canvas.width, ch = main.canvas.height;
+    const dx0 = Math.max(0, Math.floor(Math.min(p0.x, p1.x))), dy0 = Math.max(0, Math.floor(Math.min(p0.y, p1.y)));
+    const dx1 = Math.min(cw, Math.ceil(Math.max(p0.x, p1.x))), dy1 = Math.min(ch, Math.ceil(Math.max(p0.y, p1.y)));
+    const w = dx1 - dx0, h = dy1 - dy0;
+    if (w <= 0 || h <= 0) return;
+    if (!mask) { mask = document.createElement('canvas'); mg = mask.getContext('2d'); layer = document.createElement('canvas'); lg = layer.getContext('2d'); }
+    if (mask.width < w || mask.height < h) {               // grows, never shrinks
+      mask.width = layer.width = Math.max(mask.width, w);
+      mask.height = layer.height = Math.max(mask.height, h);
+    }
+    const sb = new DOMMatrix().translate(-dx0, -dy0).multiply(base);
+    // 1. The people standing under cable: the mask.
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1; mg.globalCompositeOperation = 'source-over';
+    mg.clearRect(0, 0, w, h);
+    for (const i of any) { mg.setTransform(sb); drawOne(mg, sb, i); }
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1;
+    // 2. The cable round them, drawn by the wire pass itself into the layer.
+    lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalAlpha = 1; lg.globalCompositeOperation = 'source-over';
+    lg.clearRect(0, 0, w, h);
+    lg.setTransform(sb);
+    const saved = ctx;
+    ctx = lg;
+    try {
+      _renderWireBlock(Math.floor(ux0 / TILE) - 1, Math.floor(ux1 / TILE) + 2,
+                       Math.floor(uy0 / TILE) - 1, Math.floor(uy1 / TILE) + 2, t, Camera.zoom > 0.5, false, true);
+    } finally { ctx = saved; }
+    // 3. Keep only what lies on the people, and lay it on the map.
+    lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalAlpha = 1;
+    lg.globalCompositeOperation = 'destination-in';
+    lg.drawImage(mask, 0, 0, w, h, 0, 0, w, h);
+    lg.globalCompositeOperation = 'source-over';
+    main.save(); main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1; main.globalCompositeOperation = 'source-over';
+    main.drawImage(layer, 0, 0, w, h, dx0, dy0, w, h);
+    main.restore();
+  }
+  return { after };
+})();
+
+// overlay: redrawing cable over the people walking under it (WireOverFigures):
+// no water or pipe underneath, and the wires under pipes are left out.
+function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets, overlay = false) {
   const groups = _wpGroups;
   const hiNet = _wireHighlightNetId;
   const baseThr = EntityDefs[T.WIRE].throughput;
   const half = TILE / 2;
-  let all = null, hi = null, boxSh = null, box = null, haloHot = null, haloLit = null, ties = null, sparks = null;
+  let all = null, hi = null, hiOn = null, boxSh = null, box = null, haloHot = null, haloLit = null, ties = null, sparks = null;
   const tex = _wireArtReady(); let hP = null, vP = null; const legs = tex ? [] : null, tieAt = tex ? [] : null;
   _wpSpools.length = 0; _wpWeather.length = 0; _wpBoxes.length = 0;
 
@@ -808,9 +912,10 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     for (let c = c0; c < c1; c++) {
       const e = GridManager.getEntity(c, r);
       if (!e || e.type !== T.WIRE) continue;
+      if (TowerSpans.hides(e)) continue;          // strung overhead between two towers instead
       const px = c * TILE, py = r * TILE;
-      if (e._underWater) renderWater(e._underWater, px, py, t);
-      if (e._underPipe) { _wpSlow.push(e, px, py); continue; }
+      if (e._underWater && !overlay) renderWater(e._underWater, px, py, t);
+      if (e._underPipe) { if (!overlay) _wpSlow.push(e, px, py); continue; }
       if (e._weatherFailed) _wpWeather.push(e, px, py);
       const cx = px + half, cy = py + half;
 
@@ -831,6 +936,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
       }
       if (!all) all = new Path2D();
       const isHi = hiNet >= 0 && e.networkId === hiNet;
+      const hiLive = isHi && !!e.powered && !e.outOfRange && !faulted;   // live: the green highlight
       const lit = faulted || (!!e.powered && !e.outOfRange);
 
       // Arms are collected first so a wire running straight through the tile
@@ -858,14 +964,14 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
             all.moveTo(sx, sy); all.lineTo(ex, ey); g.path.moveTo(sx, sy); g.path.lineTo(ex, ey);
             if (legs) legs.push(sx, sy, ex, ey);
             if (pp) { pp.moveTo(sx, sy); pp.lineTo(ex, ey); }
-            if (isHi) { if (!hi) hi = new Path2D(); hi.moveTo(sx, sy); hi.lineTo(ex, ey); }
+            if (isHi) { const hp = hiLive ? (hiOn = hiOn || new Path2D()) : (hi = hi || new Path2D()); hp.moveTo(sx, sy); hp.lineTo(ex, ey); }
             if (sockets) _wireTerminals.push(ex, ey, -dr * sg, dc * sg, lit ? g.ledC : null);
           } else if (sockets) _wireTerminals.push(sx, sy, dc, dr, lit ? g.ledC : null);
         }
         _wpEnd[i * 2] = sx; _wpEnd[i * 2 + 1] = sy;
         mask |= 1 << i;
         if (pp) { pp.moveTo(sx, sy); pp.lineTo(cx, cy); }
-        if (isHi) { if (!hi) hi = new Path2D(); hi.moveTo(sx, sy); hi.lineTo(cx, cy); }
+        if (isHi) { const hp = hiLive ? (hiOn = hiOn || new Path2D()) : (hi = hi || new Path2D()); hp.moveTo(sx, sy); hp.lineTo(cx, cy); }
         arms++; if (i < 2) vert++;
       }
       const E = _wpEnd, gp = g.path;
@@ -927,16 +1033,18 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
   ctx.save();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   if (detail) {
+    // The cable's shadow on the ground, cast down-right: it hangs overhead,
+    // so the shadow sits well off it (Pierce: more shadow). A soft wide pass
+    // and a darker core. The rendered strip keeps its own contact shadow.
+    ctx.save(); ctx.translate(2.4, 3.6);
+    ctx.strokeStyle = 'rgba(0,0,0,0.14)'; ctx.lineWidth = 7.47 * WIRE_THIN; ctx.stroke(all);
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 3.47 * WIRE_THIN; ctx.stroke(all);
+    ctx.restore();
     const ga = (0.13 + 0.05 * Math.sin(t * 4)).toFixed(3);
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 8 * WIRE_THIN;
     for (const g of groups.values()) {
       if (!g.glowRGB) continue;
       ctx.strokeStyle = `rgba(${g.glowRGB},${ga})`; ctx.stroke(g.path);
-    }
-    if (!tex) {
-      ctx.save(); ctx.translate(1.2, 1.8);
-      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 4.4; ctx.stroke(all);
-      ctx.restore();
     }
   }
   if (tex) {
@@ -944,7 +1052,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     // cable so its texture stays clear. Dead cable: no glow, and dulled.
     if (detail) {
       const ga = (0.16 + 0.07 * Math.sin(t * 2.2)).toFixed(3);
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = 9; ctx.strokeStyle = `rgba(120,205,255,${ga})`;
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = 9 * WIRE_THIN; ctx.strokeStyle = `rgba(120,205,255,${ga})`;
       for (const g of groups.values()) if (g.pulse && !(g.loadPct >= _WIRE_HOT)) ctx.stroke(g.path);
       // Overheating cable (load 0.8+) glows hot instead: orange into red, pulsing faster near tripping.
       for (const g of groups.values()) {
@@ -955,10 +1063,10 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
       ctx.restore();
     }
     _wireTexStroke(hP, vP, legs);                                                   // the rendered cable
-    ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(8,8,10,0.32)';
+    ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 5 * WIRE_THIN; ctx.strokeStyle = 'rgba(8,8,10,0.32)';
     for (const g of groups.values()) if (!g.pulse && g.coreW === 0) ctx.stroke(g.path);
     // the hot cable's jacket lit red-orange (additive)
-    ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = detail ? 3.2 : 4.5;
+    ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = (detail ? 3.2 : 4.5) * WIRE_THIN;
     for (const g of groups.values()) {
       if (!g.pulse || !(g.loadPct >= _WIRE_HOT)) continue;
       const h = _wireHeat(g.loadPct), p = 0.5 + 0.5 * Math.sin(t * (4 + 10 * h));
@@ -967,13 +1075,13 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     ctx.restore();
   }
   else {
-    ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6; ctx.stroke(all);              // sheath
+    ctx.strokeStyle = '#121518'; ctx.lineWidth = 5.6 * WIRE_THIN; ctx.stroke(all);              // sheath
     if (detail) _wireJacket(all);
   }
   for (const g of groups.values()) {                                                // core: faults / out of range only
     if (!(g.coreW > 0)) continue;
     if (g.stranded) ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = g.core; ctx.lineWidth = g.coreW; ctx.stroke(g.path);
+    ctx.strokeStyle = g.core; ctx.lineWidth = g.coreW * WIRE_THIN; ctx.stroke(g.path);
     if (g.stranded) ctx.setLineDash([]);
   }
   if (detail && !tex) { ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.5; ctx.save(); ctx.translate(-0.3, -0.3); ctx.stroke(all); ctx.restore(); }
@@ -981,7 +1089,7 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
     let dashed = false;
     for (const g of groups.values()) {
       if (!g.pulsePath) continue;
-      if (!dashed) { ctx.setLineDash([2, 10]); ctx.lineWidth = 0.9; dashed = true; }
+      if (!dashed) { ctx.setLineDash([2, 10]); ctx.lineWidth = 0.9 * WIRE_THIN; dashed = true; }
       ctx.lineDashOffset = -(t * (12 + 36 * g.loadPct));
       ctx.strokeStyle = `rgba(255,255,255,${(0.16 + 0.2 * g.loadPct).toFixed(3)})`;
       ctx.stroke(g.pulsePath);
@@ -1028,14 +1136,15 @@ function _renderWireBlock(c0, c1, r0, r1, t, detail, sockets) {
   ctx.restore();
   groups.clear();
 
-  // Network highlight — brighten all wires on the hovered network
-  if (hi) {
+  // Network highlight — brighten all wires on the hovered network: live
+  // cables in a light green, the rest (dead, stranded, faulted) white
+  if (hi || hiOn) {
     ctx.save();
     ctx.globalAlpha = 0.28 + 0.08 * Math.sin(t * 4);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth   = 6;
+    ctx.lineWidth   = 6 * WIRE_THIN;
     ctx.lineCap     = 'round';
-    ctx.stroke(hi);
+    if (hi)   { ctx.strokeStyle = '#ffffff'; ctx.stroke(hi); }
+    if (hiOn) { ctx.strokeStyle = HI_ONLINE; ctx.stroke(hiOn); }
     ctx.restore();
   }
   for (let i = 0; i < _wpWeather.length; i += 3) renderWireSpark(_wpWeather[i], _wpWeather[i + 1], _wpWeather[i + 2], t);
@@ -1850,8 +1959,66 @@ function renderSubstation3(e, px, py, t) {
     ctx.textAlign = 'left';
   }
 
-function renderPowerTower(e, px, py, t) {
-    if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) return _towerArt(e, px, py, t);
+// The HV Transmission Pylon is this tower drawn bigger (hv): its 3×3 plot,
+// 1.6× taller (the base stays on the plot, the peak rises above it), and
+// always the painted lattice (the rendered tower art is a 2×2).
+const HV_PYLON_STRETCH = 1.6;
+// Where an HV pylon's overhead conductors hang, in world px: the four
+// insulator clamps on its crossarms and the earth-wire peak (the same points
+// renderPowerTower draws, in its 80-unit frame).
+// { c: conductor clamps, g: earth-wire clamps }. The rendered guyed mast
+// (POLE_LAYOUT.hv, render_poles.py) has two conductors on its arm tips and
+// the earth wire on its peak; the painted lattice, four arm clamps and a peak.
+function hvPylonTips(e) {
+  const px = e.col * TILE, py = e.row * TILE;
+  if (_hvArtReady()) {
+    const L = POLE_LAYOUT.hv, F = _cwFrame(L, px + (e.width || 3) * TILE / 2, py + (e.height || 3) * TILE / 2, L.K, L.K);
+    return { c: L.tips.map(p => F.P(...p)), g: L.earth.map(p => F.P(...p)) };
+  }
+  const u = TILE * (e.width || 3) / 80;
+  const X = v => px + v * u, Y = v => py + 77 * u - (77 - v) * u * HV_PYLON_STRETCH;
+  return { c: [[X(11.5), Y(23.75)], [X(68.5), Y(23.75)], [X(18), Y(41.25)], [X(62), Y(41.25)]], g: [[X(40), Y(3)]] };
+}
+function _hvArtReady() { return typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('hv') && typeof POLE_LAYOUT !== 'undefined' && !!POLE_LAYOUT.hv; }
+// The rendered HV pylon: a guyed lattice mast, origin at the plot's centre.
+// Footings first (gravel aprons, guy anchors), then the mast; the clamps
+// glow while live, the peak light blinks, a struck one sparks at its arm.
+function _hvArt(e, px, py, t) {
+  const L = POLE_LAYOUT.hv, u = TILE / 40, TAU = Math.PI * 2;
+  const damaged = !!e._lightningDamaged, live = e.powered && !damaged;
+  const detail = Camera.zoom > 0.5, dark = DayNight.darkness();
+  const F = _cwFrame(L, px + (e.width || 3) * TILE / 2, py + (e.height || 3) * TILE / 2, L.K, L.K), { P } = F;
+  F.draw(CoalWaterArt.get('hv_feet'));
+  F.draw(CoalWaterArt.get(damaged ? 'hv_dmg' : 'hv_base'));
+  if (detail && live) L.tips.forEach(([x, y, z], i) => {
+    const [gx, gy] = P(x, y, z), r = (dark > 0.3 ? 7 : 4.5) * u;
+    const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+    g.addColorStop(0, `rgba(150,230,200,${(0.35 + 0.12 * Math.sin(t * 3 + i) + (dark > 0.3 ? 0.15 : 0)).toFixed(3)})`); g.addColorStop(1, 'rgba(150,230,200,0)');
+    ctx.fillStyle = g; ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
+  });
+  if (detail && !damaged) {
+    const [bx, by] = P(...L.beacon), blink = e.powered ? Math.sin(t * 2.8) > 0.2 : _poleRedBlink();
+    if (blink) { ctx.fillStyle = 'rgba(255,60,40,0.35)'; ctx.beginPath(); ctx.arc(bx, by, 4 * u, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = blink ? '#ff4030' : '#7a2018'; ctx.beginPath(); ctx.arc(bx, by, 1.4 * u, 0, TAU); ctx.fill();
+  }
+  if (damaged) {
+    const [x, y, z] = L.tips[L.tips.length - 1], [sx, sy] = P(x, y, z + 3);
+    if (Math.sin(t * 19) * Math.sin(t * 31) > -0.1) {
+      ctx.strokeStyle = 'rgba(255,220,140,0.95)'; ctx.lineWidth = 0.65 * u; ctx.beginPath();
+      for (let k = 0; k < 4; k++) { const a = t * 8 + k * 1.6; ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a) * 4 * u, sy + Math.sin(a) * 4 * u); }
+      ctx.stroke();
+    }
+    const [tx, ty] = P(...L.beacon);
+    for (let k = 0; k < 4; k++) {
+      const f = (t * 0.35 + k / 4) % 1;
+      ctx.fillStyle = `rgba(80,78,76,${0.4 * (1 - f)})`;
+      ctx.beginPath(); ctx.arc(tx + f * 9 * u + Math.sin(t + k) * 2 * u, ty - f * 18 * u, (2 + f * 5) * u, 0, TAU); ctx.fill();
+    }
+  }
+}
+function renderPowerTower(e, px, py, t, hv = false) {
+    if (hv && _hvArtReady()) return _hvArt(e, px, py, t);
+    if (!hv && typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) return _towerArt(e, px, py, t);
     // Power Tower — a steel lattice transmission pylon standing in its 2×2
     // plot: tapered legs on concrete footings, X-braced lattice panels, two
     // crossarms with hanging insulator strings, an earth-wire peak with a
@@ -1864,8 +2031,8 @@ function renderPowerTower(e, px, py, t) {
     // LOD: below zoom 0.5 only the legs, arms and base are drawn — towers
     // routinely number in the hundreds in a developed city, and the lattice,
     // strings and beacon are invisible at that scale anyway.
-    const W = TILE*2, u = W / 80;
-    const X = (v) => px + v*u, Y = (v) => py + v*u;
+    const W = TILE*(hv ? 3 : 2), u = W / 80, vs = hv ? HV_PYLON_STRETCH : 1;
+    const X = (v) => px + v*u, Y = (v) => py + 77*u - (77 - v)*u*vs;
     const on = e.powered, damaged = !!e._lightningDamaged;
     const live = on && !damaged;
     const detail = Camera.zoom > 0.5;
@@ -1878,6 +2045,27 @@ function renderPowerTower(e, px, py, t) {
 
     ctx.save();
     ctx.lineCap = 'round';
+
+    // An HV pylon stands straight on the grass, a patch of worn gravel round
+    // each footing (a fenced pad filling the 3×3 read as a slab under the
+    // tower, which stands well over its plot: Pierce).
+    if (hv) {
+      for (const fx of [25.5, 54.5]) {
+        const gx = X(fx), gy = Y(75.5), rx = 9*u, ry = 3.6*u;
+        const gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, rx);
+        gr.addColorStop(0, 'rgba(132,126,110,0.85)'); gr.addColorStop(0.65, 'rgba(120,114,98,0.55)'); gr.addColorStop(1, 'rgba(110,104,90,0)');
+        ctx.save(); ctx.translate(gx, gy); ctx.scale(1, ry / rx); ctx.translate(-gx, -gy);
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(gx, gy, rx, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+        if (detail) {
+          for (let k = 0; k < 14; k++) {
+            const a = ((k * 2.39996) + fx) % (Math.PI*2), d = 0.25 + ((k * 37 + e.col) % 11) / 14;
+            ctx.fillStyle = k % 3 ? 'rgba(80,76,66,0.45)' : 'rgba(178,172,156,0.6)';
+            ctx.fillRect(gx + Math.cos(a)*rx*d*0.9, gy + Math.sin(a)*ry*d*0.9, 0.9*u, 0.7*u);
+          }
+        }
+      }
+    }
 
     // Shadow and footings. A footing standing in water (water_build.js) is
     // a round concrete pier instead, the water lapping at it in rings.
@@ -1999,6 +2187,293 @@ function renderPowerTower(e, px, py, t) {
 
     ctx.restore();
   }
+
+// ── Power Tower and Power Pole overhead spans ───────────────────────────
+// Cable laid tower to tower, pole to pole (or pole to tower) is drawn strung
+// between them overhead, the way a line runs, instead of along the ground
+// (Pierce). Only for a clean run: from one's side, tile after tile of cable
+// with no branch and no building plugged in, to another. Lamps and cameras beside it
+// don't count (they tap it without a connection). The cable tiles are still
+// there and still carry the load, cost and click the same; they just aren't
+// drawn on the ground, and the line overhead shows their state (dead, out
+// of range, tripped). Rebuilt when the grid's topology changes.
+const TowerSpans = (() => {
+  const MAX = 16;                                  // longest run walked (towers stand 9 apart)
+  let ver = -1, spans = [], hidden = new Set();
+  const D4 = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  const isEnd = n => n.type === T.POWERTOWER || n.type === T.POLE || n.type === T.HVPYLON;
+  const inFoot = (e, c, r) => c >= e.col && c < e.col + (e.width || 1) && r >= e.row && r < e.row + (e.height || 1);
+  // What else touches tile (c, r) besides `from`'s footprint and the tile we came from.
+  // A clean run (no branches) to another pole / tower is a span; one that
+  // ends at a building instead is a service drop (Pierce, 2026-12-01): the
+  // cable hangs from the pole top to the building's wall, as real streets
+  // are wired, rather than crawling along the ground from the pole's foot.
+  function _walk(a, c, r) {
+    const path = [];
+    let pc = -1, pr = -1;
+    for (let step = 0; step < MAX; step++) {
+      const w = GridManager.getEntity(c, r);
+      if (!w || w.type !== T.WIRE || w._underPipe || w._underWater) return null;
+      path.push(w);
+      let next = null, end = null, bld = null, at = null;
+      for (const [dc, dr] of D4) {
+        const nc = c + dc, nr = r + dr;
+        if ((nc === pc && nr === pr) || inFoot(a, nc, nr)) continue;
+        const n = GridManager.getEntity(nc, nr);
+        if (!n || _wireSkipsNeighbour(n)) continue;
+        if (n.type === T.WIRE) { if (next) return null; next = [nc, nr]; continue; }
+        if (isEnd(n) && n !== a) { if (end) return null; end = n; continue; }
+        if (n === a) return null;                  // back into the pole it left: a loop, not a drop
+        if (bld && bld !== n) return null;         // two buildings plugged in: not a clean run
+        bld = n; if (!at) at = [c, r, nc, nr];      // a building plugged in here
+      }
+      if (end && !next && !bld) return { b: end, path };
+      if (bld && !next && !end) return { b: bld, path, drop: at };
+      if (!next || end || bld) return null;
+      pc = c; pr = r; [c, r] = next;
+    }
+    return null;
+  }
+  function _rebuild() {
+    spans = []; hidden = new Set();
+    const seen = new Set();
+    for (const a of [...EntityRegistry.getByType(T.POWERTOWER), ...EntityRegistry.getByType(T.POLE)]) {
+      const w = a.width || 1, h = a.height || 1;
+      for (let k = 0; k < w; k++) for (const [c, r] of [[a.col + k, a.row - 1], [a.col + k, a.row + h]]) _try(a, c, r);
+      for (let k = 0; k < h; k++) for (const [c, r] of [[a.col - 1, a.row + k], [a.col + w, a.row + k]]) _try(a, c, r);
+    }
+    function _try(a, c, r) {
+      const res = _walk(a, c, r);
+      if (!res) return;
+      if (res.drop) {
+        const dk = `drop ${a.col},${a.row}|${res.drop.join(',')}`;
+        if (seen.has(dk)) return;
+        seen.add(dk);
+        spans.push({ a, b: res.b, path: res.path, drop: res.drop });
+        for (const p of res.path) hidden.add(p);
+        return;
+      }
+      const key = a.col < res.b.col || (a.col === res.b.col && a.row < res.b.row)
+        ? `${a.col},${a.row}|${res.b.col},${res.b.row}` : `${res.b.col},${res.b.row}|${a.col},${a.row}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      spans.push({ a, b: res.b, path: res.path });
+      for (const p of res.path) hidden.add(p);
+    }
+  }
+  function _fresh() {
+    const v = EntityRegistry.getTopologyVersion();
+    if (v !== ver) { ver = v; _rebuild(); _addLinks(); }
+  }
+  // The overhead links themselves (PowerNetwork.lineLinks), which need no
+  // cable at all: each drawn once, unless a cable run already strings it.
+  function _addLinks() {
+    if (typeof PowerNetwork === 'undefined' || !PowerNetwork.lineLinks) return;
+    const have = new Set(spans.map(s => s.a.col + ',' + s.a.row + '|' + s.b.col + ',' + s.b.row));
+    for (const [a, b] of PowerNetwork.lineLinks().pairs) {
+      if (have.has(a.col + ',' + a.row + '|' + b.col + ',' + b.row) || have.has(b.col + ',' + b.row + '|' + a.col + ',' + a.row)) continue;
+      spans.push({ a, b, path: [] });
+    }
+  }
+  return {
+    hides(e) { _fresh(); return hidden.has(e); },
+    list() { _fresh(); return spans; },
+  };
+})();
+// { c: conductor clamps, g: earth clamp } of a Power Tower, in world px:
+// the rendered tower's insulator clamps (POLE_LAYOUT.tower) or the painted one's.
+function towerTips(e) {
+  if (e.type === T.HVPYLON) return hvPylonTips(e);
+  if (e.type === T.POLE) {                          // the pole's three insulator tops (POLE_LAYOUT.pole)
+    const L = POLE_LAYOUT.pole, u = TILE / 40;
+    const px = e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 17) : 0), py = e.row * TILE;
+    const lift = e._underWater ? L.pier * _CW_TAN * 20 * u * L.K : 0;
+    const F = _cwFrame(L, px + 20 * u, py + 36 * u - lift, L.K, L.K);
+    return { c: L.ins.map(p => F.P(...p)), g: [] };
+  }
+  const px = e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 35) : 0), py = e.row * TILE, u = TILE / 40;
+  if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('tower')) {
+    const L = POLE_LAYOUT.tower, M = 20 * u, F = _cwFrame(L, px + 40 * u, py + 74 * u - 2.964 * M * L.K, L.K, L.K);
+    return { c: L.tips.map(p => F.P(...p)), g: [F.P(...L.beacon)] };
+  }
+  const v = TILE * 2 / 80, X = q => px + q * v, Y = q => py + q * v;
+  return { c: [[X(11.5), Y(23.75)], [X(68.5), Y(23.75)], [X(18), Y(41.25)], [X(62), Y(41.25)]], g: [[X(40), Y(3)]] };
+}
+// One overhead span between two clamp sets: conductors clamp to clamp, then
+// the earth wire peak to peak; sagging, with its shadow on the ground.
+// state: 'live' | 'dead' | 'stranded' (amber, dashed) | 'fault' (red).
+// hl: the span is on the hovered wire network, so its conductors get the
+// same pulsing glow as the cables on the ground: light green when live,
+// white otherwise (see _overheadHl).
+function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1, hl = false) {
+  const zoom = Camera.zoom, lw = Math.max(1.2, 1.0 / zoom) * lwMul, detail = zoom > 0.5;
+  const A = [...TA.c.slice(0, TB.c.length), ...TA.g.slice(0, TB.g.length)];
+  const B = [...TB.c.slice(0, TA.c.length), ...TB.g.slice(0, TA.g.length)];
+  const nC = Math.min(TA.c.length, TB.c.length);
+  const [ax, ay, bx, by] = ground, len = Math.hypot(bx - ax, by - ay), sag = 6 + len * 0.035;
+  if (detail) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.13)'; ctx.lineWidth = 5 * lwMul;
+    ctx.beginPath(); ctx.moveTo(ax + 18, ay - 14); ctx.lineTo(bx + 18, by - 14); ctx.stroke();
+  }
+  const fault = state === 'fault', amber = state === 'stranded', live = state === 'live';
+  if (amber) ctx.setLineDash([5, 4]);
+  for (let i = 0; i < A.length; i++) {
+    const [x0, y0] = A[i], [x1, y1] = B[i], earth = i >= nC;
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag * (earth ? 0.8 : 1);
+    ctx.strokeStyle = earth ? '#3a4048'
+      : fault ? `rgba(255,70,60,${(0.75 + 0.25 * Math.sin(t * 21)).toFixed(3)})`
+      : amber ? '#c8963a' : live ? '#2a3038' : '#4a4e54';
+    ctx.lineWidth = lw * (earth ? 0.7 : 1);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
+    if (detail && live && !earth) {
+      ctx.strokeStyle = 'rgba(215,232,248,0.45)'; ctx.lineWidth = lw * 0.4;
+      ctx.beginPath(); ctx.moveTo(x0, y0 - lw * 0.35); ctx.quadraticCurveTo(mx, my - lw * 0.35, x1, y1 - lw * 0.35); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  if (hl) _overheadHl(A, B, nC, sag, lw, live, t);
+}
+// Network highlight on an overhead line: each conductor (not the earth
+// wire) traced again, wide and pulsing, like the ground cables' highlight.
+function _overheadHl(A, B, nC, sag, lw, live, t) {
+  ctx.save();
+  ctx.globalAlpha = 0.28 + 0.08 * Math.sin(t * 4);
+  ctx.strokeStyle = live ? HI_ONLINE : '#ffffff';
+  ctx.lineWidth = Math.max(4, lw * 3);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < nC; i++) {
+    const [x0, y0] = A[i], [x1, y1] = B[i];
+    ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + sag, x1, y1);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+// Is this line (ends a, b) on the wire network the cursor is over?
+const _onHoverNet = (a, b) => _wireHighlightNetId >= 0 && (a.networkId === _wireHighlightNetId || b.networkId === _wireHighlightNetId);
+// A service drop: one cable from the pole's (or tower's) nearest insulator
+// to the building's wall where its run of cable plugged in, sagging a
+// little. The wall point is the middle of the edge the cable met, lifted
+// to about eave height for the building's size. Same states as a span.
+function _drawServiceDrop(a, b, path, at, t, vx0, vx1, vy0, vy1) {
+  const [wc, wr, bc, br] = at;
+  const gx = (wc + 0.5 + (bc - wc) * 0.5) * TILE, gy = (wr + 0.5 + (br - wr) * 0.5) * TILE;
+  const ax = (a.col + (a.width || 1) / 2) * TILE, ay = (a.row + (a.height || 1)) * TILE;
+  if (Math.max(ax, gx) < vx0 || Math.min(ax, gx) > vx1 || Math.max(ay, gy) < vy0 || Math.min(ay, gy) - 2 * TILE > vy1) return;
+  const size = Math.max(b.width || 1, b.height || 1);
+  const lift = TILE * (0.5 + 0.12 * Math.min(5, size));
+  const tips = towerTips(a).c;
+  let tip = tips[0], best = Infinity;
+  for (const p of tips) { const dd = Math.abs(p[0] - gx); if (dd < best) { best = dd; tip = p; } }
+  let state = a.powered && !a._lightningDamaged ? 'live' : 'dead';
+  if (a.outOfRange) state = 'stranded';
+  for (const w of path) {
+    if (w.failed || w.overloaded || w._weatherFailed) { state = 'fault'; break; }
+    if (w.outOfRange) state = 'stranded';
+    else if (!w.powered && state === 'live') state = 'dead';
+  }
+  _drawOverheadSpan({ c: [tip], g: [] }, { c: [[gx, gy - lift]], g: [] }, [ax, ay, gx, gy], state, t, 0.6, _onHoverNet(a, path[0] || b));
+  // the clamp on the wall
+  if (Camera.zoom > 0.5) { ctx.fillStyle = '#2a2e34'; ctx.beginPath(); ctx.arc(gx, gy - lift, Math.max(1.2, 1.6 / Camera.zoom), 0, Math.PI * 2); ctx.fill(); }
+}
+function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
+  if (typeof TowerSpans === 'undefined') return;
+  const S = TowerSpans.list();
+  if (!S.length) return;
+  const vx0 = cStart * TILE, vx1 = (cEnd + 1) * TILE, vy0 = (rStart - 2) * TILE, vy1 = (rEnd + 2) * TILE;
+  ctx.save(); ctx.lineCap = 'round';
+  for (const { a, b, path, drop } of S) {
+    if (drop) { _drawServiceDrop(a, b, path, drop, t, vx0, vx1, vy0, vy1); continue; }
+    const ax = (a.col + (a.width || 1) / 2) * TILE, ay = (a.row + (a.height || 1)) * TILE, bx = (b.col + (b.width || 1) / 2) * TILE, by = (b.row + (b.height || 1)) * TILE;
+    if (Math.max(ax, bx) < vx0 || Math.min(ax, bx) > vx1 || Math.max(ay, by) < vy0 || Math.min(ay, by) - 2 * TILE > vy1) continue;
+    let state = a.powered && b.powered && !a._lightningDamaged && !b._lightningDamaged ? 'live' : 'dead';
+    if (a.outOfRange || b.outOfRange) state = 'stranded';           // a pole out of range
+    for (const w of path) {
+      if (w.failed || w.overloaded || w._weatherFailed) { state = 'fault'; break; }
+      if (w.outOfRange) state = 'stranded';
+      else if (!w.powered && state === 'live') state = 'dead';
+    }
+    const poles = (a.type === T.POLE) + (b.type === T.POLE);
+    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, poles === 2 ? 0.7 : 0.85, _onHoverNet(a, b));
+  }
+  ctx.restore();
+}
+
+// ── HV overhead lines ───────────────────────────────────────────────────
+// The lines between linked HV pylons (PowerNetwork.hvLinks), drawn after
+// every building and person: they hang high over all of it. Each conductor
+// runs clamp to matching clamp and sags in the middle; the shadow of the
+// line lies on the ground below, off to the lower right. A line with either
+// end struck or unpowered is dead: plain grey, no shine.
+function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
+  renderTowerSpans(t, cStart, cEnd, rStart, rEnd);   // Power Tower spans, the same pass
+  if (!T.HVPYLON || typeof PowerNetwork === 'undefined' || !PowerNetwork.hvLinks) return;
+  const L = PowerNetwork.hvLinks();
+  if (!L.pairs.length) return;
+  const zoom = Camera.zoom, lw = Math.max(1.4, 1.1 / zoom), detail = zoom > 0.5;
+  const vx0 = cStart * TILE, vx1 = (cEnd + 1) * TILE, vy0 = (rStart - 3) * TILE, vy1 = (rEnd + 3) * TILE;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const [a, b] of L.pairs) {
+    const ax = (a.col + a.width / 2) * TILE, ay = (a.row + a.height) * TILE, bx = (b.col + b.width / 2) * TILE, by = (b.row + b.height) * TILE;
+    if (Math.max(ax, bx) < vx0 || Math.min(ax, bx) > vx1 || Math.max(ay, by) < vy0 || Math.min(ay, by) - 4 * TILE > vy1) continue;
+    const live = a.powered && b.powered && !a._lightningDamaged && !b._lightningDamaged;
+    const TA = hvPylonTips(a), TB = hvPylonTips(b);
+    // conductors clamp to clamp, then the earth wire(s) peak to peak
+    const A = [...TA.c.slice(0, TB.c.length), ...TA.g.slice(0, TB.g.length)];
+    const B = [...TB.c.slice(0, TA.c.length), ...TB.g.slice(0, TA.g.length)];
+    const nC = Math.min(TA.c.length, TB.c.length);
+    const len = Math.hypot(bx - ax, by - ay), sag = 8 + len * 0.035;
+    // Shadow on the ground: the conductors' footprint, one soft band.
+    if (detail) {
+      const sx = 26, sy = 16;
+      ctx.strokeStyle = 'rgba(0,0,0,0.13)'; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(ax + sx, ay - 20 + sy); ctx.lineTo(bx + sx, by - 20 + sy); ctx.stroke();
+    }
+    for (let i = 0; i < A.length; i++) {
+      const [x0, y0] = A[i], [x1, y1] = B[i], earth = i >= nC;
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag * (earth ? 0.8 : 1);
+      ctx.strokeStyle = earth ? '#3a4048' : live ? '#2a3038' : '#4a4e54';
+      ctx.lineWidth = lw * (earth ? 0.7 : 1);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
+      if (detail && live && !earth) {              // a glint along the top of the aluminium
+        ctx.strokeStyle = 'rgba(215,232,248,0.45)'; ctx.lineWidth = lw * 0.4;
+        ctx.beginPath(); ctx.moveTo(x0, y0 - lw * 0.35); ctx.quadraticCurveTo(mx, my - lw * 0.35, x1, y1 - lw * 0.35); ctx.stroke();
+      }
+    }
+    if (_onHoverNet(a, b)) _overheadHl(A, B, nC, sag, lw, live, t);
+  }
+  ctx.restore();
+}
+
+// Placing an HV pylon: its reach as a dashed ring, a faint line to every
+// pylon in reach and a solid one to the nearest (the one a new pylon is
+// sure to link to), or a note that this one starts a line of its own.
+function renderHVPlacement(col, row, t) {
+  if (typeof PowerNetwork === 'undefined' || !PowerNetwork.hvPreview) return;
+  const d = EntityDefs[T.HVPYLON], P = PowerNetwork.hvPreview(col, row);
+  const cx = (col + d.width / 2) * TILE, cy = (row + d.height / 2) * TILE, z = Camera.zoom;
+  ctx.save();
+  ctx.lineWidth = 1.5 / z; ctx.setLineDash([8 / z, 7 / z]); ctx.lineDashOffset = -t * 12 / z;
+  ctx.strokeStyle = 'rgba(127,208,255,0.55)';
+  ctx.beginPath(); ctx.arc(cx, cy, P.span * TILE, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = 'rgba(127,208,255,0.04)'; ctx.fill();
+  for (const p of P.inReach) {
+    const px = (p.col + p.width / 2) * TILE, py = (p.row + p.height / 2) * TILE, near = p === P.near;
+    ctx.setLineDash(near ? [] : [5 / z, 6 / z]);
+    ctx.strokeStyle = near ? 'rgba(150,230,255,0.9)' : 'rgba(127,208,255,0.35)';
+    ctx.lineWidth = (near ? 2.4 : 1.4) / z;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  if (!P.near && EntityRegistry.getByType(T.HVPYLON).size > 0) {
+    ctx.font = `bold ${Math.round(12 / z)}px sans-serif`; ctx.textAlign = 'center';
+    ctx.lineWidth = 3 / z; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#ffd27a';
+    const msg = `No pylon within ${P.span} tiles: this one starts a new line`;
+    ctx.strokeText(msg, cx, row * TILE - 70); ctx.fillText(msg, cx, row * TILE - 70);
+  }
+  ctx.restore();
+}
 
 // ── Monitoring Station MK2 (4×4) ─────────────────────────────────────────
 // The grid operations centre, authored natively at 160×160 units. A low
@@ -6026,7 +6501,7 @@ function _ssArt(e, px, py, t, mk) {
    and smoke on a failed pole; on the pylon the glowing strings, corona after
    dark, the beacon, and sparks and smoke when lightning has struck. The
    painted versions above are the fallback. */
-const POLE_LAYOUT = {"pole": {"frame": 11.0, "off": 0.6, "K": 0.5, "ins": [[-0.601, -0.151, 7.788], [0.001, -0.153, 7.788], [0.601, -0.153, 7.788]], "tag": [0, -0.135, 1.9], "pier": 0.55}, "tower": {"frame": 33.0, "off": 1.6, "K": 0.25, "beacon": [0, 0, 28.7], "tips": [[-6.6, 0, 21.755], [6.6, 0, 21.755], [-5.3, 0, 16.755], [5.3, 0, 16.755]], "feet": [[-2.964, -2.964], [-2.964, 2.964], [2.964, -2.964], [2.964, 2.964]]}};
+const POLE_LAYOUT = {"hv": {"frame": 64.0, "off": 9.0, "K": 0.25, "earth": [[0, 0, 42.15]], "beacon": [0, 0, 42.45], "tips": [[-11.0, 0, 31.43], [11.0, 0, 31.43]], "anchors": [[-10.2, -10.2], [-10.2, 10.2], [10.2, -10.2], [10.2, 10.2]]}, "pole": {"frame": 11.0, "off": 0.6, "K": 0.5, "ins": [[-0.601, -0.151, 7.788], [0.001, -0.153, 7.788], [0.601, -0.153, 7.788]], "tag": [0, -0.135, 1.9], "pier": 0.55}, "tower": {"frame": 33.0, "off": 1.6, "K": 0.25, "beacon": [0, 0, 28.7], "tips": [[-6.6, 0, 21.755], [6.6, 0, 21.755], [-5.3, 0, 16.755], [5.3, 0, 16.755]], "feet": [[-2.964, -2.964], [-2.964, 2.964], [2.964, -2.964], [2.964, 2.964]]}};
 // Unpowered poles and pylons flash their lamps red: on for half of each
 // 0.8 s, on the wall clock so a cached bitmap (FixtureCache) shows the
 // phase it was baked in and re-bakes as it flips.

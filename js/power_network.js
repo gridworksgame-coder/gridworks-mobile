@@ -117,7 +117,116 @@ const PowerNetwork = (() => {
   // conducting (canConnect) AND stops anchoring wire runs, so wires that
   // were only in range because of it drop out of range too. Anchoring and
   // conduction are separate systems here, so both need the check.
-  const isDeadRelay     = (e) => e && e.type === T.POWERTOWER && e._lightningDamaged;
+  const isDeadRelay     = (e) => e && (e.type === T.POWERTOWER || e.type === T.HVPYLON) && e._lightningDamaged;
+
+  // ── Pole and tower links ─────────────────────────────────────────
+  // Power Poles and Power Towers link to each other overhead with no cable
+  // between them (Pierce): pole to pole up to 4 tiles apart (their drag
+  // spacing), tower to tower up to 9, pole to tower up to 5, centre to
+  // centre. As hvLinks: the shortest links that join them without a loop,
+  // derived from where they stand, never saved. An HV pylon links to a
+  // tower up to 9 tiles off too (10 centre to centre: its plot is a tile
+  // wider), where the trunk steps down onto tower lines; pylon to pylon is
+  // hvLinks' job and pylon to pole isn't a link. Cable still runs from a
+  // building to the nearest pole or tower, and cable already laid between
+  // them still conducts. floodFill crosses the links; computeWireHops
+  // counts them for a pole's range.
+  const LINE_SPAN = { pp: 4.5, tt: 9.5, pt: 5.5, ht: 10 };
+  let _plCache = null, _plVer = -1;
+  const _plCentre = p => p.type === T.POLE ? { x: p.col + 0.5, y: p.row + 0.5 } : { x: p.col + (p.width || 2) / 2, y: p.row + (p.height || 2) / 2 };
+  function _plSpan(p, q) {
+    const hp = p.type === T.HVPYLON, hq = q.type === T.HVPYLON;
+    if (hp || hq) return (hp && hq) || (hp ? q : p).type !== T.POWERTOWER ? 0 : LINE_SPAN.ht;
+    return p.type === T.POLE && q.type === T.POLE ? LINE_SPAN.pp : p.type === T.POLE || q.type === T.POLE ? LINE_SPAN.pt : LINE_SPAN.tt;
+  }
+  function lineLinks() {
+    const ver = EntityRegistry.getTopologyVersion();
+    if (_plCache && ver === _plVer) return _plCache;
+    const ps = [...EntityRegistry.getByType(T.POLE), ...EntityRegistry.getByType(T.POWERTOWER), ...(T.HVPYLON ? EntityRegistry.getByType(T.HVPYLON) : [])];
+    ps.sort((a, b) => a.row - b.row || a.col - b.col);
+    const CELL = 10, grid = new Map(), C = ps.map(_plCentre);
+    ps.forEach((p, i) => { const k = Math.floor(C[i].x / CELL) + ',' + Math.floor(C[i].y / CELL); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+    const edges = [];
+    ps.forEach((p, i) => {
+      const gx = Math.floor(C[i].x / CELL), gy = Math.floor(C[i].y / CELL);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const j of grid.get((gx + dx) + ',' + (gy + dy)) || []) {
+        if (j <= i) continue;
+        const q = ps[j], d = Math.hypot(C[i].x - C[j].x, C[i].y - C[j].y);
+        const span = _plSpan(p, q);
+        if (span && d <= span) edges.push([d, i, j]);
+      }
+    });
+    edges.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2]);
+    const root = ps.map((_, i) => i);
+    const find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+    const pairs = [], of = new Map();
+    for (const [d, i, j] of edges) {
+      const ri = find(i), rj = find(j);
+      if (ri === rj) continue;
+      root[ri] = rj;
+      pairs.push([ps[i], ps[j], d]);
+      if (!of.has(ps[i])) of.set(ps[i], []);
+      if (!of.has(ps[j])) of.set(ps[j], []);
+      of.get(ps[i]).push(ps[j]); of.get(ps[j]).push(ps[i]);
+    }
+    _plVer = ver;
+    return (_plCache = { pairs, of });
+  }
+
+  // ── HV overhead lines ───────────────────────────────────────────
+  // Every HV Transmission Pylon links to its neighbours within its def's
+  // hvSpan (tiles, centre to centre): the shortest links that join them all
+  // without a loop (a minimum spanning forest, Kruskal), so a line of pylons
+  // reads as one line, not a web. Derived from where the pylons stand, never
+  // saved: build or remove one and the lines re-route. A struck pylon keeps
+  // its lines drawn but conducts nothing (canConnect), so it cuts the line.
+  let _hvCache = null, _hvVer = -1;
+  function _hvCentre(p) { return { x: p.col + (p.width || 3) / 2, y: p.row + (p.height || 3) / 2 }; }
+  function hvLinks() {
+    const ver = EntityRegistry.getTopologyVersion();
+    if (_hvCache && ver === _hvVer) return _hvCache;
+    const ps = T.HVPYLON ? [...EntityRegistry.getByType(T.HVPYLON)] : [];
+    ps.sort((a, b) => a.row - b.row || a.col - b.col);   // same lines however the registry is ordered
+    const span = (EntityDefs[T.HVPYLON] && EntityDefs[T.HVPYLON].hvSpan) || 40;
+    const edges = [];
+    for (let i = 0; i < ps.length; i++) {
+      const a = _hvCentre(ps[i]);
+      for (let j = i + 1; j < ps.length; j++) {
+        const b = _hvCentre(ps[j]), d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d <= span) edges.push([d, i, j]);
+      }
+    }
+    edges.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2]);
+    const root = ps.map((_, i) => i);
+    const find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+    const pairs = [], of = new Map();
+    for (const [d, i, j] of edges) {
+      const ri = find(i), rj = find(j);
+      if (ri === rj) continue;
+      root[ri] = rj;
+      pairs.push([ps[i], ps[j], d]);
+      if (!of.has(ps[i])) of.set(ps[i], []);
+      if (!of.has(ps[j])) of.set(ps[j], []);
+      of.get(ps[i]).push(ps[j]); of.get(ps[j]).push(ps[i]);
+    }
+    _hvVer = ver;
+    return (_hvCache = { pairs, of, span });
+  }
+  // The pylons a pylon at (col, row) would link to if built there: the
+  // nearest one in reach (a spanning tree always keeps a new node's nearest
+  // in-reach neighbour), for the placement preview.
+  function hvPreview(col, row) {
+    const d = EntityDefs[T.HVPYLON]; if (!d) return { near: null, inReach: [] };
+    const c = { x: col + d.width / 2, y: row + d.height / 2 }, inReach = [];
+    let near = null, best = Infinity;
+    for (const p of EntityRegistry.getByType(T.HVPYLON)) {
+      const q = _hvCentre(p), dist = Math.hypot(c.x - q.x, c.y - q.y);
+      if (dist > d.hvSpan) continue;
+      inReach.push(p);
+      if (dist < best) { best = dist; near = p; }
+    }
+    return { near, inReach, span: d.hvSpan };
+  }
   // Parks are decorative: powerInput 0, powerOutput 0. They must never join a
   // network at all — otherwise a park touching a wire pulls itself onto the
   // grid and reads as "powered", and any rule that later treats network
@@ -156,7 +265,7 @@ const PowerNetwork = (() => {
     // separately (they're skipped in the component pass and forced
     // unpowered); they must keep conducting, since a struck house sitting
     // mid-run would otherwise sever the whole street behind it.
-    if (entity.type === T.POWERTOWER && entity._lightningDamaged) return false;
+    if ((entity.type === T.POWERTOWER || entity.type === T.HVPYLON) && entity._lightningDamaged) return false;
     if (entity.type === T.TREE || entity.type === T.BUSH) return false;
     // Parks conduct nothing and consume nothing — same as scenery.
     if (isPark(entity)) return false;
@@ -446,10 +555,13 @@ const PowerNetwork = (() => {
   // thousands of wires. Used by both hop and component caches.
   function _deadRelaySignature() {
     let sig = 0, n = 0;
-    for (const e of EntityRegistry.getByType(T.POWERTOWER)) {
-      if (!e._lightningDamaged) continue;
-      n++;
-      sig = (sig * 31 + (e.row * COLS + e.col)) | 0;
+    for (const type of [T.POWERTOWER, T.HVPYLON]) {
+      if (!type) continue;
+      for (const e of EntityRegistry.getByType(type)) {
+        if (!e._lightningDamaged) continue;
+        n++;
+        sig = (sig * 31 + (e.row * COLS + e.col)) | 0;
+      }
     }
     return { sig, n };
   }
@@ -510,6 +622,23 @@ const PowerNetwork = (() => {
     ensureWireHopsFresh();
   }
 
+  // A cable laid BESIDE a line of poles: the cable tile touching a pole that
+  // carries on past it on both sides (across the pole's direction) counts as
+  // standing on the pole itself, so the pole's reach starts there. Poles
+  // every 4 tiles with the cable beside them then join just as they do with
+  // the cable run through them (Pierce, Copper Hollow). A cable that only
+  // ends at a pole counts as before. `extra(c, r)` marks a tile about to be
+  // cabled (the wire tool's candidate).
+  function _lineAt(c, r) {
+    const ne = GridManager.getEntity(c, r);
+    return !!ne && (ne.type === T.WIRE || (typeof pipeOnWire === 'function' && pipeOnWire(ne)) || (ne.type === T.CONVEYOR && !!ne._underWire));
+  }
+  function wirePassesPole(wc, wr, pc, pr, extra) {
+    const dx = pc - wc, dy = pr - wr;
+    const at = (c, r) => (extra && extra(c, r)) || _lineAt(c, r);
+    return at(wc + dy, wr + dx) && at(wc - dy, wr - dx);
+  }
+
   // For each wire, BFS outward to find distances to all reachable anchors.
   // A wire is out-of-range if:
   //   - its nearest anchor is > MAX hops away, OR
@@ -551,12 +680,23 @@ const PowerNetwork = (() => {
             seen.add(idx);
             const ne = _hopEntity(nc, nr);
             if (!ne) continue;
-            if (ne.type === T.WIRE || pipeOnWire(ne) || (ne.type === T.CONVEYOR && ne._underWire)) { if (d + 1 <= MAX_WIRE_HOPS) next.push([nc, nr, d+1]); }
-            else if (ne.type === T.POLE) { if (d <= MAX_WIRE_HOPS) poles.push(ne); }
+            if (ne.type === T.WIRE || pipeOnWire(ne) || (ne.type === T.CONVEYOR && ne._underWire)) {
+              // off the pole itself (d 0): a cable passing beside it is at the pole
+              const nd = d === 0 && fc === e.col && fr === e.row && wirePassesPole(nc, nr, fc, fr) ? 0 : d + 1;
+              // one past the limit: a cable passing the far pole counts one less
+              if (nd <= MAX_WIRE_HOPS + 1) next.push([nc, nr, nd]);
+            }
+            else if (ne.type === T.POLE) { if ((wirePassesPole(fc, fr, nc, nr) ? Math.max(0, d - 1) : d) <= MAX_WIRE_HOPS) poles.push(ne); }
             else if (isRangeAnchor(ne) && d <= MAX_WIRE_HOPS) anchored = true;
           }
         }
         frontier = next;
+      }
+      // Overhead links (lineLinks): a linked tower anchors the pole, a
+      // linked pole is reached at no distance at all.
+      for (const l of lineLinks().of.get(e) || []) {
+        if (l.type === T.POWERTOWER) { if (isRangeAnchor(l)) anchored = true; }
+        else if (!poles.includes(l)) poles.push(l);
       }
       return { anchored, poles };
     };
@@ -587,13 +727,21 @@ const PowerNetwork = (() => {
         const startIdx = r * COLS + c;
         _hopVisited[startIdx] = 1;
         _hopTouched.push(startIdx);
-        let frontier  = [[c, r, 0]];
-        const anchors = []; // { dist, isPole }
+        // Each walk keeps the side it left this wire by (`b`, the first
+        // step). With a cable laid beside a line of poles the cable runs on
+        // past every pole, so two poles can be reached the same way; only
+        // anchors on different sides make this wire a bridge between them.
+        let frontier  = [[c, r, 0, -1]];
+        const anchors = []; // { dist, isPole, side }
+        const anchorSide = [false, false, false, false];
+        let sidesFound = 0;
 
         while (frontier.length) {
           const next = [];
-          for (const [fc, fr, d] of frontier) {
-            for (const [dc, dr] of dirs) {
+          for (const [fc, fr, d, b0] of frontier) {
+            if (b0 >= 0 && anchorSide[b0]) continue;   // this side has its nearest anchor
+            for (let k = 0; k < 4; k++) {
+              const [dc, dr] = dirs[k], b = b0 < 0 ? k : b0;
               const nc = fc + dc, nr = fr + dr;
               if (!GridManager.inBounds(nc, nr)) continue;
               const nidx = nr * COLS + nc;
@@ -603,16 +751,22 @@ const PowerNetwork = (() => {
               const ne = _hopEntity(nc, nr);
               if (!ne) continue;
               if (ne.type === T.WIRE || pipeOnWire(ne) || (ne.type === T.CONVEYOR && ne._underWire)) {
-                next.push([nc, nr, d + 1]);
+                next.push([nc, nr, d + 1, b]);
               } else if (ne.type === T.POLE) {
                 // Only count pole as anchor if it's in-range itself
-                if (!ne.outOfRange) anchors.push({ dist: d + 1, isPole: true });
+                if (!ne.outOfRange) {
+                  anchors.push({ dist: wirePassesPole(fc, fr, nc, nr) ? Math.max(1, d) : d + 1, isPole: true, side: b });
+                  if (!anchorSide[b]) { anchorSide[b] = true; sidesFound++; }
+                }
                 // Always stop BFS at poles (don't traverse through them)
               } else {
                 // Generator, substation, research stn etc. — always valid anchor.
                 // A struck tower still blocks the BFS (it's a solid building
                 // wires can't route through) but no longer anchors anything.
-                if (isRangeAnchor(ne)) anchors.push({ dist: d + 1, isPole: false });
+                if (isRangeAnchor(ne)) {
+                  anchors.push({ dist: d + 1, isPole: false, side: b });
+                  if (!anchorSide[b]) { anchorSide[b] = true; sidesFound++; }
+                }
               }
             }
           }
@@ -631,7 +785,9 @@ const PowerNetwork = (() => {
           // of visited-set operations per tick, tanking frame rate. Most
           // wires sit within a couple of hops of 2 anchors, so this exits
           // almost immediately in the common case.
-          if (anchors.length >= 2) break;
+          // Sides stop once they have an anchor (above), so only sides still
+          // looking walk on; two sides with one each settle the bridge check.
+          if (sidesFound >= 2) break;
         }
 
         // Cleanup: unmark only the indices this wire's BFS actually touched,
@@ -657,8 +813,10 @@ const PowerNetwork = (() => {
 
         // Bridging check
         let bridgedOOR = false;
-        if (anchors.length >= 2) {
-          const a1 = anchors[0], a2 = anchors[1];
+        // the nearest anchor on a different side from the nearest one
+        const other = anchors.find(a => a.side !== anchors[0].side);
+        if (other) {
+          const a1 = anchors[0], a2 = other;
           bridgedOOR = (a1.dist + a2.dist) > (effectiveLimit(a1) + effectiveLimit(a2));
         }
 
@@ -920,6 +1078,30 @@ const PowerNetwork = (() => {
         if (hasWire) {
           visited[nidx] = 1;
           queue.push({ col: n.col, row: n.row });
+        }
+      }
+
+      // Along an HV overhead line to the pylons this one links to (hvLinks).
+      // No cable between them: the line itself conducts.
+      // Along a pole / tower overhead link (lineLinks): no cable between.
+      if (entity.type === T.POLE || entity.type === T.POWERTOWER || entity.type === T.HVPYLON) {
+        const linked = lineLinks().of.get(entity);
+        if (linked) for (const p of linked) {
+          if (!canConnect(p) || p.failed) continue;
+          const pidx = p.row * COLS + p.col;
+          if (visited[pidx]) continue;
+          visited[pidx] = 1;
+          queue.push({ col: p.col, row: p.row });
+        }
+      }
+      if (entity.type === T.HVPYLON) {
+        const linked = hvLinks().of.get(entity);
+        if (linked) for (const p of linked) {
+          if (!canConnect(p)) continue;
+          const pidx = p.row * COLS + p.col;
+          if (visited[pidx]) continue;
+          visited[pidx] = 1;
+          queue.push({ col: p.col, row: p.row });
         }
       }
 
@@ -1637,6 +1819,9 @@ const PowerNetwork = (() => {
     getNetworkDemand(netId) { return networkDemand.get(netId) || 0; },
     getNetworkHeadroom(netId) { return networkHeadroom.get(netId) || null; },
     recomputeWireHops: forceRecomputeWireHops,
+    hvLinks,
+    lineLinks,
+    hvPreview,
     // Escape hatch: drop the cached network components. The cache keys off
     // topology, wire-failure signature, and dead-relay signature; hops
     // recompute also clears it when outOfRange may have changed. Use this
@@ -1645,6 +1830,7 @@ const PowerNetwork = (() => {
     updatePipeConnectivity,
     setWireHops(v) { MAX_WIRE_HOPS = v; },
     isRangeAnchor,
+    wirePassesPole,
     getWireHops()  { return MAX_WIRE_HOPS; },
     setDragBatching,
     isDragBatching() { return _dragBatching; },
@@ -2668,7 +2854,7 @@ const GridBreakWatch = (() => {
     // "one network → dozens" cut). Poles/wires only count when the storm
     // or a wire fire marked them — ordinary overload trips are transient
     // and would drown the list during peak demand.
-    if (e.type === T.POWERTOWER && e._lightningDamaged) return true;
+    if ((e.type === T.POWERTOWER || e.type === T.HVPYLON) && e._lightningDamaged) return true;
     if ((e.type === T.WIRE || e.type === T.POLE) && e._weatherFailed) return true;
     return false;
   }
@@ -2684,8 +2870,11 @@ const GridBreakWatch = (() => {
   function _rescan() {
     const list = [];
     // Towers first — a struck tower is the usual "one network → dozens" cut.
-    for (const e of EntityRegistry.getByType(T.POWERTOWER)) {
-      if (e._lightningDamaged) list.push({ e, kind: 'tower', label: _labelFor(e, 'tower') });
+    for (const type of [T.HVPYLON, T.POWERTOWER]) {
+      if (!type) continue;
+      for (const e of EntityRegistry.getByType(type)) {
+        if (e._lightningDamaged) list.push({ e, kind: 'tower', label: _labelFor(e, 'tower') });
+      }
     }
     for (const e of EntityRegistry.getByType(T.POLE)) {
       if (e._weatherFailed) list.push({ e, kind: 'pole', label: _labelFor(e, 'pole') });

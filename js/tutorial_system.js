@@ -131,8 +131,8 @@ const TutorialSystem = (() => {
           check: () => Progression.isUnlocked(T.WIRE),
         },
         {
-          text: "Cable unlocked! Wire your generators together, then run a cable to City Hall.\n\nAt most 3 cables in a row between buildings or poles.",
-          more: "Cable unlocked! Wire your generators together to stack their power, then run a cable to City Hall.\n\nAt most 3 cables in a row without a building or pole between them.",
+          text: "Cable unlocked! Wire your generators together, then run a cable to City Hall.\n\nAt most 4 cables in a row between buildings or poles.",
+          more: "Cable unlocked! Wire your generators together to stack their power, then run a cable to City Hall.\n\nAt most 4 cables in a row without a building or pole between them.",
           subject: [T.WIRE],
           highlight: T.WIRE,
           highlightWorld: true,
@@ -167,8 +167,8 @@ const TutorialSystem = (() => {
           pauseAnyway: true,
         },
         {
-          text: "Power Pole can now be unlocked. You need one after every 3 cables: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
-          more: "Power Pole can now be unlocked at the Research Station.\n\nYou need a pole after every 3 cables. Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
+          text: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere). Poles link to each other overhead, so cable only runs from a building to the nearest pole: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
+          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nPoles up to 4 tiles apart link to each other with an overhead line, no cable between them: cable only runs from a building to the nearest pole (up to 4 cables). Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
           subject: [T.POLE],
           highlight: T.POLE,
           check: () => {
@@ -440,8 +440,8 @@ const TutorialSystem = (() => {
           manual: true,
         },
         {
-          text: "Geothermal Well unlocked! Place one on a geothermal deposit and wire it in.\n\nThe turbine goes on its steam port: press R before placing to turn it.",
-          more: "Geothermal Well unlocked.\n\nPlace one on a geothermal deposit, one per deposit (the map (M) shows them). The marked steam output port is where the turbine goes: press R before placing to turn it.\n\nThe well\'s pump needs power, so wire it in.",
+          text: "You can now unlock the Geothermal Well! Place one on a geothermal deposit and wire it in.\n\nThe turbine goes on its steam port: press R before placing to turn it.",
+          more: "You can now unlock the Geothermal Well.\n\nPlace one on a geothermal deposit, one per deposit (the map (M) shows them). The marked steam output port is where the turbine goes: press R before placing to turn it.\n\nThe well\'s pump needs power, so wire it in.",
           subject: [T.GEOWELL],
           highlight: T.GEOWELL,
           // Dismissable, not manual: the next card says to unlock the
@@ -467,11 +467,16 @@ const TutorialSystem = (() => {
       // only opens once three Geothermal Turbines have run, so these two
       // cards live here rather than in the survey sequence, where they
       // used to fire hours before the player could act on them.
-      trigger: () => Progression.isReady(T.COALMINE) || Progression.isUnlocked(T.COALMINE),
+      // Opens when the scan finds coal, which is what readies the MK2. It
+      // used to wait for the Coal Mine to go ready, but that needs a powered
+      // MK2, so the card asking the player to place one only came up after
+      // they had (Pierce). The Coal Mine terms keep saves already past here.
+      trigger: () => Progression.isReady(T.RESEARCH2) || Progression.isUnlocked(T.RESEARCH2)
+        || Progression.isReady(T.COALMINE) || Progression.isUnlocked(T.COALMINE),
       steps: [
         {
-          text: "Your Coal Scan found coal and unlocked the Research Station MK2. Place it: the Coal Mine is researched there.",
-          more: "Your Coal Scan found coal, and unlocked the Research Station MK2.\n\nPlace it: the Coal Mine is researched there.",
+          text: "Your Coal Scan found coal: you can now unlock the Research Station MK2. Unlock it at your MK1, then place and power it: the Coal Mine is researched there.",
+          more: "Your Coal Scan found coal, so you can now unlock the Research Station MK2.\n\nUnlock it at your Research Station MK1, then place it and power it: the Coal Mine is researched there.",
           subject: [T.RESEARCH2],
           highlight: T.RESEARCH2,
           // Dismissable, not manual: `manual` advances on Continue, so closing
@@ -495,11 +500,25 @@ const TutorialSystem = (() => {
           check: () => EntityRegistry.getByType(T.COALMINE).size > 0,
         },
         {
-          text: "Power Tower unlocked: it carries cable twice as far as a pole. Use it to power your Coal Mine.\n\nLike poles, holding down LMB and dragging places them in a line.",
-          more: "Placing a coal mine unlocks the Power Tower: it carries cable twice as far as a pole, handy for reaching a distant mine. Power up the Coal Mine!\n\nLike poles, holding down LMB and dragging places towers at their maximum spacing.",
+          text: "You can now unlock the Power Tower! Towers up to 9 tiles apart link overhead, twice a pole's reach, and cable runs up to 8 tiles off them. Use them to power your Coal Mine.\n\nLike poles, holding down LMB and dragging places them in a line.",
+          more: "Placing a coal mine lets you unlock the Power Tower, handy for reaching a distant mine. Power up the Coal Mine!\n\nTowers up to 9 tiles apart link to each other with an overhead line, no cable between them, and a tower links to a pole up to 5 tiles away, so tower lines and pole lines join. Once towers are unlocked, cable runs up to 8 tiles off a tower, generator or building (still 4 off a pole).\n\nLike poles, holding down LMB and dragging places towers at their maximum spacing.",
           subject: [T.POWERTOWER],
           manual: true,
           highlight: T.POWERTOWER,
+        },
+      ],
+    },
+    {
+      id: 'hvpylon',
+      title: 'Going the Distance',
+      trigger: () => T.HVPYLON && (Progression.isReady(T.HVPYLON) || Progression.isUnlocked(T.HVPYLON)),
+      steps: [
+        {
+          text: "You can now unlock the HV Transmission Pylon at your MK3! Pylons up to 40 tiles apart link with an overhead line: no cable in between.",
+          more: "You can now unlock the HV Transmission Pylon at your Research Station MK3.\n\nEach pylon links to its neighbours up to 40 tiles away with an overhead line, crossing water, roads and buildings with no cable in between. Cable your grid into the first pylon and out of the last, or stand a Power Tower within 9 tiles of a pylon to step down onto a tower line (pylons don't link to poles).\n\nThey're tall, so they draw lightning: a struck pylon cuts the line until it's repaired.",
+          subject: [T.HVPYLON],
+          manual: true,
+          highlight: T.HVPYLON,
         },
       ],
     },
@@ -554,8 +573,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.SUBSTATION) || Progression.isUnlocked(T.SUBSTATION),
       steps: [
         {
-          text: "Substation unlocked! It stores spare power and releases it when demand runs ahead.\n\n⚠ Lightning detonates a charged substation: keep it away from town or under a Lightning Rod.",
-          more: "Substation unlocked!\n\nIt\'s big storage: it charges when you generate more than you use and covers the gap when demand runs ahead (an evening peak, a still night, a generator dropping out). Wire it in like anything else.\n\nWARNING: lightning detonates a charged substation, burning everything within several tiles. Keep it away from town or under a Lightning Rod.",
+          text: "You can now unlock the Substation! It stores spare power and releases it when demand runs ahead.\n\n⚠ Lightning detonates a charged substation: keep it away from town or under a Lightning Rod.",
+          more: "You can now unlock the Substation!\n\nIt\'s big storage: it charges when you generate more than you use and covers the gap when demand runs ahead (an evening peak, a still night, a generator dropping out). Wire it in like anything else.\n\nWARNING: lightning detonates a charged substation, burning everything within several tiles. Keep it away from town or under a Lightning Rod.",
           subject: [T.SUBSTATION],
           manual: true,
           highlight: T.SUBSTATION,
@@ -568,8 +587,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.MONITOR) || Progression.isUnlocked(T.MONITOR),
       steps: [
         {
-          text: "Monitoring Station unlocked! Keep one powered for your city\'s analytics and 25% off every repair.",
-          more: "Monitoring Station unlocked!\n\nKeep one powered to open your city\'s analytics, including the population breakdown. It also takes 25% off every repair.",
+          text: "You can now unlock the Monitoring Station! Keep one powered for your city\'s analytics and 25% off every repair.",
+          more: "You can now unlock the Monitoring Station!\n\nKeep one powered to open your city\'s analytics, including the population breakdown. It also takes 25% off every repair.",
           subject: [T.MONITOR],
           manual: true,
           highlight: T.MONITOR,
@@ -582,8 +601,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.CIRCUITSWITCH) || Progression.isUnlocked(T.CIRCUITSWITCH),
       steps: [
         {
-          text: "Circuit Switch unlocked: a manual breaker. Assign buildings to it, and when power runs short, open it to cut just those, keeping the rest lit.",
-          more: "Circuit Switch unlocked: a manual breaker.\n\nFrom its panel, assign buildings up to 500 kW of peak load (MK2: 1.4 MW). When power runs short, open the circuit: those buildings go dark so the rest stays lit instead of the whole grid browning out.\n\nIt needs no power, so it works mid-blackout. Shed buildings don\'t pay, so close it once power is back.",
+          text: "You can now unlock the Circuit Switch: a manual breaker. Assign buildings to it, and when power runs short, open it to cut just those, keeping the rest lit.",
+          more: "You can now unlock the Circuit Switch: a manual breaker.\n\nFrom its panel, assign buildings up to 500 kW of peak load (MK2: 1.4 MW). When power runs short, open the circuit: those buildings go dark so the rest stays lit instead of the whole grid browning out.\n\nIt needs no power, so it works mid-blackout. Shed buildings don\'t pay, so close it once power is back.",
           subject: [T.CIRCUITSWITCH],
           manual: true,
           highlight: T.CIRCUITSWITCH,
@@ -596,8 +615,8 @@ const TutorialSystem = (() => {
       trigger: () => typeof Economy !== 'undefined' && Economy.balance < 0 && !(typeof DevMode !== 'undefined' && DevMode.enabled),
       steps: [
         {
-          text: "Your balance is negative! Every 6 hours in debt, a customer leaves.\n\nCut upkeep, connect more customers, or take a loan from the GOVERNMENT panel.",
-          more: "Your balance is negative!\n\nEvery 6 in-game hours in debt, a customer disconnects and leaves without paying.\n\nGet back above $0: cut upkeep, connect more customers, or borrow $5,000 to $100,000 from the GOVERNMENT panel. Interest is 8% of the loan daily at noon until repaid ($800 a day on $10,000), so borrow what you can repay.",
+          text: "Your balance is negative! While you're in debt, your maintenance crews go unpaid. Every 6 hours a missed service makes a cable fail, and everything past it loses power. Customers left without power long enough will leave.\n\nRepair the faults (you can, even in debt), then get back above $0: cut upkeep, connect more customers, or take a loan from the GOVERNMENT panel.",
+          more: "Your balance is negative!\n\nIn debt, your company can't pay its maintenance crews. Every 6 in-game hours in the red they skip a service and one of your live cables fails, cutting power to everything past it, just like a storm fault. The longer the debt lasts, the more cables fail at once (up to 4).\n\nThe faults themselves don't drive customers away; the outages do. Homes and businesses left without power lose satisfaction and eventually leave.\n\nYou can repair these faults even while in debt: the repair cost is added to what you owe. To stop the faults, get back above $0: cut upkeep, connect more customers, or borrow $5,000 to $100,000 from the GOVERNMENT panel. Interest is 8% of the loan daily at noon until repaid ($800 a day on $10,000), so borrow what you can repay.",
           manual: true,
           highlightDom: ['income-balance-group', 'gov-stat-btn'],
         },
@@ -636,8 +655,8 @@ const TutorialSystem = (() => {
       trigger: () => T.SCRUBBER && (Progression.isReady(T.SCRUBBER) || Progression.isUnlocked(T.SCRUBBER)),
       steps: [
         {
-          text: "Scrubbers unlocked! Click a polluting plant and choose FIT SCRUBBER to cut its emissions by 60%.",
-          more: "Scrubbers unlocked (Research Station MK2)!\n\nA scrubber is an upgrade, not a building: click a polluting plant like a Coal Generator and choose FIT SCRUBBER. It cuts that plant\'s emissions by 60%, shrinking its smog, its carbon tax and most of its approval hit.\n\nOne-off fee plus $4/s upkeep; removing the plant refunds two thirds of the fee. Fit the biggest burners and plants upwind of housing first. If smog still reaches town, move the plant or add a Carbon Capture Plant later.",
+          text: "You can now unlock Scrubbers! Click a polluting plant and choose FIT SCRUBBER to cut its emissions by 60%.",
+          more: "You can now unlock Scrubbers (Research Station MK2)!\n\nA scrubber is an upgrade, not a building: click a polluting plant like a Coal Generator and choose FIT SCRUBBER. It cuts that plant\'s emissions by 60%, shrinking its smog, its carbon tax and most of its approval hit.\n\nOne-off fee plus $4/s upkeep; removing the plant refunds two thirds of the fee. Fit the biggest burners and plants upwind of housing first. If smog still reaches town, move the plant or add a Carbon Capture Plant later.",
           subject: [T.COALGENERATOR],
           manual: true,
           highlightWorld: () => _dirtiestUnscrubbed(),
@@ -651,8 +670,8 @@ const TutorialSystem = (() => {
       trigger: () => T.CARBONCAPTURE && (Progression.isReady(T.CARBONCAPTURE) || Progression.isUnlocked(T.CARBONCAPTURE)),
       steps: [
         {
-          text: "Carbon Capture Plant unlocked! While powered, it captures half the emissions of every polluting plant within 40 tiles.\n\nBuild it beside your dirtiest plants.",
-          more: "Carbon Capture Plant unlocked (Research Station MK3)!\n\nIt\'s a building of its own. While powered it captures half the emissions of every polluting plant within 40 tiles, straight off the carbon tax (the approval hit goes too once the city is under its 12-unit allowance), and pulls smog from the air in that ring.\n\nBuild it beside your dirtiest plants: the placement ring shows its reach, and a second plant overlapping it takes half of what\'s left. It draws 120 kW plus upkeep. Pair it with scrubbers: they shrink each plant\'s output, and capture takes half the rest.",
+          text: "You can now unlock the Carbon Capture Plant! While powered, it captures half the emissions of every polluting plant within 40 tiles.\n\nBuild it beside your dirtiest plants.",
+          more: "You can now unlock the Carbon Capture Plant (Research Station MK3)!\n\nIt\'s a building of its own. While powered it captures half the emissions of every polluting plant within 40 tiles, straight off the carbon tax (the approval hit goes too once the city is under its 12-unit allowance), and pulls smog from the air in that ring.\n\nBuild it beside your dirtiest plants: the placement ring shows its reach, and a second plant overlapping it takes half of what\'s left. It draws 120 kW plus upkeep. Pair it with scrubbers: they shrink each plant\'s output, and capture takes half the rest.",
           subject: [T.CARBONCAPTURE],
           manual: true,
           highlight: T.CARBONCAPTURE,
@@ -799,8 +818,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.COALGENERATOR) || Progression.isUnlocked(T.COALGENERATOR),
       steps: [
         {
-          text: "Coal Power Generator unlocked: your first production chain!\n\nFeed it coal by belt and water by pipe. Fully supplied, it makes 100 kW.",
-          more: "Coal Power Generator unlocked: your first real production chain!\n\nIt needs coal by belt from your Coal Mine and water from your Water Extractor (Pipes unlock with it). Fully supplied it makes 100 kW, and a Coal Mine MK1 can feed nearly three.\n\nWatch three things: Ash Waste (at 100% it shuts down until cleared; waste management unlocks later), pollution (too much lowers nearby satisfaction) and your deposits, which run out.",
+          text: "You can now unlock the Coal Power Generator: your first production chain!\n\nFeed it coal by belt and water by pipe. Fully supplied, it makes 100 kW.",
+          more: "You can now unlock the Coal Power Generator: your first real production chain!\n\nIt needs coal by belt from your Coal Mine and water from your Water Extractor (Pipes unlock with it). Fully supplied it makes 100 kW, and a Coal Mine MK1 can feed nearly three.\n\nWatch three things: Ash Waste (at 100% it shuts down until cleared; waste management unlocks later), pollution (too much lowers nearby satisfaction) and your deposits, which run out.",
           subject: [T.COALGENERATOR],
           manual: true,
           highlight: T.COALGENERATOR,
@@ -814,7 +833,7 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.WATEREXTRACTOR) && !Progression.isReady(T.COALGENERATOR) && !Progression.isUnlocked(T.COALGENERATOR)),
       steps: [
         {
-          text: "Water Extractor unlocked! Place it on a lake or river and power it. Press R to turn its pipe output.\n\nOnce it\'s pumping, Pipes and the Coal Power Generator unlock.",
+          text: "You can now unlock the Water Extractor! Place it on a lake or river and power it. Press R to turn its pipe output.\n\nOnce it\'s pumping, Pipes and the Coal Power Generator unlock.",
           more: "Your Coal Mine has dug 2,000t: the Water Extractor can now be unlocked, the Coal Power Generator\'s water supply.\n\nIt needs power. Place it on a lake or river, and press R to rotate its pipe output. Once it\'s pumping, the Coal Power Generator and Pipes unlock.\n\nPipes run from a liquid output to a liquid input. Each generator drinks 10 units/s and an extractor gives 25, so one extractor runs two generators.",
           subject: [T.WATEREXTRACTOR],
           manual: true,
@@ -919,8 +938,8 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.OILSTORAGE) && !Progression.isReady(T.REFINERY) && !Progression.isUnlocked(T.REFINERY))),
       steps: [
         {
-          text: "Liquid Storage Tank unlocked! It banks 1,000 units of one liquid. Pipe any liquid output into it.",
-          more: "Liquid Storage Tank unlocked!\n\nIt banks surplus liquid: 1,000 units of one kind (oil, water, acid or fuel), locked to whichever fills it first. Pipe any liquid output into its input.\n\nThe Oil Refinery unlocks after " + REFINERY_CRUDE.toLocaleString('en-US') + " units of crude pumped in total.",
+          text: "You can now unlock the Liquid Storage Tank! It banks 1,000 units of one liquid. Pipe any liquid output into it.",
+          more: "You can now unlock the Liquid Storage Tank!\n\nIt banks surplus liquid: 1,000 units of one kind (oil, water, acid or fuel), locked to whichever fills it first. Pipe any liquid output into its input.\n\nThe Oil Refinery unlocks after " + REFINERY_CRUDE.toLocaleString('en-US') + " units of crude pumped in total.",
           subject: [T.OILSTORAGE],
           manual: true,
           highlight: T.OILSTORAGE,
@@ -934,8 +953,8 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.REFINERY) && !Progression.isReady(T.FUELGEN) && !Progression.isUnlocked(T.FUELGEN))),
       steps: [
         {
-          text: "Oil Refinery unlocked: it turns crude into fuel oil. Pipe your Pump Jack into it.\n\nIts sludge has to be trucked away, or it stops.",
-          more: "Oil Refinery unlocked: it turns crude into fuel oil.\n\nPipe your Pump Jack into it, or through a Liquid Storage Tank to stockpile crude.\n\nRefining makes sludge. When its waste buffer fills it stops, until a truck hauls the sludge to an Oil Waste Processing Facility.",
+          text: "You can now unlock the Oil Refinery: it turns crude into fuel oil. Pipe your Pump Jack into it.\n\nIts sludge has to be trucked away, or it stops.",
+          more: "You can now unlock the Oil Refinery: it turns crude into fuel oil.\n\nPipe your Pump Jack into it, or through a Liquid Storage Tank to stockpile crude.\n\nRefining makes sludge. When its waste buffer fills it stops, until a truck hauls the sludge to an Oil Waste Processing Facility.",
           subject: [T.REFINERY],
           manual: true,
           highlight: T.REFINERY,
@@ -949,8 +968,8 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.FUELGEN) && EntityRegistry.getByType(T.FUELGEN).size === 0)),
       steps: [
         {
-          text: "Fuel Power Generator unlocked! Pipe fuel oil from the refinery into it and wire it to your grid. It makes 165 kW.",
-          more: "Fuel Power Generator unlocked!\n\nWire it to your grid and pipe fuel from the refinery into its input. It makes 165 kW.\n\nLike the Coal Generator it needs outside power already on its network to start, and the fuel pipe carries no power, so it still needs a cable.",
+          text: "You can now unlock the Fuel Power Generator! Pipe fuel oil from the refinery into it and wire it to your grid. It makes 165 kW.",
+          more: "You can now unlock the Fuel Power Generator!\n\nWire it to your grid and pipe fuel from the refinery into its input. It makes 165 kW.\n\nLike the Coal Generator it needs outside power already on its network to start, and the fuel pipe carries no power, so it still needs a cable.",
           subject: [T.FUELGEN],
           manual: true,
           highlight: T.FUELGEN,
@@ -1019,8 +1038,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.HAULER) || Progression.isUnlocked(T.HAULER),
       steps: [
         {
-          text: "Hauler unlocked: a cargo truck for resources.\n\nOpen a storage building, click REQUEST TRUCK SUPPLY and pick a material. Haulers do the rest.",
-          more: "Hauler unlocked: a cargo truck.\n\nIt carries ore, coal, fuel rods, crude, fuel oil, water or acid by road, 200 units a trip (750 of a process gas), one kind at a time, never waste.\n\nOpen a Storage Container, Liquid Storage Tank or Gas Holder where you need a material, click REQUEST TRUCK SUPPLY and pick it. Then place a Hauler: it runs itself, moving surplus from producers and unflagged storage and refuelling at Gas Stations.\n\nHaulers are slower and thirstier than Waste Trucks and need roads at both ends, so a belt or pipe is cheaper where it reaches.",
+          text: "You can now unlock the Hauler: a cargo truck for resources.\n\nOpen a storage building, click REQUEST TRUCK SUPPLY and pick a material. Haulers do the rest.",
+          more: "You can now unlock the Hauler: a cargo truck.\n\nIt carries ore, coal, fuel rods, crude, fuel oil, water or acid by road, 200 units a trip (750 of a process gas), one kind at a time, never waste.\n\nOpen a Storage Container, Liquid Storage Tank or Gas Holder where you need a material, click REQUEST TRUCK SUPPLY and pick it. Then place a Hauler: it runs itself, moving surplus from producers and unflagged storage and refuelling at Gas Stations.\n\nHaulers are slower and thirstier than Waste Trucks and need roads at both ends, so a belt or pipe is cheaper where it reaches.",
           subject: [T.HAULER],
           manual: true,
           highlight: T.HAULER,
@@ -1114,8 +1133,8 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.CHEMICALPLANT) && !Progression.isReady(T.NUCLEARREACTOR) && !Progression.isUnlocked(T.NUCLEARREACTOR))),
       steps: [
         {
-          text: "Chemical Plant unlocked! It makes sulfuric acid, which the Fuel Processing Plant turns into fuel rods.\n\n800 fuel rods unlock the Nuclear Reactor.",
-          more: "Chemical Plant unlocked!\n\nIt turns mined sulfur and piped water into sulfuric acid. The Fuel Processing Plant then turns acid and uranium ore into fuel rods.\n\n800 fuel rods unlock the Nuclear Reactor.",
+          text: "You can now unlock the Chemical Plant! It makes sulfuric acid, which the Fuel Processing Plant turns into fuel rods.\n\n800 fuel rods unlock the Nuclear Reactor.",
+          more: "You can now unlock the Chemical Plant!\n\nIt turns mined sulfur and piped water into sulfuric acid. The Fuel Processing Plant then turns acid and uranium ore into fuel rods.\n\n800 fuel rods unlock the Nuclear Reactor.",
           subject: [T.CHEMICALPLANT, T.FUELPLANT],
           manual: true,
           highlight: T.CHEMICALPLANT,
@@ -1129,8 +1148,8 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.NUCLEARREACTOR) && EntityRegistry.getByType(T.NUCLEARREACTOR).size === 0)),
       steps: [
         {
-          text: "Nuclear Reactor unlocked! It turns fuel rods into steam for Steam Turbines. Each reactor needs two Cooling Towers.\n\n⚠ An uncooled reactor melts down and EXPLODES. Build it far from your city.",
-          more: "Nuclear Reactor unlocked!\n\nIt burns fuel rods into steam and waste, not grid power. It needs 20 u/s of cooled water at COOL IN or its steam drops to 40%; a Cooling Tower fed water at H₂O IN makes 15 u/s, so pipe two per reactor. Steam Turbines turn the steam into 300 kW each; one reactor runs up to 3.\n\n⚠ WARNING: an uncooled reactor heats up, and pulling its rods won\'t stop it at once. At critical it melts down and EXPLODES, levelling everything around it. Keep its towers powered and watered, and build it far from your city.",
+          text: "You can now unlock the Nuclear Reactor! It turns fuel rods into steam for Steam Turbines. Each reactor needs two Cooling Towers.\n\n⚠ An uncooled reactor melts down and EXPLODES. Build it far from your city.",
+          more: "You can now unlock the Nuclear Reactor!\n\nIt burns fuel rods into steam and waste, not grid power. It needs 20 u/s of cooled water at COOL IN or its steam drops to 40%; a Cooling Tower fed water at H₂O IN makes 15 u/s, so pipe two per reactor. Steam Turbines turn the steam into 300 kW each; one reactor runs up to 3.\n\n⚠ WARNING: an uncooled reactor heats up, and pulling its rods won\'t stop it at once. At critical it melts down and EXPLODES, levelling everything around it. Keep its towers powered and watered, and build it far from your city.",
           subject: [T.NUCLEARREACTOR, T.COOLINGTOWER, T.STEAMTURBINE],
           manual: true,
           highlight: T.NUCLEARREACTOR,
@@ -1161,8 +1180,8 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.HYDROGENERATOR) && EntityRegistry.getByType(T.HYDROGENERATOR).size === 0)),
       steps: [
         {
-          text: "Hydroelectric Generator unlocked! Connect it to your Hydro Turbine with Drive Shafts in a straight line, then wire it in.",
-          more: "Drive Shaft and Hydroelectric Generator unlocked!\n\nShafts carry the turbine\'s rotation to the generator in one unbroken line. Output follows turbine speed, up to 235 kW. Wire the generator in like any other.",
+          text: "You can now unlock the Hydroelectric Generator! Connect it to your Hydro Turbine with Drive Shafts in a straight line, then wire it in.",
+          more: "You can now unlock the Drive Shaft and Hydroelectric Generator!\n\nShafts carry the turbine\'s rotation to the generator in one unbroken line. Output follows turbine speed, up to 235 kW. Wire the generator in like any other.",
           subject: [T.HYDROGENERATOR],
           manual: true,
           highlight: T.HYDROGENERATOR,
@@ -1219,8 +1238,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.MOXPLANT) || Progression.isUnlocked(T.MOXPLANT),
       steps: [
         {
-          text: "Advanced Fuel Processing unlocked! It blends plutonium and uranium into MOX fuel rods for the Advanced Nuclear Reactor.",
-          more: "Advanced Fuel Processing unlocked!\n\nIt blends plutonium and uranium into MOX fuel rods: belt plutonium into one intake and uranium (recovered or fresh ore) into the other. MOX fuels the Advanced Nuclear Reactor.",
+          text: "You can now unlock Advanced Fuel Processing! It blends plutonium and uranium into MOX fuel rods for the Advanced Nuclear Reactor.",
+          more: "You can now unlock Advanced Fuel Processing!\n\nIt blends plutonium and uranium into MOX fuel rods: belt plutonium into one intake and uranium (recovered or fresh ore) into the other. MOX fuels the Advanced Nuclear Reactor.",
           subject: [T.MOXPLANT],
           manual: true,
           highlight: T.MOXPLANT,
@@ -1233,8 +1252,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.COOLINGTOWER2) || Progression.isUnlocked(T.COOLINGTOWER2),
       steps: [
         {
-          text: "Cryogenic Cooling Tower unlocked! It makes the coolant a MOX reactor needs, from 70 u/s of cooled water.",
-          more: "Cryogenic Cooling Tower unlocked!\n\nThe MOX reactor needs Cryogenic Coolant, and this makes it. Pipe 70 u/s of cooled water into its COOL IN (five MK1 Cooling Towers on one line); short of that it makes nothing. It also draws 110 kW.\n\nOnce it runs, the Advanced Nuclear Reactor unlocks.",
+          text: "You can now unlock the Cryogenic Cooling Tower! It makes the coolant a MOX reactor needs, from 70 u/s of cooled water.",
+          more: "You can now unlock the Cryogenic Cooling Tower!\n\nThe MOX reactor needs Cryogenic Coolant, and this makes it. Pipe 70 u/s of cooled water into its COOL IN (five MK1 Cooling Towers on one line); short of that it makes nothing. It also draws 110 kW.\n\nOnce it runs, the Advanced Nuclear Reactor unlocks.",
           subject: [T.COOLINGTOWER2],
           manual: true,
           highlight: T.COOLINGTOWER2,
@@ -1247,8 +1266,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.ADVREACTOR) || Progression.isUnlocked(T.ADVREACTOR),
       steps: [
         {
-          text: "Advanced Nuclear Reactor unlocked! It burns MOX and drives twelve Steam Turbines.\n\nPipe Cryogenic Coolant into its CRYO IN before loading rods.",
-          more: "Advanced Nuclear Reactor unlocked!\n\nIt burns MOX and raises steam for twelve Steam Turbines, four times a standard reactor on the same burn.\n\nIt needs Cryogenic Coolant: pipe a Cryogenic Cooling Tower\'s CRYO OUT to its CRYO IN before loading rods. One tower per reactor is enough.",
+          text: "You can now unlock the Advanced Nuclear Reactor! It burns MOX and drives twelve Steam Turbines.\n\nPipe Cryogenic Coolant into its CRYO IN before loading rods.",
+          more: "You can now unlock the Advanced Nuclear Reactor!\n\nIt burns MOX and raises steam for twelve Steam Turbines, four times a standard reactor on the same burn.\n\nIt needs Cryogenic Coolant: pipe a Cryogenic Cooling Tower\'s CRYO OUT to its CRYO IN before loading rods. One tower per reactor is enough.",
           subject: [T.ADVREACTOR],
           manual: true,
           highlight: T.ADVREACTOR,
@@ -1269,8 +1288,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.DRONEPORT) || Progression.isUnlocked(T.DRONEPORT),
       steps: [
         {
-          text: "Drone Port unlocked! Its ten drones fly straight, fast and fuel-free, inside its coverage square.",
-          more: "Drone Port unlocked!\n\nA 9×9 vertiport with ten drones that fly straight, with no roads or fuel, at over twice a truck\'s speed, inside its coverage square (220 tiles across). Ports whose areas touch form one network, and drones top up at ports they pass, so a chain covers a district; long haul is still for trucks.\n\nPorts can also be placed from the World Map, handy for long chains. Each costs $300,000 and $60/s.",
+          text: "You can now unlock the Drone Port! Its ten drones fly straight, fast and fuel-free, inside its coverage square.",
+          more: "You can now unlock the Drone Port!\n\nA 9×9 vertiport with ten drones that fly straight, with no roads or fuel, at over twice a truck\'s speed, inside its coverage square (220 tiles across). Ports whose areas touch form one network, and drones top up at ports they pass, so a chain covers a district; long haul is still for trucks.\n\nPorts can also be placed from the World Map, handy for long chains. Each costs $300,000 and $60/s.",
           subject: [T.DRONEPORT],
           manual: true,
           highlight: T.DRONEPORT,
@@ -1320,8 +1339,8 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.HULKINGFUSIONREACTOR) && EntityRegistry.getByType(T.HULKINGFUSIONREACTOR).size === 0)),
       steps: [
         {
-          text: "Fusion Reactor unlocked! It burns D-T pellets, and its magnets need liquid helium from a Cryo Plant.\n\nIts steam drives twenty Steam Turbines.",
-          more: "Fusion Reactor unlocked!\n\nIt burns D-T pellets and breeds its own tritium: belt Lithium Compound into Li COMPOUND IN and pipe TRITIUM OUT back to the Fuel Plant. Until it runs, a Tritium Breeding Facility piped to the Fuel Plant\'s TRITIUM IN starts the loop.\n\nPipe your Cryo Plant\'s LHe OUT into its LHe IN. Once the magnets are cold, a 5 MW surge ignites it. It makes steam: twenty Steam Turbines give about 6 MW.\n\nOnce helium-3 flows, the Fuel Plant also makes D-He3 pellets for the Advanced Fusion Reactor.",
+          text: "You can now unlock the Fusion Reactor! It burns D-T pellets, and its magnets need liquid helium from a Cryo Plant.\n\nIts steam drives twenty Steam Turbines.",
+          more: "You can now unlock the Fusion Reactor!\n\nIt burns D-T pellets and breeds its own tritium: belt Lithium Compound into Li COMPOUND IN and pipe TRITIUM OUT back to the Fuel Plant. Until it runs, a Tritium Breeding Facility piped to the Fuel Plant\'s TRITIUM IN starts the loop.\n\nPipe your Cryo Plant\'s LHe OUT into its LHe IN. Once the magnets are cold, a 5 MW surge ignites it. It makes steam: twenty Steam Turbines give about 6 MW.\n\nOnce helium-3 flows, the Fuel Plant also makes D-He3 pellets for the Advanced Fusion Reactor.",
           subject: [T.HULKINGFUSIONREACTOR],
           manual: true,
           highlight: T.HULKINGFUSIONREACTOR,
@@ -1449,8 +1468,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.GASSTORAGE) || Progression.isUnlocked(T.GASSTORAGE),
       steps: [
         {
-          text: "Gas Holder unlocked! It banks 5,000 units of one gas, so a full buffer doesn\'t stop production.",
-          more: "Gas Holder unlocked!\n\nThe fusion chain\'s unlock goals are bigger than any producer\'s buffer, and a full buffer stops production, so bank the surplus.\n\nA Gas Holder stores 5,000 units of one gas: producer into GAS IN, GAS OUT to what uses it. Plants fed straight off the producer come first; only the spare is banked. Storage Containers do the same for solids. Neither needs power.",
+          text: "You can now unlock the Gas Holder! It banks 5,000 units of one gas, so a full buffer doesn\'t stop production.",
+          more: "You can now unlock the Gas Holder!\n\nThe fusion chain\'s unlock goals are bigger than any producer\'s buffer, and a full buffer stops production, so bank the surplus.\n\nA Gas Holder stores 5,000 units of one gas: producer into GAS IN, GAS OUT to what uses it. Plants fed straight off the producer come first; only the spare is banked. Storage Containers do the same for solids. Neither needs power.",
           subject: [T.GASSTORAGE],
           manual: true,
           highlight: T.GASSTORAGE,
@@ -1463,8 +1482,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.CRYOPLANT) || Progression.isUnlocked(T.CRYOPLANT),
       steps: [
         {
-          text: "Cryo Plant unlocked! It liquefies helium for the Fusion Reactor\'s magnets. Pipe helium gas into HE IN.\n\nKeep it powered, or the magnets warm and quench.",
-          more: "Cryo Plant unlocked!\n\nThe Fusion Reactor\'s superconducting magnets only work near 4 K, and this plant liquefies helium to keep them there. Pipe helium gas from your wells into HE IN; once it makes liquid helium (LHe), the Fusion Reactor unlocks.\n\nThen pipe LHe OUT to the reactor\'s LHe IN. The reactor\'s HE ASH OUT can be recycled back in.\n\nKeep it powered: an outage can trip its compressors, the magnets warm the whole time, and at 9 K they quench.",
+          text: "You can now unlock the Cryo Plant! It liquefies helium for the Fusion Reactor\'s magnets. Pipe helium gas into HE IN.\n\nKeep it powered, or the magnets warm and quench.",
+          more: "You can now unlock the Cryo Plant!\n\nThe Fusion Reactor\'s superconducting magnets only work near 4 K, and this plant liquefies helium to keep them there. Pipe helium gas from your wells into HE IN; once it makes liquid helium (LHe), the Fusion Reactor unlocks.\n\nThen pipe LHe OUT to the reactor\'s LHe IN. The reactor\'s HE ASH OUT can be recycled back in.\n\nKeep it powered: an outage can trip its compressors, the magnets warm the whole time, and at 9 K they quench.",
           subject: [T.CRYOPLANT],
           manual: true,
           highlight: T.CRYOPLANT,
@@ -1477,8 +1496,8 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.MHDRING) || Progression.isUnlocked(T.MHDRING),
       steps: [
         {
-          text: "The Advanced Fusion Reactor and MHD Decelerator Ring are unlocked! The ring turns its fuel straight into electricity: 4 MW each, four per reactor.",
-          more: "The Advanced Fusion Reactor and MHD Decelerator Ring are unlocked: the top of the fusion chain!\n\nD-He3 fuel releases charged particles, which the ring turns straight into electricity: no steam, no turbines, 4 MW per ring, and one reactor feeds four.\n\nBelt D-He3 pellets (from your Fuel Plants\' D-He3 OUT, or banked) into the reactor\'s PELLETS IN and pipe its ION OUT ports into the rings. It needs serious cooling: two or three Cryo Plants on its magnets and two Cryogenic Cooling Towers on CRYO IN.",
+          text: "You can now unlock the Advanced Fusion Reactor and MHD Decelerator Ring! The ring turns its fuel straight into electricity: 4 MW each, four per reactor.",
+          more: "You can now unlock the Advanced Fusion Reactor and MHD Decelerator Ring: the top of the fusion chain!\n\nD-He3 fuel releases charged particles, which the ring turns straight into electricity: no steam, no turbines, 4 MW per ring, and one reactor feeds four.\n\nBelt D-He3 pellets (from your Fuel Plants\' D-He3 OUT, or banked) into the reactor\'s PELLETS IN and pipe its ION OUT ports into the rings. It needs serious cooling: two or three Cryo Plants on its magnets and two Cryogenic Cooling Towers on CRYO IN.",
           subject: [T.ADVFUSIONREACTOR, T.MHDRING],
           manual: true,
           highlight: T.MHDRING,
@@ -1763,6 +1782,8 @@ const TutorialSystem = (() => {
         return `One of your cables has failed.\n\nWildfire smoke settled on a line strung beside trees and it flashed over, ${down}.`;
       case 'geomag':
         return `One of your cables has failed.\n\nThe geomagnetic storm drove currents through your long lines and tripped one open, ${down}. The longer a network, the more it picks up.`;
+      case 'maintenance':
+        return `One of your cables has failed.\n\nYour company is in debt, so its maintenance crews went unpaid and skipped a service. The cable gave out, ${down}.\n\nYou can repair it even while in the red (the cost goes on your debt). Every 6 hours in debt another service is missed, so get back above $0.`;
       case 'fire':
         return `One of your cables has failed.\n\nLightning set a line on fire. Burnt cable has to be replaced, and the line is ${down}.`;
       default:
@@ -1825,7 +1846,7 @@ const TutorialSystem = (() => {
   let _dismissedStep = null; // waiting-card the player has closed (see `dismissable`)
   // Waiting cards folded down to their title bar (see _renderStepCard). A
   // preference, not progress, so it lives in localStorage rather than the save.
-  let _folded = false;
+  let _folded = false, _foldStep = null;
   try { _folded = localStorage.getItem('gw_tut_folded') === '1'; } catch (_e) {}
 
   // ── Controller wording ──────────────────────────────────────────────
@@ -2024,7 +2045,14 @@ const TutorialSystem = (() => {
     // stay on screen without covering the work. Cards that hold the game
     // still for a Continue or a Yes / No are never folded: the button they
     // wait on would be hidden.
-    const foldable = !forced && !!step.check && !step.manual && !step.choice;
+    // Every card can fold (Pierce, 2026-12-01). A card that waits on a
+    // button (Continue, Yes / No, Close) opens unfolded when it first
+    // shows, so that button is never hidden behind a remembered fold.
+    const foldable = true;
+    if (step !== _foldStep) {
+      _foldStep = step;
+      if (forced || step.manual || step.choice || step.dismissable || !step.check) _folded = false;
+    }
     if (foldable) {
       const n = seq.steps.indexOf(step) + 1;
       card.classList.add('tut-foldable');

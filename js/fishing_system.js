@@ -1440,7 +1440,13 @@ const FishingSystem = (() => {
       const onWater = typeof WaterSystem !== 'undefined' && WaterSystem.isWater(col, row);
       const canCast = !onWater && !!_nearestWaterInfo(col, row, MIN_LAND_DIST_TO_WATER);
       ctx.save();
-      ctx.strokeStyle = onWater ? 'rgba(192,64,64,0.5)' : (canCast ? 'rgba(96,208,192,0.55)' : 'rgba(200,130,60,0.45)');
+      // More than MIN_LAND_DIST_TO_WATER tiles from water: a cast can't
+      // start, so the tile goes red like a building that can't go there
+      // (the generic ghost tint is off for the rod; it judged by building
+      // rules and went red over water the rod could cast from).
+      const tooFar = !onWater && !canCast;
+      if (tooFar) { ctx.fillStyle = 'rgba(255,68,68,0.25)'; ctx.fillRect(col * TILE, row * TILE, TILE, TILE); }
+      ctx.strokeStyle = onWater ? 'rgba(192,64,64,0.5)' : (canCast ? 'rgba(96,208,192,0.55)' : 'rgba(230,70,60,0.75)');
       ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.arc(rod.x, rod.y, 14, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);

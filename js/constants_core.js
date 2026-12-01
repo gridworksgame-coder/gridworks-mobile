@@ -233,6 +233,7 @@ const T = {
   GOVERNOR:    'governor',    // Throttle Governor — 2×2; touching a Fuel/Coal Generator, trims Overdrive before it melts down
   CARBONCAPTURE: 'carboncapture', // Carbon Capture Plant — 10×8 direct-air-capture fan wall; scrubs smog nearby, offsets city emissions
   POWERTOWER:  'powertower',  // Power Tower — 4×4, extends wire runs to 8 tiles
+  HVPYLON:     'hvpylon',     // HV Transmission Pylon — 3×3 lattice pylon; overhead lines to other pylons up to 40 tiles away, no cable between (power_network.js hvLinks)
   LIGHTNINGROD: 'lightningrod', // Lightning Rod — 3×4 mast; draws strikes away from nearby buildings
   LIGHTNINGROD2: 'lightningrod2', // Lightning Rod MK2 — 4×5 coil tower; wider reach, near-total interception
   LIGHTNINGROD3: 'lightningrod3', // Lightning Rod MK3 — 5×6 storm spire; widest reach, capacitor-banked surge

@@ -306,13 +306,26 @@ const InputManager = (() => {
     const visited = _wxVisited;
     const touched = [row * COLS + col];
     visited[touched[0]] = 1;
-    let   frontier = [[col, row, 0]];   // [c, r, depth]
+    // Each walk remembers which side of the candidate it left by (`b`, the
+    // first step), so Rule 2 below only pairs anchors that the candidate
+    // would actually join: one through each of two different neighbours.
+    // Two anchors reached the same way (a cable run on past the pole beside
+    // it, back toward the generator it came from) are both behind the
+    // candidate, not either side of it, and the new tile is just the end of
+    // the line. Pairing those refused the next cable off a line laid beside
+    // its poles (Pierce, Copper Hollow).
+    let   frontier = [[col, row, 0, -1]];   // [c, r, depth, branch]
     const anchorDists = [];             // distances to each anchor found
+    const branchBest = [Infinity, Infinity, Infinity, Infinity];   // nearest anchor per side
+    let   branchesFound = 0;
 
     while (frontier.length) {
       const next = [];
-      for (const [c, r, d] of frontier) {
-        for (const [dc, dr] of dirs) {
+      for (const [c, r, d, b0] of frontier) {
+        // a side that has found its nearest anchor needs walking no further
+        if (b0 >= 0 && branchBest[b0] !== Infinity) continue;
+        for (let k = 0; k < 4; k++) {
+          const [dc, dr] = dirs[k], b = b0 < 0 ? k : b0;
           const nc = c + dc, nr = r + dr;
           if (!GridManager.inBounds(nc, nr)) continue;
           const idx = nr * COLS + nc;
@@ -331,9 +344,15 @@ const InputManager = (() => {
             // the first wire off a freshly placed pole and stopped a run
             // dragged on through one pole toward the next. Whether the pole
             // then carries power is the network's call, as before.
-            if (e.type === T.POLE || PowerNetwork.isRangeAnchor(e)) anchorDists.push(d + 1);
+            if (e.type === T.POLE || PowerNetwork.isRangeAnchor(e)) {
+              // a cable passing beside a pole is at the pole (wirePassesPole)
+              const ad = e.type === T.POLE && PowerNetwork.wirePassesPole
+                && PowerNetwork.wirePassesPole(c, r, nc, nr, (cc, rr) => cc === col && rr === row) ? Math.max(1, d) : d + 1;
+              anchorDists.push(ad);
+              if (branchBest[b] === Infinity) { branchBest[b] = ad; branchesFound++; }
+            }
           } else {
-            next.push([nc, nr, d + 1]);
+            next.push([nc, nr, d + 1, b]);
           }
         }
       }
@@ -342,7 +361,9 @@ const InputManager = (() => {
       // level before getting here, so nothing further out can change the
       // answer. Without this every tile walked the ENTIRE connected wire
       // network — the lag when running wire across a big grid.
-      if (anchorDists.length >= 2) break;
+      // Sides are dropped once they have an anchor (above), so this walks
+      // on only along sides still looking for one.
+      if (branchesFound >= 2) break;
     }
     for (let i = 0; i < touched.length; i++) visited[touched[i]] = 0;
 
@@ -350,16 +371,16 @@ const InputManager = (() => {
     if (anchorDists.length === 0) return true;  // no anchor reachable — floating
     if (Math.min(...anchorDists) > MAX) return true;  // too far from every anchor
 
-    // Rule 2: no pair of anchors may be connected through this wire
-    // with a total chain length > MAX.
+    // Rule 2: no pair of anchors on different sides of this wire may be
+    // connected through it with a total chain length > MAX.
     // Each distance counts the wires from the anchor up to AND including the
     // candidate, so two anchors at d1 and d2 have d1 + d2 - 1 wires between
     // them — the candidate is in both counts. (Summing them straight counted
     // it twice, so a full MAX-tile gap between two towers was refused.)
-    if (anchorDists.length >= 2) {
-      anchorDists.sort((a, b) => a - b);
+    if (branchesFound >= 2) {
+      const sides = branchBest.filter(v => v !== Infinity).sort((a, b) => a - b);
       // Closest pair gives the shortest chain — if even that exceeds MAX, block.
-      if (anchorDists[0] + anchorDists[1] - 1 > MAX) return true;
+      if (sides[0] + sides[1] - 1 > MAX) return true;
     }
 
     return false;
@@ -412,12 +433,14 @@ const InputManager = (() => {
   // Where a pump jack of `type` sits on `dep`. The MK1 anchors on the
   // deposit's top-left corner (its original behaviour); the bigger MK2 is
   // centred over the deposit.
-  // Both tiers are bigger than any deposit (MK1 5×5, MK2 6×6) and centre
-  // on it. (The MK1 used to be 3×3, anchored on the deposit's corner.)
   function _pumpJackFootprint(dep, type) {
-    const dw = dep.width || 2, dh = dep.height || 2, d = EntityDefs[type];
-    const w = Math.max(d.width || 5, dw), h = Math.max(d.height || 5, dh);
-    return { col: dep.col - Math.floor((w - dw) / 2), row: dep.row - Math.floor((h - dh) / 2), w, h };
+    const dw = dep.width || 2, dh = dep.height || 2;
+    if (type === T.PUMPJACK2) {
+      const d = EntityDefs[T.PUMPJACK2];
+      const w = Math.max(d.width || 4, dw), h = Math.max(d.height || 4, dh);
+      return { col: dep.col - Math.floor((w - dw) / 2), row: dep.row - Math.floor((h - dh) / 2), w, h };
+    }
+    return { col: dep.col, row: dep.row, w: Math.max(3, dw), h: Math.max(3, dh) };
   }
 
   // Why a pump jack of `type` can't go on `dep`, or null if it can.
@@ -429,7 +452,7 @@ const InputManager = (() => {
       for (const j of EntityRegistry.getByType(t))
         if (j._linkedDeposit === dep || (j._depositCol === dep.col && j._depositRow === dep.row))
           return 'This deposit already has a Pump Jack!';
-    {
+    if (type === T.PUMPJACK2) {
       const fp = _pumpJackFootprint(dep, type);
       if (!GridManager.inBounds(fp.col, fp.row) || !GridManager.inBounds(fp.col + fp.w - 1, fp.row + fp.h - 1))
         return `${label} extends out of bounds; deposit too close to map edge!`;
@@ -2971,14 +2994,13 @@ const InputManager = (() => {
       }
       if (!dep) {
         // Reconstruct minimal deposit at pumpjack position
-        // Jacks are centred over their deposit and bigger than any deposit
-        // (an MK1 from an older save is anchored on its corner and sized to
-        // it) — put back a standard 2×2 seam where we can't tell.
-        const mk2 = existing.type === T.PUMPJACK2, oldMk1 = !mk2 && (existing.width || 2) <= 4;
-        dep = new Entity(T.OILDEPOSIT, existing._depositCol ?? (oldMk1 ? existing.col : existing.col + Math.floor(((existing.width || 2) - 2) / 2)),
-                                       existing._depositRow ?? (oldMk1 ? existing.row : existing.row + Math.floor(((existing.height || 2) - 2) / 2)));
-        dep.width      = oldMk1 ? (existing.width  || 2) : 2;
-        dep.height     = oldMk1 ? (existing.height || 2) : 2;
+        // The MK2 is centred over its deposit rather than anchored on it,
+        // and is bigger than any deposit — put back a standard 2×2 seam.
+        const mk2 = existing.type === T.PUMPJACK2;
+        dep = new Entity(T.OILDEPOSIT, mk2 ? (existing._depositCol ?? existing.col + 1) : existing.col,
+                                       mk2 ? (existing._depositRow ?? existing.row + 1) : existing.row);
+        dep.width      = mk2 ? 2 : (existing.width  || 2);
+        dep.height     = mk2 ? 2 : (existing.height || 2);
         dep._tierLabel = 'Oil Deposit';
         dep._pressure  = existing._pressure !== undefined ? existing._pressure : 1.0;
       }
@@ -3586,6 +3608,17 @@ const InputManager = (() => {
     return (state.selectedTool || _bpSelectActive || _selArmed) ? 'crosshair' : 'default';
   }
   let _chopTarget = null;   // { col, row }
+  // The tree or bush under the cursor: by its drawn model (vegHitAt in
+  // render_world_civic.js), so the whole tree answers, not just the tile
+  // it stands on; the tile itself as the fallback.
+  function _vegUnderCursor(col, row, sx, sy) {
+    if (typeof vegHitAt === 'function') {
+      const w = Camera.screenToWorld(sx, sy), hit = vegHitAt(w.x, w.y);
+      if (hit) return hit;
+    }
+    const e = GridManager.getEntity(col, row);
+    return e && (e.type === T.TREE || e.type === T.BUSH) ? e : null;
+  }
   const CHOP_DURATION = 1.5;  // simulated seconds (scales with fast-forward, frozen while paused)
 
   // Path tool drawing state — click-to-place waypoints, double-click/RMB to confirm
@@ -4108,10 +4141,10 @@ const InputManager = (() => {
       return;
     }
     if (e.button === 2 && !state.selectedTool) {
-      const _te = GridManager.getEntity(col, row);
-      if (_te && (_te.type === T.TREE || _te.type === T.BUSH)) {
+      const _te = _vegUnderCursor(col, row, sx, sy);
+      if (_te) {
         if (DevMode.timeScale > 0) {
-          _chopTarget = { col, row };
+          _chopTarget = { col: _te.col, row: _te.row };
           _te._chopProgress = 0;
         } else {
           showToast('⏸ Unpause to chop', '#c0a020', '#0e0a00', '#605020');
@@ -4348,6 +4381,18 @@ const InputManager = (() => {
     state.hoverCol = col;
     state.hoverRow = row;
 
+    // The wire network under the cursor, set before any branch below returns
+    // so it never sticks on a network the cursor has left. A cable, or a
+    // pole / tower / pylon (whose overhead lines have no cable of their own to
+    // point at), lights up its whole network; a cable strung overhead between
+    // two towers isn't drawn on the ground, so the empty grass there doesn't.
+    {
+      const _hov = GridManager.getEntity(col, row);
+      const _isLine = _hov && ((_hov.type === T.WIRE && !(typeof TowerSpans !== 'undefined' && TowerSpans.hides(_hov)))
+        || _hov.type === T.POLE || _hov.type === T.POWERTOWER || (T.HVPYLON && _hov.type === T.HVPYLON));
+      state.hoverNetworkId = _isLine ? _hov.networkId : -1;
+    }
+
     // Select tool: the rubber band, or the selection being carried.
     if (_selBoxing && _selBoxStart) {
       lastMouseSX = sx; lastMouseSY = sy;
@@ -4396,8 +4441,6 @@ const InputManager = (() => {
       lastMouseSX = sx; lastMouseSY = sy;
       return;
     }
-    const _hov = GridManager.getEntity(col, row);
-    state.hoverNetworkId = (_hov && (_hov.type === T.WIRE || _hov.type === T.POLE || _hov.type === T.POWERTOWER)) ? _hov.networkId : -1;
     const _tool = state.selectedTool;
     const _def  = _tool && _tool !== 'delete' ? EntityDefs[_tool] : null;
     const _w    = _def?.width  || 1;
@@ -4617,15 +4660,15 @@ const InputManager = (() => {
                       && !(_tool === T.WIRE && wouldExceedWireHops(col, row)))));
 
     if (mouseDown && mouseButton === 2 && !rmbDeselected) {
-      const ent = GridManager.getEntity(col, row);
-      if (ent && (ent.type === T.TREE || ent.type === T.BUSH)) {
+      const ent = _vegUnderCursor(col, row, sx, sy);
+      if (ent) {
         // Hold RMB to chop tree — retarget when the drag lands on a
         // different plant. All progress advancement and completion happens
         // once per frame in updateChop() (simulated-time driven, so it's
         // naturally frozen while paused and scales with fast-forward); this
         // handler only tracks which tile is being chopped.
-        if (DevMode.timeScale > 0 && (!_chopTarget || _chopTarget.col !== col || _chopTarget.row !== row)) {
-          _chopTarget = { col, row };
+        if (DevMode.timeScale > 0 && (!_chopTarget || _chopTarget.col !== ent.col || _chopTarget.row !== ent.row)) {
+          _chopTarget = { col: ent.col, row: ent.row };
           ent._chopProgress = 0;
         }
       } else {
@@ -4635,7 +4678,7 @@ const InputManager = (() => {
     }
 
     if (mouseDown && mouseButton === 0) {
-      if ((state.selectedTool === T.POLE || state.selectedTool === T.POWERTOWER || state.selectedTool === T.ROAD || state.selectedTool === T.BRIDGE) && !dragEntity) {
+      if ((state.selectedTool === T.POLE || state.selectedTool === T.POWERTOWER || state.selectedTool === T.HVPYLON || state.selectedTool === T.ROAD || state.selectedTool === T.BRIDGE) && !dragEntity) {
         // Interval drag handled by tryPoleAt / tryRoadAt in game loop — nothing to do here
       } else if ((state.selectedTool === T.WIRE || state.selectedTool === T.PIPE || state.selectedTool === T.UNDERGNDPIPE || state.selectedTool === T.CONVEYOR || state.selectedTool === T.UNDERGNDCONVEYOR || state.selectedTool === T.WATEREXTRACTOR || _WIND_TOOLS.has(state.selectedTool)) && !dragEntity) {
         // Line runs are laid by the game loop on the axis-locked line, with
@@ -5043,9 +5086,9 @@ const InputManager = (() => {
         }
       } else {
         // No movement — treat as a click: open inspector
-        const INSPECTABLE = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.SOLAR, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.PROTECTOR, T.PROTECTOR2, T.PROTECTOR3, T.AQUIFER, T.WATEREXTRACTOR, T.HYDROGENERATOR, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.BATTERY, T.WIRE, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.CONVEYOR, T.COALGENERATOR, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.REFINERY, T.FUELGEN, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.TRUCK, T.ROAD, T.DAM, T.HYDROTURBINE, T.SHAFT, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.MK4RESEARCH, T.MK5RESEARCH, T.ELECTROLYZER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.PIPE, T.UNDERGNDPIPE, T.COALWASTE, T.OILWASTE, T.NUCLEARWASTE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
+        const INSPECTABLE = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.SOLAR, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.PROTECTOR, T.PROTECTOR2, T.PROTECTOR3, T.AQUIFER, T.WATEREXTRACTOR, T.HYDROGENERATOR, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.HVPYLON, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.BATTERY, T.WIRE, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.CONVEYOR, T.COALGENERATOR, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.REFINERY, T.FUELGEN, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.TRUCK, T.ROAD, T.DAM, T.HYDROTURBINE, T.SHAFT, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.MK4RESEARCH, T.MK5RESEARCH, T.ELECTROLYZER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.PIPE, T.UNDERGNDPIPE, T.COALWASTE, T.OILWASTE, T.NUCLEARWASTE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
         if (INSPECTABLE.includes(dragEntity.type)) {
-          const ENTITY_PANEL_TYPES = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.CONVEYOR, T.WATEREXTRACTOR, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.PIPE, T.UNDERGNDPIPE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
+          const ENTITY_PANEL_TYPES = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.HVPYLON, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.CONVEYOR, T.WATEREXTRACTOR, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.PIPE, T.UNDERGNDPIPE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
 
           // A lightning-struck building always opens the entity info panel,
           // whatever it would normally open. The repair button (and "repair
@@ -5820,7 +5863,9 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
 
   function tryPoleAt(col, row) {
     const isTower = state.selectedTool === T.POWERTOWER;
-    const poleInterval = isTower ? 9 : 4;
+    // An HV pylon goes down every full span (hvSpan, 40 tiles): the drag is
+    // locked to one axis, so the next one stands exactly in reach.
+    const poleInterval = state.selectedTool === T.HVPYLON ? (EntityDefs[T.HVPYLON].hvSpan || 40) : isTower ? 9 : 4;
     if (!state._poleLastPlaced) state._poleLastPlaced = { col, row };
     const lp = state._poleLastPlaced;
     const dist = Math.abs(col - lp.col) + Math.abs(row - lp.row);

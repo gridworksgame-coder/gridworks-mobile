@@ -151,7 +151,7 @@ const UraniumSystem = (() => {
   }
 
   return {
-    getScanCost()           { return (typeof Difficulty !== 'undefined' ? Difficulty.price(Math.round(115000 * Math.pow(1.25, uraniumScans))) : Math.round(115000 * Math.pow(1.25, uraniumScans))); },
+    getScanCost()           { return (typeof Difficulty !== 'undefined' ? Difficulty.price(scanPriceLadder(115000, uraniumScans)) : scanPriceLadder(115000, uraniumScans)); },
     isScanUnlocked()        { return Progression.isUnlocked(T.URANIUMSCAN); },
     getScanUnlockProgress() {
       const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
@@ -238,7 +238,7 @@ const SulfurSystem = (() => {
   }
 
   return {
-    getScanCost()     { return (typeof Difficulty !== 'undefined' ? Difficulty.price(Math.round(115000 * Math.pow(1.25, sulfurScans))) : Math.round(115000 * Math.pow(1.25, sulfurScans))); },
+    getScanCost()     { return (typeof Difficulty !== 'undefined' ? Difficulty.price(scanPriceLadder(115000, sulfurScans)) : scanPriceLadder(115000, sulfurScans)); },
     isScanUnlocked()  { return Progression.isUnlocked(T.SULFURSCAN); },
     getTotalScans()   { return sulfurScans; },
     incrementScans()  { sulfurScans++; },
@@ -328,7 +328,7 @@ const LithiumSystem = (() => {
   }
 
   return {
-    getScanCost()     { return (typeof Difficulty !== 'undefined' ? Difficulty.price(Math.round(FIRST_SCAN_COST * Math.pow(1.25, lithiumScans))) : Math.round(FIRST_SCAN_COST * Math.pow(1.25, lithiumScans))); },
+    getScanCost()     { return (typeof Difficulty !== 'undefined' ? Difficulty.price(scanPriceLadder(FIRST_SCAN_COST, lithiumScans)) : scanPriceLadder(FIRST_SCAN_COST, lithiumScans)); },
     isScanUnlocked()  { return Progression.isUnlocked(T.LITHIUMSCAN); },
     // The OUT stub: the tile just outside the bottom row, beside the lithium
     // stockpile — bottom-right by default, bottom-left when flipped with R

@@ -2432,7 +2432,7 @@ const AuroraSystem = (() => {
       }
 
       // Arcs across the transformers.
-      if (intensity >= 0.05) for (const type of [T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.BATTERY, T.POWERTOWER]) {
+      if (intensity >= 0.05) for (const type of [T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.BATTERY, T.POWERTOWER, T.HVPYLON].filter(Boolean)) {
         for (const e of EntityRegistry.getByType(type)) {
           const w = e.width || 1, h = e.height || 1;
           if (e.col + w < cStart || e.col > cEnd || e.row + h < rStart || e.row > rEnd) continue;
@@ -3430,14 +3430,34 @@ const Wildlife = (() => {
         const al = fade * Math.min(1, (1 - age) * 3) * (mk.kind === 'cache' ? 1 : snowA);
         if (al > 0.01) _drawMark(ctx, mk, al);
       }
-      for (const a of animals) {
-        const k = KIND[a.kind], spr = _sprites(a.kind);
-        const moving = a.speed > 0;
-        const f = a.flying ? 2 + (Math.floor(a.anim * 0.6) % 2)
-                : a.kind === 'heron' ? (moving ? Math.floor(a.anim) % 2 : 0)
-                : moving ? Math.floor(a.anim) % k.frames : 0;
-        const al = a.alpha * fade;
-        if (!k.land && moving && !a.flying && a.kind !== 'frog') {      // a wake behind a swimmer
+      // A wake behind a swimmer, on water only. Its arms reach well behind
+      // and out to the sides, so one wading along the bank (a heron, say)
+      // laid its V across the grass. Swimmers with land in reach have their
+      // wakes put down first, together, cut to the water by its own rounded
+      // shoreline (WaterLook.paintOnWater); out in open water a wake is drawn
+      // as it always was. Without the water look, a wake near the bank is
+      // clipped to the water tiles instead.
+      const _swims = a => !KIND[a.kind].land && a.speed > 0 && !a.flying && a.kind !== 'frog';
+      const _wakeR = a => KIND[a.kind].len * 2.1 + 4;   // the arms end ~2.02 lengths back
+      const _landNear = a => {
+        if (typeof WaterSystem === 'undefined') return false;
+        const R = _wakeR(a);
+        for (let r = Math.floor((a.y - R) / TILE); r <= Math.floor((a.y + R) / TILE); r++)
+          for (let c = Math.floor((a.x - R) / TILE); c <= Math.floor((a.x + R) / TILE); c++)
+            if (!WaterSystem.isWater(c, r)) return true;
+        return false;
+      };
+      const _clipToWaterTiles = (g, a) => {
+        const R = _wakeR(a);
+        g.beginPath();
+        for (let r = Math.floor((a.y - R) / TILE); r <= Math.floor((a.y + R) / TILE); r++)
+          for (let c = Math.floor((a.x - R) / TILE); c <= Math.floor((a.x + R) / TILE); c++)
+            if (WaterSystem.isWater(c, r)) g.rect(c * TILE, r * TILE, TILE, TILE);
+        g.clip();
+      };
+      const _wake = (ctx, a, al) => {
+        const k = KIND[a.kind];
+        {
           // A Kelvin-style V, drawn in the swimmer's own frame: each arm a
           // crest with a soft swell under it and a darker trough inside,
           // fading out behind; small transverse ripples roll back between
@@ -3477,6 +3497,24 @@ const Wildlife = (() => {
           ctx.fillStyle = `rgba(250,252,255,${0.4 * sp * al})`;
           for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(x0 + L * 0.08, s * L * 0.2, 0.45, 0, Math.PI * 2); ctx.fill(); }
           ctx.restore();
+        }
+      };
+      const _bankWakes = animals.filter(a => _swims(a) && _landNear(a));
+      const _bankCut = _bankWakes.length > 0 && typeof WaterLook !== 'undefined' && WaterLook.enabled && WaterLook.paintOnWater
+        && WaterLook.paintOnWater(ctx, (g, m, H) => {
+          g.setTransform(m.a * H, m.b * H, m.c * H, m.d * H, m.e * H, m.f * H);
+          for (const a of _bankWakes) _wake(g, a, a.alpha * fade);
+        }, { keep: true, full: true }) === true;
+      for (const a of animals) {
+        const k = KIND[a.kind], spr = _sprites(a.kind);
+        const moving = a.speed > 0;
+        const f = a.flying ? 2 + (Math.floor(a.anim * 0.6) % 2)
+                : a.kind === 'heron' ? (moving ? Math.floor(a.anim) % 2 : 0)
+                : moving ? Math.floor(a.anim) % k.frames : 0;
+        const al = a.alpha * fade;
+        if (_swims(a)) {
+          if (!_bankWakes.includes(a)) _wake(ctx, a, al);
+          else if (!_bankCut) { ctx.save(); _clipToWaterTiles(ctx, a); _wake(ctx, a, al); ctx.restore(); }
         }
         if (a.diving) {                                                   // rings spreading where it went under
           const r = (1 - a.alpha) * k.len * 0.9 + 2;

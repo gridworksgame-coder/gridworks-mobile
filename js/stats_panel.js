@@ -354,6 +354,7 @@ function _renderNetworkSummary(s, order, showSatisfaction) {
   if (!order.length) return `<div style="font-size:9px;color:var(--text-dim);padding:4px 0;">No power networks yet</div>`;
   const netNames = _getNetworkNames();
   const gen  = new Map((s.genSources || []).map(n => [n.netId, n.supply]));
+  const stor = new Map((s.genSources || []).map(n => [n.netId, (n.sources && n.sources.get && n.sources.get('storage') || {}).w || 0]));
   const con  = new Map((s.conSources || []).map(n => [n.netId, n.demand]));
   const peak = _peakPotentialByNetwork();
   const inOrder = new Set(order);
@@ -371,8 +372,12 @@ function _renderNetworkSummary(s, order, showSatisfaction) {
     `<div style="display:flex;justify-content:space-between;font-size:9px;letter-spacing:0.5px;padding:1.5px 0;">
        <span style="color:var(--text-dim);">${label}</span><span style="color:${color};">${value}</span></div>`;
   const html = order.map((netId, i) => {
-    const g = gen.get(netId) || 0, c = con.get(netId) || 0, pk = peak.get(netId) || 0;
-    const sur = g - c;
+    const g0 = gen.get(netId) || 0, c = con.get(netId) || 0, pk = peak.get(netId) || 0;
+    const sur = g0 - c;
+    // What batteries and substations are releasing to cover a shortfall
+    // (Pierce, 2026-12-01: a Surplus of 0 read as "about to fail" when it
+    // was storage making up the gap). Generated is the generators alone.
+    const st = (stor.get(netId) || 0) > 0.05 ? stor.get(netId) : 0, g = g0 - st;
     const surCol = sur > 0 ? '#40c060' : sur < 0 ? '#e04030' : 'var(--text-dim)';
     const cu = cust.get(netId) || { total: 0, powered: 0, satSum: 0 };
     const cuCol = cu.total === 0 ? 'var(--text)' : cu.powered === cu.total ? '#50e890' : cu.powered === 0 ? '#ff5555' : 'var(--text)';
@@ -381,6 +386,7 @@ function _renderNetworkSummary(s, order, showSatisfaction) {
       ${row('Generated', `${formatPower(g, 1)}`, '#f0c040')}
       ${row('Peak Potential', pk > 0 ? `${formatPower(pk, 0)} · ${Math.round(g / pk * 100)}%` : '0 kW')}
       ${row('Consumed', `${formatPower(c, 1)}`)}
+      ${st ? row('Storage Covering', `${formatPower(st, 1)}`, '#50c8ff') : ''}
       ${row('Surplus', `${sur >= 0 ? '+' : ''}${formatPower(sur, 1)}`, surCol)}
       ${row('Consumers', `${cu.powered} / ${cu.total}`, cuCol)}
       ${showSatisfaction ? row('Avg Satisfaction', cu.total ? `${Math.round(cu.satSum / cu.total)}%` : '—') : ''}

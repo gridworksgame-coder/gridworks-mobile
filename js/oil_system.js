@@ -1201,7 +1201,7 @@ const OilSystem = (() => {
       }
     },
 
-    getScanCost()           { return (typeof Difficulty !== 'undefined' ? Difficulty.price(Math.round(47500 * Math.pow(1.25, oilScans))) : Math.round(47500 * Math.pow(1.25, oilScans))); },
+    getScanCost()           { return (typeof Difficulty !== 'undefined' ? Difficulty.price(scanPriceLadder(47500, oilScans)) : scanPriceLadder(47500, oilScans)); },
     isScanUnlocked()        { return Progression.isUnlocked(T.OILSCAN); },
     getScanUnlockProgress() { return Math.min(1, (CoalSystem.getTotalMined?.() || 0) / 30000); },
     getTotalScans()         { return oilScans; },

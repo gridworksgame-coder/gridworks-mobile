@@ -96,7 +96,7 @@ const EntityInfoPanel = (() => {
   // somewhere to go. Mirrors the `_hasWire` gate PowerNetwork applies to the
   // rod's output (see the _rodSurge branch there).
   function _rodWired(e) {
-    const CONDUCTORS = [T.WIRE, T.POLE, T.POWERTOWER];
+    const CONDUCTORS = [T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON];
     for (let r = e.row - 1; r <= e.row + (e.height || 1); r++) {
       for (let c = e.col - 1; c <= e.col + (e.width || 1); c++) {
         // Footprint interior isn't a neighbour — only the ring around it
@@ -396,7 +396,7 @@ const EntityInfoPanel = (() => {
     }
     // Buildings the run brushes against (a neighbour that isn't pipe, belt or wire).
     const beside = new Map();
-    const skip = new Set([T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.WIRE, T.POLE, T.POWERTOWER, T.ROAD, T.TREE, T.BUSH, T.WATER].filter(Boolean));
+    const skip = new Set([T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON, T.ROAD, T.TREE, T.BUSH, T.WATER].filter(Boolean));
     for (const key of net) {
       const [c, r] = key.split(',').map(Number);
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -1147,13 +1147,13 @@ const EntityInfoPanel = (() => {
           if (LightningDamageSystem.repair(e)) buildContent();
         };
       } else if (e._weatherFailed) {
-        const _hasMonitor = hasActiveMonitor();
-        const _base = Progression.isUnlocked(T.COALGENERATOR) ? 150 : 75;
-        const _cost = _hasMonitor ? Math.round(_base*0.75) : _base;
+        // The same income-scaled price as the wire panel (wire_tools.js costPer).
+        const _cost = WireRepairSelector.costPer();
         _repairBtn.style.display = 'block';
         _repairBtn.textContent = `⚡ Repair Cable: $${_cost}`;
         _repairBtn.onclick = () => {
-          if (!Economy.canAfford(_cost)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+          if (!Economy.canAfford(_cost) && !repairOnCredit(e)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+          if (typeof WireRepairSelector !== 'undefined' && e.type === T.WIRE) { WireRepairSelector.repairOne(e); buildContent(); return; }
           Economy.spend(_cost);
           e._weatherFailed = false;
           e.failed = false;
@@ -1165,40 +1165,6 @@ const EntityInfoPanel = (() => {
       } else {
         _repairBtn.style.display = 'none';
         _repairBtn.onclick = null;
-      }
-
-      // "Fix manually" — the splice mini-game (splice_repair.js), a sibling
-      // of "Repair Cable" for an open cable: splice it yourself and a good
-      // splice cuts the price. Created once on first need, then reused.
-      let _fixBtn = document.getElementById('ep-fix-manual-btn');
-      if (!_fixBtn && _repairBtn.parentNode) {
-        _fixBtn = document.createElement('button');
-        _fixBtn.id = 'ep-fix-manual-btn';
-        _fixBtn.className = _repairBtn.className;
-        _fixBtn.style.cssText = _repairBtn.style.cssText;
-        _fixBtn.style.marginTop = '5px';
-        _fixBtn.addEventListener('mousedown', ev => ev.stopPropagation());
-        _repairBtn.parentNode.insertBefore(_fixBtn, _repairBtn.nextSibling);
-      }
-      if (_fixBtn) {
-        if (e._weatherFailed && !e._lightningDamaged && typeof SpliceRepair !== 'undefined') {
-          const _hasMonitor = hasActiveMonitor();
-          const _base = Progression.isUnlocked(T.COALGENERATOR) ? 150 : 75;
-          const _cost = _hasMonitor ? Math.round(_base*0.75) : _base;
-          _fixBtn.style.display = 'block';
-          _fixBtn.style.cursor = 'pointer';
-          _fixBtn.style.color = '#6cb8ff';
-          _fixBtn.style.borderColor = '#2a5a8a';
-          _fixBtn.style.background = '#06121f';
-          _fixBtn.textContent = `🛠 Fix manually: save up to $${Math.round(_cost * 0.5)}`;
-          _fixBtn.onclick = () => {
-            if (!Economy.canAfford(Math.round(_cost * 0.5))) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
-            SpliceRepair.open(e, _cost, () => buildContent());
-          };
-        } else {
-          _fixBtn.style.display = 'none';
-          _fixBtn.onclick = null;
-        }
       }
 
       // "Repair all nearby" — a sibling of the single-repair button above,
@@ -2344,6 +2310,29 @@ const EntityInfoPanel = (() => {
         row('Footprint',  `${e.width || _td.width}×${e.height || _td.height} tiles`, 'dim'),
         row('Cost',       e._waterFooting ? `${formatMoney(_paid)} (incl. ${formatMoney(WaterBuild.TOWER_FOOTING)} footings)` : formatMoney(_paid), 'dim'),
         ...(e._waterFooting ? [row('Placement', 'On concrete footings in water', 'dim')] : []),
+      );
+      if (e.networkId >= 0 && typeof GridAnalyzer !== 'undefined') body.appendChild(GridAnalyzer.buttonFor(e.networkId));
+    }
+    // ── HV Transmission Pylon: its overhead lines (PowerNetwork.hvLinks) ─
+    else if (e.type === T.HVPYLON) {
+      const _hd = EntityDefs[T.HVPYLON];
+      const _hv = PowerNetwork.hvLinks(), _to = _hv.of.get(e) || [];
+      const _struck = !!e._lightningDamaged;
+      titleEl.textContent = _hd.label;
+      titleEl.style.color = _hd.glowColor;
+      statusEl.textContent = _struck ? 'STRUCK' : e.powered ? 'LIVE' : 'UNPOWERED';
+      statusEl.className   = `ep-status ${!_struck && e.powered ? 'good' : 'bad'}`;
+      let _longest = 0;
+      for (const [a, b, d] of _hv.pairs) if (a === e || b === e) _longest = Math.max(_longest, d);
+      section(
+        row('Function',  `Overhead line, up to ${_hd.hvSpan} tiles a span`, 'dim'),
+        row('Lines',     _to.length ? `${_to.length} to other pylon${_to.length > 1 ? 's' : ''} · longest ${Math.round(_longest)} tiles`
+                                    : `None: no pylon within ${_hd.hvSpan} tiles`, _to.length ? 'good' : 'warn'),
+        ...(_struck ? [row('Circuit', 'Open: struck by lightning, the line is cut here', 'bad')] : []),
+        row('Feeds in',  'Cable to any side, as for any building', 'dim'),
+        row('Upkeep',    `-$${_hd.upkeep}/s`, 'bad'),
+        row('Footprint', `${e.width || _hd.width}×${e.height || _hd.height} tiles`, 'dim'),
+        row('Cost',      formatMoney(e._paid !== undefined ? e._paid : _hd.cost), 'dim'),
       );
       if (e.networkId >= 0 && typeof GridAnalyzer !== 'undefined') body.appendChild(GridAnalyzer.buttonFor(e.networkId));
     }

@@ -103,10 +103,10 @@ const LagProbe = (() => {
       const SYS = [
         ['HUD hidden (like F9)',        false, () => { document.head.appendChild(hudStyle); return () => hudStyle.remove(); }],
         ['game paused',                 false, () => { const prev = DevMode.timeScale; DevMode.setTimeScale(0); return () => DevMode.setTimeScale(prev); }],
-        ['resolution 50%',              false, () => { const prev = RenderScale.get(); RenderScale.set(0.5); return () => RenderScale.set(prev); }],
+        ['resolution 50%',              false, () => { const prev = RenderScale.user ? RenderScale.user() : RenderScale.get(); RenderScale.set(0.5); return () => RenderScale.set(prev); }],
         ['no entities + HUD hidden',    true,  () => { document.head.appendChild(hudStyle); return () => hudStyle.remove(); }],
         ['no entities + paused',        true,  () => { const prev = DevMode.timeScale; DevMode.setTimeScale(0); return () => DevMode.setTimeScale(prev); }],
-        ['no entities + res 50%',       true,  () => { const prev = RenderScale.get(); RenderScale.set(0.5); return () => RenderScale.set(prev); }],
+        ['no entities + res 50%',       true,  () => { const prev = RenderScale.user ? RenderScale.user() : RenderScale.get(); RenderScale.set(0.5); return () => RenderScale.set(prev); }],
         ['baseline (after those)',      false, () => () => {}],
       ];
       for (const [label, noEnt, apply] of SYS) {

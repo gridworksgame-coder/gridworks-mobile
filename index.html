@@ -6235,6 +6235,16 @@ window.addEventListener('pointerdown', e => {
           <button type="button" data-gfx="low">Low</button>
         </div>
       </div>
+      <div class="options-row" id="opt-uiscale-row" style="display:none" title="Makes the menus, panels, buttons and text bigger or smaller. The map itself stays the same size.">
+        <label class="options-label">UI Scale</label>
+        <div class="opt-seg" id="opt-uiscale-seg">
+          <button type="button" data-ui="0.8">80%</button>
+          <button type="button" data-ui="1">100%</button>
+          <button type="button" data-ui="1.15">115%</button>
+          <button type="button" data-ui="1.3">130%</button>
+          <button type="button" data-ui="1.5">150%</button>
+        </div>
+      </div>
       <div class="options-row" title="Draws the world at a fraction of the screen's pixels and stretches the finished frame back up. Lower is a softer picture for a much higher frame rate; the biggest single win on laptop/integrated graphics, where filling pixels, not the game logic, is what costs.">
         <label class="options-label">Resolution</label>
         <div class="opt-seg" id="opt-resolution-seg">
@@ -6543,7 +6553,7 @@ window.addEventListener('pointerdown', e => {
     <span class="ach-badge">!</span>
   </button>
   <button id="btn-trucks" title="Truck status">
-    🚚
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle"><path d="M2.5 15.5v-9h11v9"/><path d="M13.5 9h4l3.5 3.6v2.9"/><path d="M5 15.5h0.5M9 15.5h6M19 15.5h2"/><circle cx="7.2" cy="16.6" r="1.9"/><circle cx="17.2" cy="16.6" r="1.9"/></svg>
   </button>
   <!-- Blueprints button — hidden until MK3 Research Station is placed. In
        the side stack between trucks and drones; it keeps its hotbar id and

@@ -3,75 +3,133 @@
    Wire repair selector and wire inspector overlay.
    ═══════════════════════════════════════════════════════════════════ */
 
-// Repairs every storm-opened wire on the map in one go. It used to open a
-// window of its own (the fault count, the bill and a Repair All button) on
-// top of the wire's panel, so a repair was two windows and two clicks. Now
-// the wire panel's own button starts it: the bill is on that button, the
-// work takes REPAIR_DURATION, and the button shows the progress.
+// Paid cable repairs send a crew (Pierce, 2026-12-01: an instant paid
+// repair left no reason to splice by hand). The cable stays open, and
+// everything past it dark, until the crew gets there: CREW_HOURS of game
+// time. "Fix manually" (the splice mini-game, splice_repair.js) is the way
+// to have it back at once. Repair Cable dispatches one crew, Repair All
+// Faults one to every open cable; the panel button shows the progress.
 const WireRepairSelector = (() => {
-  let _selected = new Set();
-  let _repairing = false;
-  let _repairProgress = 0; // game-seconds accumulated, scaled by DevMode.timeScale
-  let _lastTickTime = 0;   // wall-clock anchor, used only to measure frame delta
-  const REPAIR_DURATION = 8; // game seconds (now scales with fast-forward)
+  const CREW_HOURS = 0.75;               // game hours a crew takes to arrive and repair
+  const _crews = new Set();              // cables with a crew on the way
+  let _lastTickTime = 0;                 // wall-clock anchor, used only to measure frame delta
 
-  function costPer() {
-    const base = Progression.isUnlocked(T.COALGENERATOR) ? 150 : 75;
-    return hasActiveMonitor() ? Math.round(base*0.75) : base;
+  function crewSecs() {
+    const h = (typeof DayNight !== 'undefined' && DayNight.secondsPerGameHour) ? DayNight.secondsPerGameHour() : 50;
+    return CREW_HOURS * h;
   }
+  // A cable repair costs REPAIR_INCOME_SECS of the city's gross income,
+  // REPAIR_MIN at least, to the nearest $50 (Pierce, 2026-12-01: a flat
+  // $75-150 was nothing once a city earned hundreds a second, so the
+  // splice's discount meant nothing either). Priced off _incRef, which
+  // rises with income at once but eases down over INC_EASE game seconds,
+  // so a blackout (gross falls as customers go dark) doesn't make the
+  // repair cheap just when it is needed. A Monitoring Station: −25%.
+  const REPAIR_INCOME_SECS = 15, REPAIR_MIN = 500, INC_EASE = 120;
+  let _incRef = 0;
+  function _trackIncome(dt) {
+    const inc = Math.max(0, (typeof Economy !== 'undefined' && Economy.income) || 0);
+    _incRef = inc >= _incRef ? inc : _incRef + (inc - _incRef) * Math.min(1, dt / INC_EASE);
+  }
+  function costPer() {
+    const inc = Math.max(_incRef, Math.max(0, (typeof Economy !== 'undefined' && Economy.income) || 0));
+    const raw = inc * REPAIR_INCOME_SECS * (hasActiveMonitor() ? 0.75 : 1);
+    return Math.max(REPAIR_MIN, Math.round(raw / 50) * 50);   // the floor holds with a Monitoring Station too
+  }
+  const _needs = (e) => e._weatherFailed && !(e._crewLeft > 0);
   function failedCount() {
     let n = 0;
-    for (const e of EntityRegistry.getByType(T.WIRE)) if (e._weatherFailed) n++;
+    for (const e of EntityRegistry.getByType(T.WIRE)) if (_needs(e)) n++;
     return n;
   }
   // What repairing every fault on the map would cost right now.
   function totalCost() { return costPer() * failedCount(); }
 
-  // Pays for and starts the repair of every failed wire. False if there is
-  // nothing to repair, one is already under way, or the money is not there.
-  function repairAll() {
-    if (_repairing) return false;
-    _selected.clear();
-    for (const e of EntityRegistry.getByType(T.WIRE)) if (e._weatherFailed) _selected.add(e);
-    if (_selected.size === 0) return false;
-    const total = costPer() * _selected.size;
-    if (!Economy.canAfford(total)) { _selected.clear(); showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return false; }
-    Economy.spend(total);
-    _repairing = true;
-    _repairProgress = 0;
+  // A crew to each cable (already paid for).
+  function dispatch(list) {
+    const s = crewSecs();
+    for (const e of list) { e._crewLeft = s; e._crewTotal = s; _crews.add(e); }
     _lastTickTime = performance.now();
-    showToast(`🔧 Repairing ${_selected.size} cable${_selected.size!==1?'s':''}... (${total.toLocaleString()})`, '#c06020', '#100800', '#503010');
+  }
+  // A cable loaded from a save with a crew still on the way.
+  function adopt(e) { if (e && e._crewLeft > 0) _crews.add(e); }
+
+  // Pays for and sends a crew to one open cable. False if it needs none or
+  // the money is not there.
+  function repairOne(e) {
+    if (!e || !_needs(e)) return false;
+    const cost = costPer();
+    if (!Economy.canAfford(cost) && !repairOnCredit(e)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return false; }
+    Economy.spend(cost);
+    dispatch([e]);
+    showToast(`🔧 Crew dispatched: cable back in ~${_fmt(crewSecs())}`, '#c06020', '#100800', '#503010');
     return true;
   }
 
+  // Pays for and sends a crew to every open cable without one. False if
+  // there is nothing to repair or the money is not there.
+  function repairAll() {
+    const list = [];
+    for (const e of EntityRegistry.getByType(T.WIRE)) if (_needs(e)) list.push(e);
+    if (!list.length) return false;
+    const total = costPer() * list.length;
+    // missed-maintenance faults may be repaired on credit (economy.js)
+    if (!Economy.canAfford(total) && !list.every(repairOnCredit)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return false; }
+    Economy.spend(total);
+    dispatch(list);
+    showToast(`🔧 ${list.length} crew${list.length !== 1 ? 's' : ''} dispatched ($${total.toLocaleString()}): cables back in ~${_fmt(crewSecs())}`, '#c06020', '#100800', '#503010');
+    return true;
+  }
+
+  function _fmt(s) {
+    return typeof ConstructionSystem !== 'undefined' && ConstructionSystem.formatSecs ? ConstructionSystem.formatSecs(s) : `${Math.ceil(s)}s`;
+  }
+  function _clear(e) {
+    e._crewLeft = undefined; e._crewTotal = undefined;
+    e._weatherFailed = false; e.failed = false;
+    // Replacing the cable puts the fire on it out, so it stops passing it along.
+    LightningDamageSystem.clearWireFire?.(e);
+  }
+
   function tick() {
-    if (!_repairing) return;
     const now = performance.now();
     const frameDt = (now - _lastTickTime) / 1000;
     _lastTickTime = now;
     // Real seconds → game seconds via the current speed multiplier, same as
-    // every other timed system. At 0× (paused) progress simply holds.
+    // every other timed system. At 0× (paused) the crews hold.
     const speed = (typeof DevMode !== 'undefined') ? DevMode.timeScale : 1;
-    _repairProgress += frameDt * speed;
-    if (_repairProgress >= REPAIR_DURATION) {
-      // Replacing the cable puts the fire on it out — so a bulk repair
-      // also stops that stretch of line passing the fire along.
-      _selected.forEach(e => { e._weatherFailed = false; e.failed = false;
-                               LightningDamageSystem.clearWireFire?.(e); });
+    const dt = Math.min(frameDt, 0.5) * speed;
+    _trackIncome(dt);
+    if (!_crews.size) return;
+    const all = EntityRegistry.all();
+    let done = 0;
+    for (const e of [..._crews]) {
+      if (!all.has(e)) continue;                       // on the other world (a contract trip): held
+      if (!e._weatherFailed) { e._crewLeft = undefined; e._crewTotal = undefined; _crews.delete(e); continue; }   // fixed some other way
+      e._crewLeft -= dt;
+      if (e._crewLeft <= 0) { _clear(e); _crews.delete(e); done++; }
+    }
+    if (done) {
       PowerNetwork.recomputeWireHops();
       if (typeof GridBreakWatch !== 'undefined') GridBreakWatch.noteChanged();
-      showToast(`✅ All cables repaired`, '#40c060', '#001408', '#0a4020');
-      _repairing = false;
-      _repairProgress = 0;
-      _selected.clear();
+      showToast(done === 1 ? '✅ Crew finished: cable repaired' : `✅ Crews finished: ${done} cables repaired`, '#40c060', '#001408', '#0a4020');
     }
   }
 
+  // Across every crew out: how far along the slowest one is.
+  function progress() {
+    let worst = 1;
+    for (const e of _crews) if (e._crewTotal > 0) worst = Math.min(worst, 1 - Math.max(0, e._crewLeft) / e._crewTotal);
+    return _crews.size ? worst : 0;
+  }
+
   return {
-    repairAll, tick, costPer, failedCount, totalCost,
-    isRepairing: () => _repairing,
-    progress: () => _repairing ? Math.min(1, _repairProgress / REPAIR_DURATION) : 0,
-    has: (e) => _selected.has(e),
+    repairOne, repairAll, dispatch, adopt, tick, costPer, failedCount, totalCost, crewSecs,
+    isRepairing: () => _crews.size > 0,
+    progress,
+    has: (e) => !!e && e._crewLeft > 0,
+    crewLeft: (e) => (e && e._crewLeft > 0) ? e._crewLeft : 0,
+    fmt: _fmt,
   };
 })();
 
@@ -163,6 +221,7 @@ const WireInspector = (() => {
       <div class="wp-row"><span class="wp-label">Generators</span><span class="wp-val">${s.generators}</span></div>
       <div class="wp-row"><span class="wp-label">Consumers</span><span class="wp-val">${s.consumers}</span></div>
       ${target._weatherFailed ? `<hr class="wp-divider"><div class="wp-row"><span class="wp-label" style="color:#ff4020">⚡ FAULT</span><span class="wp-val bad">Weather damage</span></div>` : ''}
+      ${typeof SpliceRepair !== 'undefined' && SpliceRepair.toughLeft(target) > 0 ? `<div class="wp-row"><span class="wp-label" style="color:#f0c040">🛡 Reinforced</span><span class="wp-val" style="color:#f0c040">${WireRepairSelector.fmt(SpliceRepair.toughLeft(target))} left</span></div>` : ''}
     `;
     }
 
@@ -176,24 +235,73 @@ const WireInspector = (() => {
       _rb.addEventListener('click', e => {
         e.stopPropagation();
         if (!target || !target._weatherFailed || WireRepairSelector.has(target)) return;
-        const _cost = WireRepairSelector.costPer();
-        if (!Economy.canAfford(_cost)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
-        Economy.spend(_cost);
-        target._weatherFailed = false;
-        target.failed = false;
-        LightningDamageSystem.clearWireFire?.(target);
-        PowerNetwork.recomputeWireHops();
-        if (typeof GridBreakWatch !== 'undefined') GridBreakWatch.noteChanged();
-        showToast('✅ Cable repaired', '#40c060', '#001408', '#0a4020');
-        refresh();
+        if (WireRepairSelector.repairOne(target)) refresh();
       });
       panel().appendChild(_rb);
     }
-    if (target._weatherFailed && !WireRepairSelector.has(target)) {
-      _rb.textContent = `⚡ Repair Cable: $${WireRepairSelector.costPer()}`;
-      _rb.style.display = 'block';
+    if (target._weatherFailed && WireRepairSelector.has(target)) {
+      // Paid for: the crew is on the way, and the button counts them in.
+      _rb.textContent = `🔧 Crew on the way: ~${WireRepairSelector.fmt(WireRepairSelector.crewLeft(target))}`;
+      _rb.style.display = 'block'; _rb.style.opacity = '0.6'; _rb.style.cursor = 'default';
+    } else if (target._weatherFailed) {
+      _rb.textContent = `⚡ Repair Cable: $${WireRepairSelector.costPer()} · crew ~${WireRepairSelector.fmt(WireRepairSelector.crewSecs())}`;
+      _rb.style.display = 'block'; _rb.style.opacity = '1'; _rb.style.cursor = 'pointer';
     } else {
       _rb.style.display = 'none';
+    }
+
+    // "Fix manually": the splice mini-game (splice_repair.js), beside Repair
+    // Cable. A click on a cable opens this panel, so the button lives here
+    // (Pierce, 2026-12-01). A good splice cuts the price.
+    let _fb = document.getElementById('wp-fix-manual-btn');
+    if (!_fb) {
+      _fb = document.createElement('button');
+      _fb.id = 'wp-fix-manual-btn';
+      _fb.style.cssText = 'width:calc(100% - 16px);margin:2px 8px 4px;padding:6px;background:#06121f;border:1px solid #2a5a8a;color:#6cb8ff;font-family:monospace;font-size:10px;cursor:pointer;border-radius:3px;';
+      _fb.addEventListener('mousedown', e => e.stopPropagation());
+      panel().insertBefore(_fb, _rb.nextSibling);
+    }
+    const _struck = !!target._lightningDamaged && !!LightningDamageSystem.isCable?.(target) && !target._irreparable
+                  && !LightningDamageSystem.isRepairing(target) && !!LightningDamageSystem.finishRepair;
+    if (typeof SpliceRepair !== 'undefined' && !WireRepairSelector.has(target)
+        && (_struck || (target._weatherFailed && !target._lightningDamaged))) {
+      const _cost = _struck ? LightningDamageSystem.repairCost(target) : WireRepairSelector.costPer();
+      _fb.textContent = `🛠 Fix manually: back now · save up to $${Math.round(_cost * 0.5)}`;
+      _fb.style.display = 'block';
+      _fb.onclick = (e) => {
+        e.stopPropagation();
+        if (!Economy.canAfford(Math.round(_cost * 0.5))) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+        SpliceRepair.open(target, _cost, () => refresh());
+      };
+    } else {
+      _fb.style.display = 'none';
+      _fb.onclick = null;
+    }
+
+    // "Splice them all": every open cable in one run, nearest first, the
+    // discount growing with each splice landed in a row (splice_repair.js).
+    let _sb = document.getElementById('wp-splice-run-btn');
+    if (!_sb) {
+      _sb = document.createElement('button');
+      _sb.id = 'wp-splice-run-btn';
+      _sb.style.cssText = 'width:calc(100% - 16px);margin:2px 8px 4px;padding:6px;background:#06121f;border:1px solid #2a5a8a;color:#6cb8ff;font-family:monospace;font-size:10px;cursor:pointer;border-radius:3px;';
+      _sb.addEventListener('mousedown', e => e.stopPropagation());
+      panel().insertBefore(_sb, _fb.nextSibling);
+    }
+    // Shown on any cable or pole's panel while something is open, the way
+    // Repair All Faults is (Pierce, 2026-12-01): when this cable is the open
+    // one, "Fix manually" above covers it alone, so the run needs a second.
+    const _run = typeof SpliceRepair !== 'undefined' && SpliceRepair.runList ? SpliceRepair.runList(target) : [];
+    const _selfFix = _fb.style.display === 'block';
+    if (_run.length >= (_selfFix ? 2 : 1)) {
+      _sb.textContent = _run.length === 1
+        ? `🛠 Fix manually (1 open cable): save up to $${Math.round(_run[0].cost * 0.5).toLocaleString()}`
+        : `🛠 Splice them all (${_run.length}): streak bonus up to +20%`;
+      _sb.style.display = 'block';
+      _sb.onclick = (e) => { e.stopPropagation(); SpliceRepair.openRun(_run, () => refresh()); };
+    } else {
+      _sb.style.display = 'none';
+      _sb.onclick = null;
     }
 
     // Repair-all-faults shortcut, shown regardless of whether this specific
@@ -212,14 +320,16 @@ const WireInspector = (() => {
       });
       panel().appendChild(_rab);
     }
-    const _failedCount = _countFailedWires();
-    if (WireRepairSelector.isRepairing()) {
-      _rab.textContent = `🔧 Repairing… ${Math.round(WireRepairSelector.progress() * 100)}%`;
-      _rab.style.display = 'block'; _rab.style.opacity = '0.6'; _rab.style.cursor = 'default';
-    } else if (_failedCount > (target._weatherFailed ? 1 : 0)) {
-      // (On a failed wire with no other fault, Repair Wire above is the same thing.)
+    // Open cables with no crew yet: the bill. Otherwise, while crews are
+    // out, the button is their progress.
+    const _failedCount = WireRepairSelector.failedCount();
+    if (_failedCount > (target._weatherFailed && !WireRepairSelector.has(target) ? 1 : 0)) {
+      // (On a failed wire with no other fault, Repair Cable above is the same thing.)
       _rab.textContent = `⚡ Repair All Faults (${_failedCount}): $${WireRepairSelector.totalCost().toLocaleString()}`;
       _rab.style.display = 'block'; _rab.style.opacity = '1'; _rab.style.cursor = 'pointer';
+    } else if (WireRepairSelector.isRepairing()) {
+      _rab.textContent = `🔧 Crews out… ${Math.round(WireRepairSelector.progress() * 100)}%`;
+      _rab.style.display = 'block'; _rab.style.opacity = '0.6'; _rab.style.cursor = 'default';
     } else {
       _rab.style.display = 'none';
     }

@@ -767,7 +767,9 @@
           const Cam = gameGlobal('Camera'), GM = gameGlobal('GridManager'), T = gameGlobal('T');
           const TL = gameGlobal('TILE') || 40, r = cv.getBoundingClientRect();
           const w = Cam.screenToWorld(one.x - r.left, one.y - r.top);
-          ent = GM.getEntity(Math.floor(w.x / TL), Math.floor(w.y / TL));
+          // the plant drawn under the finger (its crown too), as the chop uses
+          const vh = gameGlobal('vegHitAt');
+          ent = (typeof vh === 'function' && vh(w.x, w.y)) || GM.getEntity(Math.floor(w.x / TL), Math.floor(w.y / TL));
           if (ent && (ent.type === T.TREE || ent.type === T.BUSH)) prog = ent._chopProgress || 0;
           else ent = null;
         } catch (_) { ent = null; }

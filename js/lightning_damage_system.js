@@ -580,7 +580,9 @@ const LightningDamageSystem = (() => {
       // the one building the player neither placed nor can protect before
       // Lightning Rods unlock.
       const area = (e.width || 1) * (e.height || 1);
-      const w = (e.type === T.GOVBUILDING ? Math.min(area, CITY_HALL_MAX_AREA) : area) * TerrainSystem.lightningMult(e);
+      // An HV pylon is the tallest steel for miles: three times its footprint.
+      const tall = e.type === T.HVPYLON ? 3 : 1;
+      const w = (e.type === T.GOVBUILDING ? Math.min(area, CITY_HALL_MAX_AREA) : area) * tall * TerrainSystem.lightningMult(e);
       total += w;
       list.push({ e, w });
     }
@@ -803,7 +805,7 @@ const LightningDamageSystem = (() => {
     if (opts.noNotify) return true;
 
     const name = e.businessName || e.def.label || 'Building';
-    const isTower = e.type === T.POWERTOWER;
+    const isTower = e.type === T.POWERTOWER || e.type === T.HVPYLON;
 
     // A direct strike gets its own card, tagged by tile, so a second bolt
     // stacks a second card instead of being swallowed by the first — push()
@@ -813,7 +815,7 @@ const LightningDamageSystem = (() => {
       const tag = `lightningstrike-${e.col},${e.row}`;
       NotificationStack.push({
         icon: '⚡',
-        title: isTower ? 'Power Tower Struck' : 'Lightning Strike',
+        title: isTower ? (e.type === T.HVPYLON ? 'HV Pylon Struck' : 'Power Tower Struck') : 'Lightning Strike',
         message: isTower ? `${name} open circuit: can split the grid. Click to jump`
                          : `${name} knocked offline: click to jump / repair`,
         color: '#ff4020',
@@ -4038,6 +4040,8 @@ const LightningDamageSystem = (() => {
     countDamaged, rodsCovering, protectionAt, getStrikeChance,
     repairSeconds, isRepairing, repairProgress,
     repairNearby, nearbyDamaged, nearbyRepairCost,
+    // The splice mini-game (splice_repair.js) mends a struck cable on the spot.
+    finishRepair: (e) => _finishRepair(e), isCable: isWire,
     REPAIR_ALL_RADIUS,
     surgeWatts, getTotalSurge, attachRepairUI,
     hasSeenRainstorm: () => _seenRainstorm,
