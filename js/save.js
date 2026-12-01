@@ -606,6 +606,12 @@ const SaveSystem = (() => {
     if (e._constructing) o._build = [e._buildDone || 0, e._buildTotal || 0, e._siteKW ?? null];
     if ((v = e._paid) !== undefined) o._paid = v;
     if ((v = e._lightningDamaged || undefined) !== undefined) o._lightningDamaged = v;
+    // An open cable (storm, overload in a storm, fire, smoke, geomagnetic,
+    // maintenance) stays open until repaired, so it has to survive a reload
+    // (Pierce, 2026-12-01: reloading put the grid back for free). A burning
+    // one keeps its fire.
+    if (e._weatherFailed) o._wf = [e._faultCause || null, e._faultEvent || null];
+    if (e._wireOnFire) o._wfire = e._wireBurnLeft ?? null;
     if ((v = e._fireOut          || undefined) !== undefined) o._fireOut = v;
     if ((v = e._strikesAbsorbed  || undefined) !== undefined) o._strikesAbsorbed = v;
     if ((v = e._repairRemaining  || undefined) !== undefined) o._repairRemaining = v;
@@ -2500,6 +2506,12 @@ const SaveSystem = (() => {
         }
         if (s._paid             !== undefined) entity._paid             = s._paid;
         if (s._lightningDamaged !== undefined) entity._lightningDamaged = s._lightningDamaged;
+        if (s._wf) {
+          entity._weatherFailed = true; entity.failed = true;
+          if (s._wf[0]) entity._faultCause = s._wf[0];
+          if (s._wf[1] != null) entity._faultEvent = s._wf[1];
+        }
+        if (s._wfire !== undefined) { entity._wireOnFire = true; entity._wireFireT = 0; if (s._wfire != null) entity._wireBurnLeft = s._wfire; }
         if (s._fireOut          !== undefined) entity._fireOut          = s._fireOut;
         if (s._strikesAbsorbed  !== undefined) entity._strikesAbsorbed  = s._strikesAbsorbed;
         if (s._repairRemaining  !== undefined) entity._repairRemaining  = s._repairRemaining;
