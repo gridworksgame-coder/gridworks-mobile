@@ -1554,8 +1554,12 @@ const ZoneLife = (() => {
   const _tunnelFade = (e) => TunnelPortal.fade(e);
   const END_FADE = 28;            // px over which traffic fades at a connector road's end
   const _mergeFade = (e) => Math.max(0, Math.min(1, 1 - e / 24));
+  // Spray where a car drives through standing water (PuddleSystem.sprayEmit):
+  // only close enough in to see it, and only while there is any water about.
+  const _sprayOn = () => typeof PuddleSystem !== 'undefined' && PuddleSystem.sprayEmit && Camera.zoom >= 0.5 && (PuddleSystem.soak() > 0.1 || PuddleSystem.flood() > 0.01);
   function _drawTraffic(ctx, base, sim, list, t, dark, detail, vx0, vy0, vx1, vy1) {
     const H = TILE / 2;
+    const spray = sim.spray || (sim.spray = []), wetOn = _sprayOn();
     for (const v of list) {
       if (v.dead || v.x < vx0 || v.x > vx1 || v.y < vy0 || v.y > vy1) continue;
       if (_excl.length && _inExcl(v.x, v.y)) continue;
@@ -1594,7 +1598,14 @@ const ZoneLife = (() => {
         drawVehicle(ctx, base, v.x, v.y, v.kind, v.ang, v.k, t, a, dark, detail, 1, fx);
         ctx.restore();
       } else drawVehicle(ctx, base, v.x, v.y, v.kind, v.ang, v.k, t, a, dark, detail, 1, fx);
+      if (wetOn && !inT && !outT && a > 0.5) {
+        const dt = v._spT === undefined ? 0 : t - v._spT, spd = dt > 0 ? Math.hypot(v.x - v._spX, v.y - v._spY) / dt : 0;
+        const V = VEH[v.kind];
+        if (V) PuddleSystem.sprayEmit(spray, v.x, v.y, v.ang, spd, V.len, V.wid, dt);
+      }
+      v._spT = t; v._spX = v.x; v._spY = v.y;
     }
+    if (spray.length) PuddleSystem.sprayDraw(ctx, spray, t);
   }
 
   // Step and draw one zone rect's traffic.
@@ -2136,6 +2147,7 @@ const ZoneLife = (() => {
     return run.horiz ? [al, run.mid + q] : [run.mid + q, al];
   }
 
+  let _roadSprayT;
   function renderRoads(ctx, t, cStart, cEnd, rStart, rEnd) {
     if (typeof EntityRegistry === 'undefined') return;
     const lv = typeof GfxQuality !== 'undefined' ? GfxQuality.level() : 2;
@@ -2145,6 +2157,8 @@ const ZoneLife = (() => {
     const runs = _roadRunsNow();
     if (!runs.length) return;
     const T = TILE;
+    const wetOn = _sprayOn(), sprDt = _roadSprayT === undefined ? 0 : t - _roadSprayT;
+    _roadSprayT = t;
     const detail = Camera.zoom > 0.35;
     const density = lv === 2 ? 1 : lv === 1 ? 0.85 : 0.7;
     let budget = lv === 2 ? 400 : lv === 1 ? 300 : 200;
@@ -2192,11 +2206,15 @@ const ZoneLife = (() => {
         if (a <= 0) continue;
         if (--budget < 0) break;
         const [x2, y2] = _roadPoint(run, (u + 2) % run.P);
-        drawVehicle(ctx, base, x, y, pickKind(ROAD_KINDS, _hash(vk, 4)), Math.atan2(y2 - y, x2 - x), vk, t, a, dark, detail, ROAD_SCALE);
+        const kind = pickKind(ROAD_KINDS, _hash(vk, 4)), ang = Math.atan2(y2 - y, x2 - x);
+        drawVehicle(ctx, base, x, y, kind, ang, vk, t, a, dark, detail, ROAD_SCALE);
+        if (wetOn && a > 0.5) { const V = VEH[kind]; if (V) PuddleSystem.sprayEmit(_roadSpray, x, y, ang, speed, V.len * ROAD_SCALE, V.wid * ROAD_SCALE, sprDt); }
       }
     }
+    if (_roadSpray.length) PuddleSystem.sprayDraw(ctx, _roadSpray, t);
     ctx.globalAlpha = 1;
   }
+  const _roadSpray = [];
 
   // _dev: the figure painters, for drawing them on their own from the console.
   // How busy a zone's streets are right now, 0..1: the hour's activity and

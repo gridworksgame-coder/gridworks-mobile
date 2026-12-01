@@ -421,6 +421,12 @@ const TruckSystem = (() => {
       q.x += q.vx * dt; q.y += q.vy * dt;
       q.vx *= 1 - Math.min(1, 2.5 * dt); q.vy *= 1 - Math.min(1, 2.5 * dt);
     }
+    // Spray through standing water (PuddleSystem.sprayEmit): sheets off the
+    // front tyres, mist and a wake off the back, drips as it comes out.
+    // Anywhere it drives, road or not. Heading: _angle 0 faces north, the
+    // spray's 0 faces east.
+    if (typeof PuddleSystem !== 'undefined' && PuddleSystem.sprayEmit && (PuddleSystem.soak() > 0.1 || PuddleSystem.flood() > 0.01))
+      PuddleSystem.sprayEmit(e._spray || (e._spray = []), e._wx + TILE / 2, e._wy + TILE * 1.5, e._angle - Math.PI / 2, speed, 100, 32, dt);
     if (typeof GfxQuality !== 'undefined' && GfxQuality.level && GfxQuality.level() === 0) return;
     const driven = _driven === e;
     const running = (driven || e._patrolling || e._haulState || e._refuelTarget) && (e._fuel ?? 1) > 0;
@@ -1668,6 +1674,9 @@ const TruckSystem = (() => {
       ctx.rotate(e._angle);
       TruckSystem.drawTruckBody(ctx, e, t, z);
       ctx.restore();
+      if (e._spray && e._spray.length && typeof PuddleSystem !== 'undefined') {   // its spray through standing water, in world units
+        ctx.save(); ctx.translate(-cam.x * z, -cam.y * z); ctx.scale(z, z); PuddleSystem.sprayDraw(ctx, e._spray, t); ctx.restore();
+      }
       _drawFx(ctx, cam, e, 0);
     },
 

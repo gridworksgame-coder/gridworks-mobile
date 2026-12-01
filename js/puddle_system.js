@@ -264,6 +264,78 @@ const PuddleSystem = (() => {
   const LIGHT = -2.25;      // where the light comes from: up and to the left, the same for every puddle
   const LX = Math.cos(LIGHT), LY = Math.sin(LIGHT);
 
+  // ── The waterline as a vector outline ─────────────────────────────
+  // (2026-12-01, Pierce: "edges of puddles/floods blurry at all zoom
+  // levels".) The baked images are small and drawn up to size, so an edge
+  // taken from their pixels is soft: two screen pixels at the least, ten
+  // or more zoomed right in. Instead the waterline is traced from the same
+  // field the bake works from (marching squares, where it crosses `lvl`),
+  // smoothed into curves and kept in world units, and the water is clipped
+  // to it as it is drawn: a clean anti-aliased shore at any zoom, at no
+  // cost per frame beyond the clip. The bakes reach a little past the line
+  // so the clip, not their pixels, makes the edge; the dark wet lip is a
+  // fine line stroked along it.
+  //   f: the field, w x h samples at pixel centres; outside it counts as dry.
+  //   ox, oy, inv: world position of sample (0,0)'s corner, world units per sample.
+  function contour(f, w, h, lvl, ox, oy, inv) {
+    const W2 = w + 2, adj = new Map(), pt = new Map();
+    const val = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? -1 : f[y * w + x] - lvl;
+    // Edge ids: horizontal edge from sample (x,y) to (x+1,y) and vertical from (x,y) to (x,y+1), x,y from -1.
+    const hid = (x, y) => ((y + 1) * W2 + (x + 1)) * 2, vid = (x, y) => ((y + 1) * W2 + (x + 1)) * 2 + 1;
+    const at = (id, x0, y0, f0, x1, y1, f1) => {
+      if (pt.has(id)) return;
+      const u = f0 / (f0 - f1);
+      pt.set(id, [ox + (x0 + (x1 - x0) * u + 0.5) * inv, oy + (y0 + (y1 - y0) * u + 0.5) * inv]);
+    };
+    const link = (a, b) => { const la = adj.get(a); if (la) la.push(b); else adj.set(a, [b]); const lb = adj.get(b); if (lb) lb.push(a); else adj.set(b, [a]); };
+    // Rows of signs, two at a time, so each sample is read once per row pair.
+    for (let y = -1; y < h; y++) {
+      for (let x = -1; x < w; x++) {
+        const a = val(x, y), b = val(x + 1, y), c = val(x + 1, y + 1), d = val(x, y + 1);
+        const ia = a > 0, ib = b > 0, ic = c > 0, id = d > 0;
+        if (ia === ib && ib === ic && ic === id) continue;
+        const eT = hid(x, y), R = vid(x + 1, y), B = hid(x, y + 1), L = vid(x, y);
+        if (ia !== ib) at(eT, x, y, a, x + 1, y, b);
+        if (ib !== ic) at(R, x + 1, y, b, x + 1, y + 1, c);
+        if (id !== ic) at(B, x, y + 1, d, x + 1, y + 1, c);
+        if (ia !== id) at(L, x, y, a, x, y + 1, d);
+        const n = (ia !== ib) + (ib !== ic) + (id !== ic) + (ia !== id);
+        if (n === 2) {
+          const e = [];
+          if (ia !== ib) e.push(eT); if (ib !== ic) e.push(R); if (id !== ic) e.push(B); if (ia !== id) e.push(L);
+          link(e[0], e[1]);
+        } else {                                   // a saddle: cut off the corners unlike the middle
+          const mid = (a + b + c + d) > 0;
+          if (ia !== mid) link(L, eT); if (ib !== mid) link(eT, R);
+          if (ic !== mid) link(R, B); if (id !== mid) link(B, L);
+        }
+      }
+    }
+    if (!adj.size) return null;
+    // Walk the links into closed loops, each smoothed through its midpoints.
+    const path = new Path2D(), seen = new Set();
+    for (const start of adj.keys()) {
+      if (seen.has(start)) continue;
+      const loop = [];
+      let prev = -1, cur = start;
+      while (cur !== undefined && !seen.has(cur)) {
+        seen.add(cur); loop.push(pt.get(cur));
+        const nb = adj.get(cur), next = nb[0] !== prev ? nb[0] : nb[1];
+        prev = cur; cur = next;
+      }
+      const n = loop.length;
+      if (n < 3) continue;
+      const m0 = [(loop[n - 1][0] + loop[0][0]) / 2, (loop[n - 1][1] + loop[0][1]) / 2];
+      path.moveTo(m0[0], m0[1]);
+      for (let i = 0; i < n; i++) {
+        const p = loop[i], q = loop[(i + 1) % n];
+        path.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+      }
+      path.closePath();
+    }
+    return path;
+  }
+
   // ── Puddles, baked ────────────────────────────────────────────────
   // A puddle is a hollow: how deep each point of it lies, from its middle
   // out to its rim (a wobbling, tilted oval, fixed per puddle), roughened
@@ -358,10 +430,10 @@ const PuddleSystem = (() => {
         md[k] = 255 - (255 - c[0]) * a; md[k + 1] = 255 - (255 - c[1]) * a; md[k + 2] = 255 - (255 - c[2]) * a;
       }
       if (p.wet <= 0.02) continue;
-      // The water, and the lip just outside it.
-      if (d > -0.5) {
-        const edge = Math.min(1, d + 0.5);
-        const al = edge * (0.4 + 0.6 * Math.min(1, Math.max(0, d) / SH));
+      // The water, reaching a little past its line: the clip to the traced
+      // waterline (see contour) makes the edge, and strokes the lip.
+      if (d > -2.5) {
+        const al = 0.4 + 0.6 * Math.min(1, Math.max(0, d) / SH);
         // Brighter toward a shore that faces the light (the slope points
         // into the water, so the shore faces against it).
         const face = Math.max(0, -(gx * LX + gy * LY) / gl);
@@ -370,13 +442,11 @@ const PuddleSystem = (() => {
         bd[k + 1] = n.sky[1] + (n.edge[1] - n.sky[1]) * b;
         bd[k + 2] = n.sky[2] + (n.edge[2] - n.sky[2]) * b;
         bd[k + 3] = al * wA * 255;
-      } else if (d > -1.6) {
-        bd[k] = n.lip[0]; bd[k + 1] = n.lip[1]; bd[k + 2] = n.lip[2];
-        bd[k + 3] = 0.4 * (1 - Math.abs(d + 1.05) / 0.6) * 255;
       }
     }
     s.bg.putImageData(_img, 0, 0);
     s.mg.putImageData(_mimg, 0, 0);
+    s.path = p.wet > 0.02 ? contour(D, N, N, tw, p.x - ext, p.y - ext, 1 / q) : null;
     return s;
   }
 
@@ -655,16 +725,19 @@ const PuddleSystem = (() => {
       wg.globalCompositeOperation = 'source-over';
       wg.clearRect(bx0, by0, bw, bh);
       // The flood's sheets, as baked (their shallows already thinned).
-      if (fc) { wg.globalAlpha = pl.floodA * fade; lay(wg, fc.body, fc.bw, fc.bh); }
+      const clipTo = path => { wg.save(); wg.setTransform(m.a, m.b, m.c, m.d, m.e, m.f); wg.clip(path, 'evenodd'); wg.setTransform(1, 0, 0, 1, 0, 0); };
+      if (fc && fc.path) { clipTo(fc.path); wg.globalAlpha = pl.floodA * fade; lay(wg, fc.body, fc.bw, fc.bh); wg.restore(); }
       // The puddles, as baked.
       if (nw) {
         wg.globalAlpha = 1;
         for (const p of vis) {
           if (p.wet < 0.02) continue;
           const sp = SPR.get(p);
-          if (!sp) continue;
+          if (!sp || !sp.path) continue;
           const e = sp.ext;
+          clipTo(sp.path);
           wg.drawImage(sp.body, 0, 0, sp.N, sp.N, m.a * p.x + m.e - e * zd, m.d * p.y + m.f - e * zd, 2 * e * zd, 2 * e * zd);
+          wg.restore();
         }
       }
       // Over all of it (atop, so only where there is water): flood water
@@ -691,10 +764,23 @@ const PuddleSystem = (() => {
       wg.globalAlpha = pl.blueA; wg.fillStyle = pl.blue; wg.fillRect(bx0, by0, bw, bh);
       // The flood's waterline, as baked: its lip and the foam riding it.
       wg.globalCompositeOperation = 'source-over';
-      if (fc) {
-        wg.globalAlpha = fade;
-        lay(wg, fc.shore, fc.bw, fc.bh);
+      if (fc && fc.path) {
+        clipTo(fc.path); wg.globalAlpha = fade; lay(wg, fc.shore, fc.bw, fc.bh); wg.restore();
       }
+      // The dark wet lip where water meets ground: a fine line along each
+      // traced waterline, a pixel and a bit wide at any zoom.
+      wg.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+      wg.lineWidth = 1.3 / zd; wg.lineJoin = 'round'; wg.strokeStyle = pl.lip;
+      if (fc && fc.path) { wg.globalAlpha = 0.42 * fade; wg.stroke(fc.path); }
+      if (nw) {
+        // a puddle the flood has risen over has no shore of its own: its lip is kept off the flood
+        wg.save();
+        if (fc && fc.path) { const dry = new Path2D(); dry.rect(vx0 - TILE, vy0 - TILE, vx1 - vx0 + 2 * TILE, vy1 - vy0 + 2 * TILE); dry.addPath(fc.path); wg.clip(dry, 'evenodd'); }
+        wg.globalAlpha = 0.42;
+        for (const p of vis) { if (p.wet < 0.02) continue; const sp = SPR.get(p); if (sp && sp.path) wg.stroke(sp.path); }
+        wg.restore();
+      }
+      wg.setTransform(1, 0, 0, 1, 0, 0);
       wg.globalCompositeOperation = 'source-over';
       // Onto the ground.
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -929,7 +1015,7 @@ const PuddleSystem = (() => {
       md[k] = mr; md[k + 1] = mg; md[k + 2] = mb;
       // The shore: the lip just outside the waterline, the foam across it.
       if (d > -LIP - 1 && d < FOAM + 1) {
-        const lipA = d < 0 ? Math.max(0, 1 - Math.abs(d + LIP * 0.5) / (LIP * 0.5 + 0.5)) * 0.9 : 0;
+        const lipA = 0;   // the lip is stroked along the traced waterline (see contour)
         const wx = fx0 + (x + 0.5) * inv, wy = fy0 + (y + 0.5) * inv;
         const clot = vnoise(wx * 2.6, wy * 2.6, 41) * 0.65 + vnoise(wx * 7, wy * 7, 43) * 0.35;
         const band = 1 - Math.abs(d - FOAM * 0.3) / (FOAM + 0.6);
@@ -945,9 +1031,8 @@ const PuddleSystem = (() => {
       // The surface: thin over the shallows, thick out in the deep; the sky
       // in it, brightening toward a shore that faces the light (the slope
       // points into the water, so the shore faces against it).
-      if (d > -0.5) {
-        const edge = Math.min(1, d + 0.5);
-        const a = edge * (0.4 + 0.6 * Math.min(1, Math.max(0, d) / SHALLOW));
+      if (d > -2.5) {                                    // past the line: the clip makes the edge
+        const a = 0.4 + 0.6 * Math.min(1, Math.max(0, d) / SHALLOW);
         const face = Math.max(0, -(gx * LX + gy * LY) / gl);
         const b = face * Math.max(0, 1 - Math.max(0, d) / BAND) * 0.85;
         bd[k]     = n.sky[0] + (n.edge[0] - n.sky[0]) * b;
@@ -959,6 +1044,7 @@ const PuddleSystem = (() => {
     FC.body._g.putImageData(FC.body._img, 0, 0);
     FC.shore._g.putImageData(FC.shore._img, 0, 0);
     FC.mul._g.putImageData(FC.mul._img, 0, 0);
+    FC.path = contour(V, W, H, 0, FC.x0, FC.y0, 1 / q);
   }
 
   // A pattern laid on the world: `tex` world units per texel, shifted by
@@ -1019,8 +1105,213 @@ const PuddleSystem = (() => {
     return _L;
   }
 
+  // ── Is there standing water here? ─────────────────────────────────
+  // How deep the water at world point (x, y) is, 0 (dry) .. 1 (deep flood),
+  // for the vehicles' spray. A puddle counts where its traced waterline says
+  // (see contour); the flood by the tile's own level, as its sheets are drawn.
+  let _hitG = null;
+  function waterAt(x, y) {
+    if (stain < 0.005 && floodK <= 0.01) return 0;
+    let d = 0;
+    if (floodK > 0.01 && typeof GridManager !== 'undefined') {
+      const c = Math.floor(x / TILE), r = Math.floor(y / TILE);
+      if (c > 0 && r > 0 && c < COLS - 1 && r < ROWS - 1) {
+        let v = Math.round(floodK * FLOOD_LVL / LVL_STEP) * LVL_STEP - tileLow(c, r);
+        const e = GridManager.getEntity(c, r);
+        if (e && e.type === T.ROAD) v += ROAD_LOW;
+        else if (e && e.type !== T.WATER && !THROUGH.has(e.type)) v = -1;
+        if (v > 0 && !govTile(c, r)) d = Math.min(1, 0.45 + v / 0.03);
+      }
+    }
+    if (d < 1 && water > 0.005) {
+      if (!_hitG) _hitG = document.createElement('canvas').getContext('2d');
+      const span = CELL * TILE, cx = Math.floor(x / span), cy = Math.floor(y / span);
+      for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+        const spots = cells.get(i + ',' + j);
+        if (!spots) continue;
+        for (const p of spots) {
+          if (p.wet < 0.02 || Math.abs(x - p.x) > p.r * 1.75 || Math.abs(y - p.y) > p.r * 1.75) continue;
+          const sp = SPR.get(p);
+          if (sp && sp.path && _hitG.isPointInPath(sp.path, x, y, 'evenodd')) d = Math.max(d, 0.2 + 0.45 * p.wet);
+        }
+      }
+    }
+    return d;
+  }
+
+  // ── Spray off vehicles driving through water ───────────────────────
+  // (2026-12-01, Pierce: "add effects to cars driving through puddles/
+  // floods when they're on roads, same for the trucks ... realistic".)
+  // What a tyre does to standing water, seen from above:
+  //   plume  — each front tyre pushes up a white bow wave that peels off
+  //            outward and back in a feathered fan, longer and whiter the
+  //            faster it goes and the deeper the water;
+  //   drops  — the fan breaks into drops that arc up and fall back beside
+  //            and behind it;
+  //   mist   — at speed, a fine spray kicked up off the back tyres hangs
+  //            behind it and thins out;
+  //   wake   — each tyre leaves a V of ripples, two lines angled back and
+  //            out, drifting apart and fading on the water behind it;
+  //   rings  — some of the bigger drops ring the water where they land;
+  //   drips  — for a moment after it comes out, the tyres shed a few drops.
+  // Nothing is kept on the vehicle; the spray lives in a list the caller
+  // owns (one per traffic pass, one per truck) in world units, stepped and
+  // drawn with the vehicles so a building in front still hides it.
+  //   sprayEmit(list, x, y, ang, speed, len, wid, dt): ang is the heading
+  //     (0 = +x), speed in world px a second, len / wid the vehicle's size.
+  //   sprayDraw(ctx, list, t): in the world transform; steps it too.
+  // Gravity scales with the vehicle (gv), so a drop's flight takes as long
+  // off a car as off a truck, its height in proportion.
+  const SPRAY_MAX = 900, GRAV = 320;
+  function sprayEmit(list, x, y, ang, speed, len, wid, dt) {
+    if (!(dt > 0) || dt > 0.2) return;
+    const s = wid / 8, ca = Math.cos(ang), sa = Math.sin(ang);
+    const at = (lx, ly) => [x + lx * ca - ly * sa, y + lx * sa + ly * ca];
+    const fwl = at(len * 0.32, -wid * 0.5), fwr = at(len * 0.32, wid * 0.5), rwl = at(-len * 0.32, -wid * 0.5), rwr = at(-len * 0.32, wid * 0.5);
+    const dF = Math.max(waterAt(fwl[0], fwl[1]), waterAt(fwr[0], fwr[1]));
+    const dR = Math.max(waterAt(rwl[0], rwl[1]), waterAt(rwr[0], rwr[1]));
+    list.wetT = Math.max(0, (list.wetT || 0) - dt);
+    const R = Math.random;
+    if (dF <= 0 && dR <= 0) {
+      // just out of the water: drips off the tyres, a moment
+      if (list.wetT > 0 && list.length < SPRAY_MAX && R() < dt * 14 * list.wetT) {
+        const w = R() < 0.5 ? rwl : rwr;
+        list.push({ k: 0, x: w[0], y: w[1], z: 1.2 * s, vx: -ca * speed * 0.1, vy: -sa * speed * 0.1, vz: 4 * s, a: 0, l: 0.35, r: 0.2 * s, gv: GRAV * s });
+      }
+      return;
+    }
+    list.wetT = 1;
+    const v = Math.min(2.2, speed / (40 * s)), vk = Math.min(1.4, v);   // ~1 at a brisk town speed
+    if (list.length >= SPRAY_MAX) return;
+    if (dF > 0 && v > 0.12) {
+      // the bow wave off each front tyre (lives a frame or two; the ones
+      // just left behind trail it into a smear, as a real plume does)
+      for (const [w, side] of [[fwl, -1], [fwr, 1]])
+        list.push({ k: 4, x: w[0], y: w[1], z: 0, vx: 0, vy: 0, vz: 0, a: 0, l: 0.12, r: wid * 0.5, side, ang, p: Math.min(1, vk * (0.35 + 0.75 * dF)) });
+      // drops thrown off it
+      const rate = (16 + 44 * dF) * Math.min(1.6, v * v) * s * 0.6;
+      for (const [w, side] of [[fwl, -1], [fwr, 1]]) {
+        let n = rate * dt; n = Math.floor(n) + (R() < n % 1 ? 1 : 0);
+        for (let i = 0; i < n && list.length < SPRAY_MAX; i++) {
+          const out = (10 + 14 * R()) * vk * (0.6 + dF) * s, up = (18 + 16 * R()) * vk * (0.5 + dF) * s;
+          const fw = speed * (0.15 + 0.35 * R());
+          list.push({ k: 0, x: w[0] + (R() - 0.5) * 0.8 * s, y: w[1] + (R() - 0.5) * 0.8 * s, z: 0.3 * s,
+            vx: ca * fw - sa * side * out, vy: sa * fw + ca * side * out, vz: up, a: 0, l: 0.9, r: (0.16 + 0.16 * R()) * s, gv: GRAV * s });
+        }
+      }
+    }
+    // fine mist off the back tyres at speed
+    if (dR > 0 && v > 0.55) {
+      let n = (6 + 14 * dR) * (v - 0.5) * s * 0.5 * dt; n = Math.floor(n) + (R() < n % 1 ? 1 : 0);
+      for (let i = 0; i < n && list.length < SPRAY_MAX; i++) {
+        const w = R() < 0.5 ? rwl : rwr;
+        list.push({ k: 1, x: w[0] - ca * 1.5 * s, y: w[1] - sa * 1.5 * s, z: 1.2 * s, vx: -ca * speed * 0.25 + (R() - 0.5) * 10 * s, vy: -sa * speed * 0.25 + (R() - 0.5) * 10 * s,
+          vz: (4 + 8 * R()) * s, a: 0, l: 0.7 + 0.5 * R(), r: (1.2 + R()) * s, gv: GRAV * s });
+      }
+    }
+    // the wake: a ripple line off the outside of each rear tyre, angled back
+    // and out; laid down every few px of travel, they make the V's arms
+    list.wakeD = (list.wakeD || 0) + speed * dt;
+    if (list.wakeD > 3.4 * s && dR > 0 && speed > 4) {
+      list.wakeD = 0;
+      for (const [w, side] of [[rwl, -1], [rwr, 1]])
+        list.push({ k: 2, x: w[0] - sa * side * 0.4 * s, y: w[1] + ca * side * 0.4 * s, z: 0, vx: -sa * side * (5 + 4 * vk) * s, vy: ca * side * (5 + 4 * vk) * s, vz: 0,
+          a: 0, l: 0.85 + 0.45 * dR, r: wid * 0.16, side, ang, g: (0.9 + 0.6 * vk) * s, p: Math.min(1, 0.4 + 0.6 * dR) });
+    }
+  }
+  function sprayDraw(ctx, list, t) {
+    if (!list || !list.length) return;
+    const dt = list.t === undefined ? 0 : Math.max(0, Math.min(0.1, t - list.t));
+    list.t = t;
+    const dark = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
+    const night = dark > 0.5;
+    const dropC = night ? '160,178,204' : '236,242,246', mistC = night ? '120,138,164' : '228,234,240', foamC = night ? '150,166,190' : '244,247,250';
+    const zoom = typeof Camera !== 'undefined' ? Camera.zoom : 1;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const q = list[i];
+      q.a += dt;
+      if (q.k === 0 || q.k === 1) {
+        q.vz -= (q.gv || GRAV) * (q.k === 1 ? 0.08 : 1) * dt;
+        const drag = 1 - Math.min(1, (q.k === 1 ? 2.2 : 0.9) * dt);
+        q.vx *= drag; q.vy *= drag; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+        if (q.k === 0 && q.z <= 0) {       // landed: the bigger ones ring the water
+          if (q.r > 0.5 && Math.random() < 0.15 && waterAt(q.x, q.y) > 0) list.push({ k: 3, x: q.x, y: q.y, z: 0, vx: 0, vy: 0, vz: 0, a: 0, l: 0.5, r: q.r * 0.8 });
+          list[i] = list[list.length - 1]; list.pop(); continue;
+        }
+      } else if (q.k === 2) {
+        q.x += q.vx * dt; q.y += q.vy * dt; const d = 1 - Math.min(1, 1.6 * dt); q.vx *= d; q.vy *= d;
+      }
+      if (q.a >= q.l) { list[i] = list[list.length - 1]; list.pop(); }
+    }
+    const u = q => q.a / q.l;
+    ctx.save();
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+    // On the water: the wake's ripple lines (a bright crest and a dark trough
+    // behind it), then the drops' rings.
+    for (const q of list) {
+      if (q.k !== 2) continue;
+      const f = u(q), a = q.p * 0.55 * (1 - f) * Math.min(1, q.a * 10);
+      const half = q.r + q.g * q.a * 6;                      // the line lengthens as it spreads
+      const dir = q.ang + Math.PI - q.side * 0.62;           // back and out
+      const dx = Math.cos(dir) * half, dy = Math.sin(dir) * half;
+      // kept to the water: a line that has drifted out over dry ground is not drawn
+      if (!(q.chk > q.a)) { q.chk = q.a + 0.15; q.wet = waterAt(q.x + dx * 0.6, q.y + dy * 0.6) > 0; }
+      if (!q.wet) continue;
+      const nx = -Math.sin(q.ang) * q.side, ny = Math.cos(q.ang) * q.side;   // outward
+      const lw = Math.max(0.5 / zoom, q.r * 0.2);
+      ctx.strokeStyle = `rgba(14,20,28,${(a * 0.45).toFixed(3)})`; ctx.lineWidth = lw * 1.4;
+      ctx.beginPath(); ctx.moveTo(q.x - dx * 0.2 - nx * lw * 1.4, q.y - dy * 0.2 - ny * lw * 1.4); ctx.lineTo(q.x + dx - nx * lw * 1.4, q.y + dy - ny * lw * 1.4); ctx.stroke();
+      ctx.strokeStyle = `rgba(${dropC},${a.toFixed(3)})`; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(q.x - dx * 0.2, q.y - dy * 0.2); ctx.lineTo(q.x + dx, q.y + dy); ctx.stroke();
+    }
+    for (const q of list) {
+      if (q.k !== 3) continue;
+      const f = u(q), a = 0.35 * (1 - f);
+      ctx.strokeStyle = `rgba(${dropC},${a.toFixed(3)})`; ctx.lineWidth = Math.max(0.3 / zoom, q.r * 0.3);
+      ctx.beginPath(); ctx.ellipse(q.x, q.y, q.r * (1 + 4 * f), q.r * (1 + 4 * f) * 0.8, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    // The bow waves: a feathered white fan peeling off each front tyre,
+    // outward and back, foam at its root.
+    for (const q of list) {
+      if (q.k !== 4) continue;
+      const f = u(q), a = q.p * (1 - f) * 0.9, Lp = q.r * (0.6 + 1.1 * q.p), W = q.r * (0.25 + 0.45 * q.p);
+      const dir = q.ang + Math.PI - q.side * 0.95;           // the fan's axis: well out to the side, a little back
+      const cx = Math.cos(dir), cy = Math.sin(dir), px = -cy, py = cx;
+      const tipX = q.x + cx * Lp, tipY = q.y + cy * Lp - Lp * 0.18 * q.p;   // lifted a touch: it rises as it peels
+      const g = ctx.createLinearGradient(q.x, q.y, tipX, tipY);
+      g.addColorStop(0, `rgba(${foamC},${(0.7 * a).toFixed(3)})`); g.addColorStop(0.45, `rgba(${foamC},${(0.35 * a).toFixed(3)})`); g.addColorStop(1, `rgba(${foamC},0)`);
+      ctx.fillStyle = g; ctx.beginPath();
+      ctx.moveTo(q.x - px * W * 0.25, q.y - py * W * 0.25);
+      ctx.quadraticCurveTo(q.x + cx * Lp * 0.5 - px * W, q.y + cy * Lp * 0.5 - py * W, tipX, tipY);
+      ctx.quadraticCurveTo(q.x + cx * Lp * 0.5 + px * W * 0.6, q.y + cy * Lp * 0.5 + py * W * 0.6, q.x + px * W * 0.25, q.y + py * W * 0.25);
+      ctx.closePath(); ctx.fill();
+    }
+    // The mist, then the drops in the air (a dot, drawn out a little along
+    // its flight, and its faint shadow on the water under it).
+    for (const q of list) {
+      if (q.k !== 1) continue;
+      const f = u(q), rr = q.r * (1 + 2.5 * f), a = 0.2 * (1 - f) * Math.min(1, q.a * 8), y = q.y - q.z * 0.7;
+      const g = ctx.createRadialGradient(q.x, y, 0, q.x, y, rr);
+      g.addColorStop(0, `rgba(${mistC},${a.toFixed(3)})`); g.addColorStop(1, `rgba(${mistC},0)`);
+      ctx.fillStyle = g; ctx.fillRect(q.x - rr, y - rr, rr * 2, rr * 2);
+    }
+    for (const q of list) {
+      if (q.k !== 0) continue;
+      const a = 0.9 * (1 - u(q) * 0.4), y = q.y - q.z * 0.7, rr = Math.max(0.35 / zoom, q.r);
+      if (q.z > 0.5) { ctx.fillStyle = `rgba(0,0,0,${(0.1 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(q.x, q.y, rr * 0.8, 0, Math.PI * 2); ctx.fill(); }
+      const sp = Math.hypot(q.vx, q.vy - q.vz * 0.7) + 1e-6, st = Math.min(rr * 1.6, sp * 0.008);
+      const ex = (q.vx / sp) * st, ey = ((q.vy - q.vz * 0.7) / sp) * st;
+      ctx.fillStyle = `rgba(${dropC},${a.toFixed(3)})`;
+      ctx.beginPath(); ctx.ellipse(q.x, y, rr + st, rr, Math.atan2(ey, ex), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   return {
     render,
+    waterAt,
+    sprayEmit,
+    sprayDraw,
     count: () => _vis.length,      // puddles drawn last frame
     // Dev: where the biggest puddles in view are, [x, y, size] in world units.
     devBiggest: n => _vis.filter(p => p.wet > 0.02).sort((a, b) => b.size - a.size).slice(0, n || 3).map(p => [Math.round(p.x), Math.round(p.y), Math.round(p.size)]),
