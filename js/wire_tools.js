@@ -18,9 +18,23 @@ const WireRepairSelector = (() => {
     const h = (typeof DayNight !== 'undefined' && DayNight.secondsPerGameHour) ? DayNight.secondsPerGameHour() : 50;
     return CREW_HOURS * h;
   }
+  // A cable repair costs REPAIR_INCOME_SECS of the city's gross income,
+  // REPAIR_MIN at least, to the nearest $50 (Pierce, 2026-12-01: a flat
+  // $75-150 was nothing once a city earned hundreds a second, so the
+  // splice's discount meant nothing either). Priced off _incRef, which
+  // rises with income at once but eases down over INC_EASE game seconds,
+  // so a blackout (gross falls as customers go dark) doesn't make the
+  // repair cheap just when it is needed. A Monitoring Station: −25%.
+  const REPAIR_INCOME_SECS = 15, REPAIR_MIN = 500, INC_EASE = 120;
+  let _incRef = 0;
+  function _trackIncome(dt) {
+    const inc = Math.max(0, (typeof Economy !== 'undefined' && Economy.income) || 0);
+    _incRef = inc >= _incRef ? inc : _incRef + (inc - _incRef) * Math.min(1, dt / INC_EASE);
+  }
   function costPer() {
-    const base = Progression.isUnlocked(T.COALGENERATOR) ? 150 : 75;
-    return hasActiveMonitor() ? Math.round(base*0.75) : base;
+    const inc = Math.max(_incRef, Math.max(0, (typeof Economy !== 'undefined' && Economy.income) || 0));
+    const raw = inc * REPAIR_INCOME_SECS * (hasActiveMonitor() ? 0.75 : 1);
+    return Math.max(REPAIR_MIN, Math.round(raw / 50) * 50);   // the floor holds with a Monitoring Station too
   }
   const _needs = (e) => e._weatherFailed && !(e._crewLeft > 0);
   function failedCount() {
@@ -81,11 +95,12 @@ const WireRepairSelector = (() => {
     const now = performance.now();
     const frameDt = (now - _lastTickTime) / 1000;
     _lastTickTime = now;
-    if (!_crews.size) return;
     // Real seconds → game seconds via the current speed multiplier, same as
     // every other timed system. At 0× (paused) the crews hold.
     const speed = (typeof DevMode !== 'undefined') ? DevMode.timeScale : 1;
     const dt = Math.min(frameDt, 0.5) * speed;
+    _trackIncome(dt);
+    if (!_crews.size) return;
     const all = EntityRegistry.all();
     let done = 0;
     for (const e of [..._crews]) {

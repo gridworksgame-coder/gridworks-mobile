@@ -1147,9 +1147,8 @@ const EntityInfoPanel = (() => {
           if (LightningDamageSystem.repair(e)) buildContent();
         };
       } else if (e._weatherFailed) {
-        const _hasMonitor = hasActiveMonitor();
-        const _base = Progression.isUnlocked(T.COALGENERATOR) ? 150 : 75;
-        const _cost = _hasMonitor ? Math.round(_base*0.75) : _base;
+        // The same income-scaled price as the wire panel (wire_tools.js costPer).
+        const _cost = WireRepairSelector.costPer();
         _repairBtn.style.display = 'block';
         _repairBtn.textContent = `⚡ Repair Cable: $${_cost}`;
         _repairBtn.onclick = () => {
