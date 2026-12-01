@@ -8807,8 +8807,14 @@ function _indTreesOver(e, px, py, key, L) {
   const im0 = IndArt.get('ind_' + key + '_tr'); if (!im0) return;
   const im = _indOverImage(key, im0, L);
   const F = _indFrame(e, px, py);
-  if (e.powered === false) { ctx.save(); ctx.filter = 'brightness(0.58)'; F.draw(im, L.rect); ctx.restore(); }
-  else F.draw(im, L.rect);
+  // Only as far south as the lot's own front edge: an awning or canopy
+  // reaching out over the pavement hid the people on it (it is drawn over
+  // everything, so it covered the street's people too).
+  ctx.save();
+  ctx.beginPath(); ctx.rect(px - 1e5, py - 1e5, F.W + 2e5, F.H + 1e5); ctx.clip();
+  if (e.powered === false) ctx.filter = 'brightness(0.58)';
+  F.draw(im, L.rect);
+  ctx.restore();
 }
 // Called at the top of renderIndustrial, inside dispatchScaledRender's
 // ctx.scale(width, height): undoes it (as _commNative does) so the sprite
@@ -10048,7 +10054,11 @@ function _indSlArt(e, px, py, t, L, base) {
   { const [x0, x1, y, z0, z1] = L.atm; _indWin(P, [x0 + 0.15, x1 - 0.15, y, z0, z1], on ? `rgba(120,235,190,${(0.55 + 0.2 * Math.sin(t * 3.1)).toFixed(2)})` : '#101410'); }
   L.kiosks.forEach(([x, y, z], i) => { const [kx, ky] = P(x, y, z); ctx.fillStyle = open ? '#a8e0f0' : '#2a3440'; ctx.fillRect(kx - 0.15 * M, ky - 0.08 * M, 0.3 * M, 0.16 * M); });
   if (open && _indCarsReady()) { const [yIn, yOut] = L.laneY; L.lanes.forEach((x, i) => { const u = (t * 0.05 + i * 0.5) % 1, y = u < 0.25 ? yIn - 3 + u / 0.25 * 3 : u < 0.6 ? yIn : yIn + (u - 0.6) / 0.4 * (yOut - yIn + 3);
-    _indCar(F, x - 0.9, y, 90, (Math.floor(t * 0.05 + i * 0.5) + i * 3) % 7);
+    // Pulling away, a car goes in under the canopy: cut it at the canopy's
+    // front edge (the y = -1 ground line), or it drove up across the canopy
+    // roof and the bank's own (Pierce, 2026-11-29).
+    { const [, cutY] = P(0, -1, 0); ctx.save(); ctx.beginPath(); ctx.rect(-1e5, cutY, 2e5, 1e5); ctx.clip();
+      _indCar(F, x - 0.9, y, 90, (Math.floor(t * 0.05 + i * 0.5) + i * 3) % 7); ctx.restore(); }
     if (u >= 0.3 && u < 0.55) { const f = (u - 0.3) / 0.25, [tx, ty] = P(x - 0.4, yIn + 0.6 + Math.sin(f * Math.PI) * 0.3, 2.4 - f * 1.5); ctx.fillStyle = '#e0e8f0'; ctx.fillRect(tx - 0.05 * M, ty - 0.08 * M, 0.1 * M, 0.16 * M); } }); }
   if (open && _indCarsReady()) [0, 1].forEach(i => _indCar(F, -4 + i * 2.6, L.lot[0], 90, i + 2));
   ctx.restore();

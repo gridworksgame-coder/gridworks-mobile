@@ -1370,8 +1370,9 @@ const EntityDefs = {
     throughput:  0,
     cost:        32500,
     income:      0,
-    width:       3,
-    height:      3,
+    // 5×5 (was 3×3, Pierce 2026-11-29): centred on its deposit like the MK2.
+    width:       5,
+    height:      5,
   },
   [T.PUMPJACK2]: {
     label:       'Pump Jack MK2',
@@ -1383,8 +1384,8 @@ const EntityDefs = {
     throughput:  0,
     cost:        60000,
     income:      0,
-    width:       4,
-    height:      4,
+    width:       6,    // was 4×4 (Pierce 2026-11-29)
+    height:      6,
     mk2:         true,
   },
   [T.SOLIDSTORAGE]: {

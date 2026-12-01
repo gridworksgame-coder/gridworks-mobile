@@ -970,7 +970,7 @@ const InspectionPanel = (() => {
         {
           type: T.BEACON,
           name: 'Communications Beacon',
-          desc: '5×6 transmitter. Puts your grid on the map. Draws 3 kW on standby; run a sweep from its panel to go looking for contract work, that draws 12 kW and takes anywhere from a couple of hours to three days to turn something up. Unlocks at 150 kW generated.',
+          desc: '5×6 transmitter. Puts your grid on the map. Draws 3 kW on standby; run a sweep from its panel to go looking for contract work, that draws 12 kW and takes anywhere from a couple of hours to three days to turn something up. Unlocks at 125 kW generated.',
           cost: 0,
           getProgress() {
             return { current: Math.floor(PowerNetwork.stats.totalGenerated), target: 150, unit: 'W generated' };

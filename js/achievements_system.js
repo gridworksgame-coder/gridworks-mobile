@@ -425,6 +425,9 @@ const AchievementsSystem = (() => {
         }
       }
 
+      // Several can be met in the same tick (a first customer often lands
+      // two or three at once): one chime for them all, not one each.
+      let chimed = false;
       for (const def of DEFS) {
         if (unlocked.has(def.id)) continue;
         let met = false;
@@ -433,7 +436,7 @@ const AchievementsSystem = (() => {
           unlocked.add(def.id);
           window.GridworksDesktop?.steam?.unlock(def.id).catch(() => {});
           showAchievementToast(def);
-          SFX.achievement();
+          if (!chimed) { SFX.achievement(); chimed = true; }
           const btn = document.getElementById('btn-achievements');
           if (btn) btn.classList.add('has-new');
           renderPanel();

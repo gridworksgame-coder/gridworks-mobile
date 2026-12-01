@@ -47,8 +47,8 @@ const ENGOFFICE_REACTORS = 3;
 // Oil chain gates, all cumulative and saved. Spaced so one MK1 pump jack
 // (~3.9 crude/s) reaches the tank in ~6.5 min, the refinery ~11 min after,
 // and the gas station ~4 min of refining after that.
-const OILSTORAGE_CRUDE   = 1500;
-const REFINERY_CRUDE     = 4000;
+const OILSTORAGE_CRUDE   = 500;    // one pump jack's own buffer: it fills, and you need somewhere to put it (was 1,500, which one jack can never reach)
+const REFINERY_CRUDE     = 1500;   // one jack plus one full tank (was 4,000)
 const GASSTATION_FUELOIL = 500;
 // MK1 Steam Turbines running at once on Fusion Reactor steam that unlock
 // the Steam Turbine MK2. _steamSourceType is set each tick by
@@ -267,8 +267,8 @@ const Progression = (() => {
       id:    T.BEACON,
       tier:  1,
       label: 'Communications Beacon',
-      check: () => PowerNetwork.stats.totalGenerated >= 150,
-      hint:  'Generate 150 kW total; the wider grid starts to notice you',
+      check: () => PowerNetwork.stats.totalGenerated >= 125,
+      hint:  'Generate 125 kW total; the wider grid starts to notice you',
     },
     {
       id:    T.SUBSTATION,
@@ -1255,14 +1255,14 @@ const Progression = (() => {
       id:    T.OILSTORAGE,
       tier:  2,
       label: 'Liquid Storage Tank',
-      check: () => OilSystem.getTotalCrude() >= OILSTORAGE_CRUDE,
+      check: () => OilSystem.getTotalCrude() >= OILSTORAGE_CRUDE - 0.01,   // a full buffer is exactly 500; the running sum can land a hair under
       hint:  `Produce ${_fmtGoal(OILSTORAGE_CRUDE)} crude units from pump jacks`,
     },
     {
       id:    T.REFINERY,
       tier:  2,
       label: 'Oil Refinery',
-      check: () => OilSystem.getTotalCrude() >= REFINERY_CRUDE,
+      check: () => OilSystem.getTotalCrude() >= REFINERY_CRUDE - 0.01,
       hint:  `Produce ${_fmtGoal(REFINERY_CRUDE)} crude units from pump jacks`,
     },
     {
@@ -1802,7 +1802,7 @@ const Progression = (() => {
       if (type === T.ENGOFFICE)  return hasReactorsRunning() ? 1 : Math.min(1, nuclearReactorsRunning() / ENGOFFICE_REACTORS);
       if (type === T.MONITOR2)   return EntityRegistry.getByType(T.RESEARCH3).size > 0 && EntityRegistry.getByType(T.MONITOR).size > 0
                                    ? Math.min(1, PowerNetwork.stats.totalConsumed / 2000) : 0;
-      if (type === T.BEACON)     return Math.min(1, PowerNetwork.stats.totalGenerated / 150);
+      if (type === T.BEACON)     return Math.min(1, PowerNetwork.stats.totalGenerated / 125);
       if (type === T.SUBSTATION) return Math.min(1, PowerNetwork.stats.totalGenerated / 200);
       if (type === T.SUBSTATION3) return Progression.isUnlocked(T.RESEARCH3) ? Math.min(1, PowerNetwork.stats.totalGenerated / 3500) : 0;
       if (type === T.SUBSTATION4) return EntityRegistry.getByType(T.MK4RESEARCH).size > 0 ? Math.min(1, PowerNetwork.stats.totalGenerated / 10000) : 0;

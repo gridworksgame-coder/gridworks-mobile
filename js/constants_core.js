@@ -208,7 +208,7 @@ const T = {
   URANIUMMINE:    'uraniummine',    // Uranium Mine — 4×5 extraction building
   SULFURMINE:  'sulfurmine',     // Sulfur Mine — 4×5, placed on sulfur deposit
   PUMPJACK:    'pumpjack',    // Pump Jack — placed on oil deposit, extracts crude
-  PUMPJACK2:   'pumpjack2',   // Pump Jack MK2 — 4×4, pumps 30% more crude than the MK1
+  PUMPJACK2:   'pumpjack2',   // Pump Jack MK2 — 6×6, pumps 30% more crude than the MK1
   OILSTORAGE:  'oilstorage',  // Oil Storage Tank — buffers crude from pump jacks
   GASSTORAGE:   'gasstorage',   // Gas Holder — 8×8 pipe-fed sphere that stockpiles one fusion-chain gas
   SOLIDSTORAGE: 'solidstorage', // Storage Container — 5×5 belt-fed bin that stockpiles coal/ore

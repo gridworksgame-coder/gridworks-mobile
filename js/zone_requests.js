@@ -37,8 +37,11 @@ const ZoneRequestSystem = (() => {
   // ── Tunables ─────────────────────────────────────────────────────
   const MIN_BUILDINGS = { residential: 4, commercial: 3, industrial: 2 };
   // Per-item-type minimum buildings override (takes priority over MIN_BUILDINGS)
+  // A number applies to every zone kind; an object is per kind.
   const MIN_BUILDINGS_FOR_TYPE = {
-    [T.CELLTOWER]: null,   // use zone default
+    // Only a zone big enough to need one (Pierce 2026-11-29: every small
+    // zone asked the moment towers unlocked).
+    [T.CELLTOWER]: { residential: 8, commercial: 6, industrial: 4 },
     [T.FIBERHUB]:  15,     // needs at least 15 properties in the zone
     [T.EVCHARGER]: null,   // use zone default (residential: 4)
   };
@@ -51,6 +54,12 @@ const ZoneRequestSystem = (() => {
   const GAP_MIN  = 240;
   const GAP_RAND = 120;
   const MAX_ACTIVE_PER_TYPE = 1; // global cap across all zones, per item type
+  // Once a request of a type closes (built or expired) that type rests for
+  // TYPE_REST_MIN..+TYPE_REST_RAND s before any zone asks for it again.
+  // Without it, the moment towers unlocked every qualifying zone was already
+  // due, so building one tower set off the next zone's ask within seconds.
+  const TYPE_REST_MIN  = 300;
+  const TYPE_REST_RAND = 180;
   const FULFIL_BOOST  = 20;   // satisfaction boost to each zone building on fulfill
   const PENALTY_AFTER = 300;  // seconds before satisfaction drain starts (5 min)
   const DRAIN_RATE     = 0.05; // satisfaction/s drained from EVERY building in the zone during penalty phase
@@ -201,6 +210,9 @@ const ZoneRequestSystem = (() => {
   let _scanAccum = 0;
   // Seconds left before another request may fire (see GAP_MIN).
   let _gapLeft = 0;
+  // Seconds left, per item type, of its rest after a request closed.
+  const _typeRest = {};
+  function restType(itemType) { _typeRest[itemType] = TYPE_REST_MIN + Math.random() * TYPE_REST_RAND; }
   const SCAN_INTERVAL = 2.0; // seconds between heavy scans
 
   // ── Notification cards ────────────────────────────────────
@@ -276,6 +288,7 @@ const ZoneRequestSystem = (() => {
 
         if (itemInRect(req.itemType, z.rect)) {
           req.fulfilled = true;
+          restType(req.itemType);
           clearRequestNotif(req);
           requests.splice(i, 1);
           continue;
@@ -313,6 +326,7 @@ const ZoneRequestSystem = (() => {
         }
         if (req.timer >= TOTAL_TTL) {
           req.expired = true;
+          restType(req.itemType);
           const r = z.rect;
           for (let rr = r.minR; rr <= r.maxR; rr++)
             for (let cc = r.minC; cc <= r.maxC; cc++) {
@@ -332,6 +346,7 @@ const ZoneRequestSystem = (() => {
       const scanDt = _scanAccum;
       _scanAccum = 0;
       _gapLeft = Math.max(0, _gapLeft - scanDt);
+      for (const k in _typeRest) _typeRest[k] = Math.max(0, _typeRest[k] - scanDt);
 
       // A request without a spot (its old one was built over, or it was
       // loaded from a save made before spots) gets one.
@@ -357,7 +372,7 @@ const ZoneRequestSystem = (() => {
             // Already have one in the zone → auto-fulfill any active req
             if (itemInRect(itemType, rect)) {
               const existing = activeRequestForZone(zoneKey, rect, itemType);
-              if (existing) existing.fulfilled = true;
+              if (existing) { existing.fulfilled = true; restType(itemType); }
               continue;
             }
 
@@ -365,7 +380,8 @@ const ZoneRequestSystem = (() => {
             if (activeRequestForZone(zoneKey, rect, itemType)) continue;
 
             // Not enough buildings yet
-            const minB = MIN_BUILDINGS_FOR_TYPE[itemType] ?? (MIN_BUILDINGS[zoneKey] || 999);
+            const mt = MIN_BUILDINGS_FOR_TYPE[itemType];
+            const minB = (mt && typeof mt === 'object' ? mt[zoneKey] : mt) ?? (MIN_BUILDINGS[zoneKey] || 999);
             if (buildingsInZone(rect, zoneKey) < minB) continue;
 
             // Global cap per type
@@ -373,6 +389,7 @@ const ZoneRequestSystem = (() => {
               !r.fulfilled && !r.expired && r.itemType === itemType
             ).length;
             if (activeOfType >= MAX_ACTIVE_PER_TYPE) continue;
+            if (_typeRest[itemType] > 0) continue;            // resting after the last one
 
             // Countdown to first fire — advance by scanDt since we
             // only get here every SCAN_INTERVAL seconds.
@@ -437,6 +454,7 @@ const ZoneRequestSystem = (() => {
         if (entity) entity._zoneKey = req.zoneKey;
 
         req.fulfilled = true;
+        restType(type);
         const r = z.rect;
         for (let rr = r.minR; rr <= r.maxR; rr++)
           for (let cc = r.minC; cc <= r.maxC; cc++) {
@@ -562,6 +580,7 @@ const ZoneRequestSystem = (() => {
         })),
         scheduled: Array.from(scheduled.entries()),
         gapLeft: _gapLeft,
+        typeRest: { ..._typeRest },
       };
     },
     loadState(data) {
@@ -589,12 +608,15 @@ const ZoneRequestSystem = (() => {
         for (const [k, v] of data.scheduled) scheduled.set(k, v);
       }
       _gapLeft = +data.gapLeft || 0;                 // older saves have none
+      for (const k in _typeRest) delete _typeRest[k];
+      if (data.typeRest) for (const k in data.typeRest) _typeRest[k] = +data.typeRest[k] || 0;
     },
     reset() {
       for (const req of requests) clearRequestNotif(req);
       requests.length = 0;
       scheduled.clear();
       _gapLeft = 0;
+      for (const k in _typeRest) delete _typeRest[k];
     },
   };
 })();

@@ -1149,26 +1149,15 @@ let _wireHighlightNetId = -1;
       ctx.fillStyle = 'rgba(224,176,32,0.45)';
       ctx.fillRect(x+tw*0.06, y+th*0.22, tw*0.4, th*0.28);
       _coalMineOutStub({ type, col, row, width: tw/TILE, height: th/TILE, _rotation: InputManager.state.placementRotation || 0 }, x, y, tw, th, 0, false);
-    } else if (type === T.PUMPJACK) {
-      const tw = TILE*3, th = TILE*3;
-      drawRoundRect(x+4, y+4, tw-8, th-8, 4, '#0c0e10', null);
-      ctx.strokeStyle = '#d0a030'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-      const cx2 = x+tw/2, baseY = y+th*0.72, postMid = y+th*0.42;
-      ctx.beginPath();
-      ctx.moveTo(cx2 - tw*0.28, baseY); ctx.lineTo(cx2, postMid);
-      ctx.moveTo(cx2 + tw*0.28, baseY); ctx.lineTo(cx2, postMid);
-      ctx.moveTo(cx2, postMid); ctx.lineTo(cx2, y+th*0.18);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(208,160,48,0.4)';
-      ctx.beginPath(); ctx.ellipse(cx2, y+th*0.76, tw*0.26, th*0.08, 0, 0, Math.PI*2); ctx.fill();
-    } else if (type === T.PUMPJACK2) {
+    } else if (type === T.PUMPJACK || type === T.PUMPJACK2) {
       // Real sprite, unpowered — the ghost snaps to the deposit-centred
       // footprint (see _pumpJackFootprint in input_manager.js).
       const _ga = InputManager.state.ghostAnchor;
-      const _hasFp = _ga && _ga.tool === T.PUMPJACK2 && _ga.w;
-      renderPumpJackMK2({ type, col, row,
-        width:  _hasFp ? _ga.w : (EntityDefs[T.PUMPJACK2].width  || 4),
-        height: _hasFp ? _ga.h : (EntityDefs[T.PUMPJACK2].height || 4),
+      const _hasFp = _ga && _ga.tool === type && _ga.w;
+      const _d = EntityDefs[type];
+      (type === T.PUMPJACK ? renderPumpJack : renderPumpJackMK2)({ type, col, row,
+        width:  _hasFp ? _ga.w : (_d.width  || 5),
+        height: _hasFp ? _ga.h : (_d.height || 5),
         powered: false, _pressure: 1, _ghost: true }, x, y, 0);
     } else if (type === T.URANIUMMINE || type === T.SULFURMINE || type === T.SULFURMINE2 || type === T.RAREEARTHMINE) {
       // Real sprite, unpowered, so the ghost previews exactly what gets

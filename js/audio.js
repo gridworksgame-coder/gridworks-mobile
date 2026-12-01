@@ -2173,9 +2173,24 @@ const SFX = (() => {
   // with that many already sounding, one more is inaudible anyway.
   const MAX_SAME = 3;
   const _srcKey = (src) => src.split('/').pop();
+  // One event, one sound. Several things can answer the same moment with the
+  // same clip: an MK3+ research tier confirmed (the unlock, then its
+  // milestone card a frame later), three achievements met in one tick, a few
+  // research items going ready together, two lots of a suburb finishing
+  // together. Each started its own copy, a fraction of a second apart, so
+  // the sound was heard twice or more (Pierce, 2026-11-29). A request for a
+  // clip already started at that pitch within SAME_MS is the same moment
+  // and is dropped. Longer than a slow frame, shorter than any deliberate
+  // repeat (thunder rolls, explosion chains and drag-laid poles are further
+  // apart or use other files).
+  const SAME_MS = 120;
+  const _startedAt = new Map();   // key + rate -> performance.now() of the last start
   // `rate` above 1 plays the sample higher and shorter (pitch not preserved).
   function play(src, volume = 1.0, rate = 1) {
     const key = _srcKey(src);
+    const now = performance.now(), sk = key + '@' + rate;
+    if (now - (_startedAt.get(sk) ?? -1e9) < SAME_MS) return;
+    _startedAt.set(sk, now);
     let same = 0;
     for (const p of _playing) if (!p.paused && !p.ended && p.__key === key && ++same >= MAX_SAME) return;
     const a = new Audio(src);

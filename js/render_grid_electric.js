@@ -3027,9 +3027,13 @@ function renderBeacon(e, px, py, t) {
     const MX = 100, BASE = 212, TOPY = 58;
     const half = (y) => 30 - 22 * (BASE - y) / (BASE - TOPY);   // leg half-spread
 
+    // Static/animated split (RenderSplit.register(T.BEACON) below): the
+    // masonry is baked, everything that moves is drawn live on top.
+    const ST = SplitPhase.wantStatic(), OV = SplitPhase.wantOver();
     ctx.save();
     ctx.lineCap = 'round';
 
+    if (ST) {
     // ── Compound ───────────────────────────────────────────────────────
     ctx.fillStyle = C('#343a42', '#23272d');
     ctx.beginPath(); ctx.roundRect(X(8), Y(150), 184*u, 82*u, 5*u); _fillMetalG(ctx);
@@ -3054,7 +3058,8 @@ function renderBeacon(e, px, py, t) {
     R(14, 180, 60, 1.2, C('#3a424a', '#22262a'));
     R(24, 172, 12, 4, C('#8a9298', '#4a4e52'));                        // rooftop A/C
     R(22, 188, 24, 16, '#0c1216');                                     // window
-    {
+    }
+    if (OV) {
       const sx = 34, sy = 196, sr = 6.2;
       E(sx, sy, sr, sr, on ? '#06220e' : C('#0c1a12', '#0a0e0c'));
       ctx.strokeStyle = on ? 'rgba(80,255,130,0.5)' : C('rgba(60,140,90,0.35)', 'rgba(40,60,50,0.3)');
@@ -3071,6 +3076,7 @@ function renderBeacon(e, px, py, t) {
         if (since < 1.5) E(sx + Math.cos(blip)*sr*0.7, sy + Math.sin(blip)*sr*0.7, 0.9, 0.9, `rgba(255,220,120,${(1 - since/1.5).toFixed(2)})`);
       }
     }
+    if (ST) {
     R(47, 186, 18, 36, C('#5a6a7a', '#343c44'));                       // door
     R(62, 203, 1.4, 1.4, C('#dde2e6', '#6a6e72'));
     R(49, 182, 14, 2.5, lit && dark > 0.3 ? '#fff2c0' : C('#5a5e62', '#3a3c3e'));   // door light
@@ -3085,10 +3091,12 @@ function renderBeacon(e, px, py, t) {
     L(158, 191, 158, 219, 'rgba(0,0,0,0.25)', 0.5);
     for (let v = 0; v < 4; v++) L(162, 198 + v*3.5, 172, 198 + v*3.5, 'rgba(0,0,0,0.25)', 0.5);
     R(143, 195, 12, 5, '#101820');
-    for (let i = 0; i < 3; i++) {
+    }
+    if (OV) for (let i = 0; i < 3; i++) {
       R(144.4 + i*3.8, 196.6, 2.2, 2, on ? `rgba(90,200,255,${(0.25 + 0.6*Math.abs(Math.sin(t*3 + i*1.1))).toFixed(2)})` : C('#1f3a2a', '#1a1e22'));
     }
 
+    if (ST) {
     // ── Cable tray across to the tower ─────────────────────────────────
     L(72, 184, MX - half(184) + 2, 184, C('#8a949c', '#4a5056'), 1);
     L(72, 188, MX - half(188) + 2, 188, C('#8a949c', '#4a5056'), 1);
@@ -3121,14 +3129,18 @@ function renderBeacon(e, px, py, t) {
       L(MX - hw, py0 - 4, MX + hw, py0 - 4, C('#e0b020', '#5a4a14'), 0.6);
       for (let k = 0; k <= 4; k++) L(MX - hw + k*hw/2, py0, MX - hw + k*hw/2, py0 - 4, C('#e0b020', '#5a4a14'), 0.5);
     }
+    }
 
     // ── Tracking dish on the lower platform ────────────────────────────
     {
       const DX = MX - half(150) - 14, DY = 138;
       // Elevation angle: slewing across the sky during a sweep, parked straight up otherwise.
       const aim = on ? -2.09 + 0.4*Math.sin(t*0.3) + 0.12*Math.sin(t*0.83) : -Math.PI/2;   // up and out to the left
-      R(DX - 3, DY + 2, 6, 10, C('#6c747c', '#3a3e42'));                // pedestal
-      L(DX + 3, 148, MX - half(148), 148, C('#6c747c', '#3a3e42'), 1.4);
+      if (ST) {
+        R(DX - 3, DY + 2, 6, 10, C('#6c747c', '#3a3e42'));              // pedestal
+        L(DX + 3, 148, MX - half(148), 148, C('#6c747c', '#3a3e42'), 1.4);
+      }
+      if (OV) {
       ctx.save();
       ctx.translate(X(DX), Y(DY)); ctx.rotate(aim + Math.PI/2);
       // Local frame: dish faces -y. Rim edge-on-ish ellipse, reflector, feed struts, horn.
@@ -3158,14 +3170,18 @@ function renderBeacon(e, px, py, t) {
         }
       }
       ctx.restore();
+      }
     }
 
     // ── Head: equipment box, rotating beacon, whips, aviation light ────
+    if (ST) {
     R(MX - 12, 44, 24, 16, C('#1c2a3c', '#121a24'));
+    R(MX - 5, 36, 10, 8, C('#c8d0d8', '#5a626a'));                     // beacon housing
+    }
+    if (OV) {
     ctx.strokeStyle = on ? `rgba(90,168,255,${(0.45 + 0.25*Math.sin(t*2.4)).toFixed(3)})` : C('#3a4a5c', '#1c2836');
     ctx.lineWidth = 1*u; ctx.strokeRect(X(MX - 12), Y(44), 24*u, 16*u);
     for (let k = 0; k < 4; k++) R(MX - 9 + k*5, 49, 3, 1.4, on && Math.sin(t*4 + k*1.6) > 0 ? '#5ad0ff' : C('#24384c', '#18222c'));
-    R(MX - 5, 36, 10, 8, C('#c8d0d8', '#5a626a'));                     // beacon housing
     {
       // The lamp lives on ONE fixed end of the arm and is carried round with
       // it. This used to put the bright lamp on whichever end was facing the
@@ -3204,7 +3220,8 @@ function renderBeacon(e, px, py, t) {
     // beacon still waving at the player would be noise.
     // Keyed off power rather than `on`: an idle mast with offers on the
     // board is precisely when this tag has something to say.
-    const waiting = (e.powered && _cs && !_cs.hasContract() && _cs.getOffers)
+    }
+    const waiting = !OV ? 0 : (e.powered && _cs && !_cs.hasContract() && _cs.getOffers)
       ? _cs.getOffers().length : 0;
 
     if (waiting > 0 && Camera.zoom > 0.35) {
@@ -3242,7 +3259,7 @@ function renderBeacon(e, px, py, t) {
 
     // Reliability warning dot — matches the convention used by the other
     // powered stations (see renderMonitor).
-    if ((e.reliability !== undefined) && e.reliability < 80) {
+    if (OV && (e.reliability !== undefined) && e.reliability < 80) {
       ctx.save();
       ctx.fillStyle = e.reliability < 50 ? '#ff4444' : '#f0a020';
       ctx.globalAlpha = 0.9;
@@ -3252,6 +3269,19 @@ function renderBeacon(e, px, py, t) {
 
     ctx.restore();
   }
+
+/* Static/animated split for the Comms Beacon: without one the whole mast
+   was a cached bitmap re-baked on the cache's interval whenever the city
+   was off the live tier, so the dish, the rotating lamp and the scope
+   moved in hops a second or two apart. alwaysLive: they keep the frame
+   rate in every tier. */
+RenderSplit.register(T.BEACON, {
+  alwaysLive: true,
+  key(e) {
+    const dark = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
+    return (e.powered ? 'p' : '-') + (dark > 0.3 ? 'n' : 'd') + (Camera.zoom > 0.5 ? 'z' : '-');
+  },
+});
 
 function renderCamera(e, px, py, t) {
     if (_amOK(e, 'cam', 1, 1, ['am_cam', 'am_camh_0'])) return _amCam(e, px, py, t);   // rendered (end of this file)
@@ -5805,12 +5835,13 @@ function _spArt(e, px, py, t, mk) {
   ctx.save();
   F.draw(CoalWaterArt.get(name + '_base'));
   if (on) {
-    // corona on the grading rings, arcs jumping between neighbours (constantly when hot)
-    for (const tp of L.tops) { const [x, y] = P(...tp); const g = ctx.createRadialGradient(x, y, 0, x, y, 7 * S); g.addColorStop(0, `rgba(${rgb},${(0.35 + 0.2 * Math.sin(t * 5 + x)).toFixed(3)})`); g.addColorStop(1, `rgba(${rgb},0)`); ctx.fillStyle = g; ctx.fillRect(x - 7 * S, y - 7 * S, 14 * S, 14 * S); }
+    // corona on the grading rings, arcs jumping between neighbours (constantly when hot).
+    // Kept small (Pierce 2026-11-29: the bolts read too big): about half the old size.
+    for (const tp of L.tops) { const [x, y] = P(...tp); const g = ctx.createRadialGradient(x, y, 0, x, y, 4.5 * S); g.addColorStop(0, `rgba(${rgb},${(0.25 + 0.15 * Math.sin(t * 5 + x)).toFixed(3)})`); g.addColorStop(1, `rgba(${rgb},0)`); ctx.fillStyle = g; ctx.fillRect(x - 4.5 * S, y - 4.5 * S, 9 * S, 9 * S); }
     const rate = hot ? 1 : 0.18;
     for (let i = 0; i < L.tops.length - 1; i++) {
       if (((Math.sin(t * 2.3 + i * 1.7) + 1) / 2) > rate && !(hot && i % 1 === 0)) continue;
-      _gsArc(P, L.tops[i], L.tops[i + 1], i + mk * 3, t, rgb, S * L.K * 2);
+      _gsArc(P, L.tops[i], L.tops[i + 1], i + mk * 3, t, rgb, S * L.K * 1.1);
     }
     if (mk === 1 && Math.sin(t * 3.1) > (hot ? -1 : 0.7)) { const [gx, gy] = P(...L.gap); ctx.fillStyle = `rgba(${rgb},0.9)`; ctx.beginPath(); ctx.arc(gx, gy, 1.2 * S, 0, TAU); ctx.fill(); }
     if (L.meter) L.meter.forEach((p, i) => {
@@ -6007,6 +6038,23 @@ function _poleRedLamps(P, pts, u, a) {
     ctx.fillStyle = `rgba(255,70,50,${(0.95 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 1.2 * u, 0, Math.PI * 2); ctx.fill();
   }
 }
+// A pole or pylon on the hovered network: its own silhouette washed in the
+// same pulsing white the cables and generators get, so the line reads as
+// one run from end to end.
+function _poleNetHi(e, F, ims, t) {
+  if (_wireHighlightNetId < 0 || e.networkId !== _wireHighlightNetId) return;
+  const pulse = Math.sin(t * 4), u = TILE / 40 * Camera.zoom;
+  ctx.save();
+  // a soft white halo round the silhouette...
+  ctx.globalAlpha = 0.7 + 0.15 * pulse;
+  ctx.filter = `brightness(0) invert(1) blur(${(2.2 * u).toFixed(2)}px)`;
+  for (let k = 0; k < 2; k++) for (const im of ims) F.draw(im);
+  // ...and the pole itself washed white, as a cable is
+  ctx.globalAlpha = 0.3 + 0.08 * pulse;
+  ctx.filter = 'brightness(0) invert(1)';
+  for (const im of ims) F.draw(im);
+  ctx.restore();
+}
 function _poleArt(e, px, py, t) {
   const L = POLE_LAYOUT.pole, u = TILE / 40, TAU = Math.PI * 2;
   const on = e.powered, failed = !!e.failed, stranded = !!e.outOfRange;
@@ -6022,6 +6070,7 @@ function _poleArt(e, px, py, t) {
   F0.draw(CoalWaterArt.get(inWater ? 'pole_pier' : 'pole_foot'));
   F.draw(CoalWaterArt.get('pole_base_' + (!on && !e._iconThumb ? 0 : 1)));
   if (hash(3) < 0.4) F.draw(CoalWaterArt.get('pole_xf_' + (side < 0 ? 1 : 0)));
+  _poleNetHi(e, F, [CoalWaterArt.get('pole_base_' + (!on && !e._iconThumb ? 0 : 1)), hash(3) < 0.4 ? CoalWaterArt.get('pole_xf_' + (side < 0 ? 1 : 0)) : null].filter(Boolean), t);
   if (!on && !e._iconThumb && _poleRedBlink()) _poleRedLamps(P, L.ins, u, 1);
   if (live && detail) L.ins.forEach((p, i) => {
     const [x, y] = P(...p);
@@ -6058,6 +6107,7 @@ function _towerArt(e, px, py, t) {
   const F = _cwFrame(L, px + 40 * u, py + 74 * u - 2.964 * M * L.K, L.K, L.K), { P } = F;
   F.draw(CoalWaterArt.get(e._waterFooting ? 'tower_piers' : 'tower_feet'));
   F.draw(CoalWaterArt.get(damaged ? 'tower_dmg' : 'tower_base'));
+  _poleNetHi(e, F, [CoalWaterArt.get(damaged ? 'tower_dmg' : 'tower_base')].filter(Boolean), t);
   if (detail && live) L.tips.forEach(([x, y, z], i) => {
     const [gx, gy] = P(x, y, z), r = (dark > 0.3 ? 6 : 4) * u;
     const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
@@ -6100,7 +6150,7 @@ function _towerArt(e, px, py, t) {
    per-network status rack), their tracking dishes (the research station's
    rsdish_k sprites) and beacons. The painted renderers are the fallback. */
 const GRIDMISC_LAYOUT = {
-  bat: {"frame":6.5,"off":0.7,"lcd":[-0.5,0.5,-1.45,1.67,2.03],"leds":[[0.6,-1.45,1.95],[0.6,-1.45,1.8],[0.6,-1.45,1.65]],"bays":[[-0.6,0.6,-1.37,-1.07,2.345],[-0.6,0.6,-1.0,-0.7,2.345],[-0.6,0.6,-0.63,-0.33,2.345],[-0.6,0.6,-0.26,0.04,2.345],[-0.6,0.6,0.11,0.41,2.345],[-0.6,0.6,0.48,0.78,2.345],[-0.6,0.6,0.85,1.15,2.345],[-0.6,0.6,1.22,1.52,2.345]],"terminals":[[-0.4,1.55,2.6],[0.4,1.55,2.6]]},
+  bat: {"frame":6.5,"off":0.7,"lcd":[-0.5,0.5,-1.54,1.66,2.04],"leds":[[0.6,-1.54,1.97],[0.6,-1.54,1.84],[0.6,-1.54,1.71]],"bays":[[-0.6,0.6,-1.37,-1.07,2.345],[-0.6,0.6,-1.0,-0.7,2.345],[-0.6,0.6,-0.63,-0.33,2.345],[-0.6,0.6,-0.26,0.04,2.345],[-0.6,0.6,0.11,0.41,2.345],[-0.6,0.6,0.48,0.78,2.345],[-0.6,0.6,0.85,1.15,2.345],[-0.6,0.6,1.22,1.52,2.345]],"terminals":[[-0.4,1.55,2.6],[0.4,1.55,2.6]]},
   cs1: {"frame":11.0,"off":1.0,"handle":[2.46,-1.8,0.55,1.87],"gauge":[-2.8,0.7,-2.4,2.28,1],"bus":[[-2.3,3.35,3.0],[2.3,3.35,3.0]],"tipsClosed":[[-1.8,1.0,2.91],[0.0,1.0,2.91],[1.8,1.0,2.91]],"tipsOpen":[[-1.8,2.251,4.764],[0.0,2.251,4.764],[1.8,2.251,4.764]],"jaws":[[-1.8,1.0,2.95],[0.0,1.0,2.95],[1.8,1.0,2.95]],"beacons":[[-2.85,-1.0,2.65]],"status":[-0.5,-3.5,0.0]},
   cs2: {"frame":15.0,"off":1.0,"handle":[4.36,-2.5,0.65,2.21],"gauge":[-4.7,2.6,-3.4,2.68,2],"bus":[[-4.7,3.95,3.2],[4.7,3.95,3.2]],"tipsClosed":[[-4.2,1.4,3.11],[-2.7,1.4,3.11],[-1.2,1.4,3.11],[1.2,1.4,3.11],[2.7,1.4,3.11],[4.2,1.4,3.11]],"tipsOpen":[[-4.2,2.776,5.15],[-2.7,2.776,5.15],[-1.2,2.776,5.15],[1.2,2.776,5.15],[2.7,2.776,5.15],[4.2,2.776,5.15]],"jaws":[[-4.2,1.4,3.15],[-2.7,1.4,3.15],[-1.2,1.4,3.15],[1.2,1.4,3.15],[2.7,1.4,3.15],[4.2,1.4,3.15]],"beacons":[[-4.82,-1.72,5.02],[-4.38,-1.72,5.02],[-4.82,-1.28,5.02],[-4.38,-1.28,5.02]],"status":[-0.5,-4.5,0.0]},
   mon1: {"frame":8.0,"off":1.4,"screen":[-1.05,1.05,-1.25,0.05,1.19,1.84],"beacon":[0.6,1.1,7.55],"dish":[-0.55,1.1,4.6,0.55]},
@@ -6302,7 +6352,7 @@ function _monScreen1(e, x, y, w, h, t, on) {
 function _monDish(P, d, t, on, ph) {
   if (typeof RS_LAYOUT === 'undefined') return;
   const [x, y, z, r] = d, [ox, oy] = P(x, y, z), az = ph + (on ? t * 0.35 : 0);
-  _cwFrame(RS_LAYOUT.domeFrame, ox, oy, r, r).draw(CoalWaterArt.get('rsdish_' + _rsIdx(az)));
+  _rsTurned('rsdish', az, _cwFrame(RS_LAYOUT.domeFrame, ox, oy, r, r));
 }
 function _mon1Art(e, px, py, t) {
   const L = GRIDMISC_LAYOUT.mon1, W = TILE * 2, H = TILE * 2, S = TILE / 40, TAU = Math.PI * 2;

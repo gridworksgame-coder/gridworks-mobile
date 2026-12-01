@@ -224,7 +224,7 @@ function _rsSelection(e, px, py, W, accent, t) {
    Built in Blender (scripts/render_research.py, sharing the coal/hydro
    scene and materials), authored at 3x scale (1 tile = 6 m) so the details
    hold up on these small footprints, and drawn at 1/3 (RS_K). The dome is
-   picked from 16 pre-rendered slit angles (rsdome_k, drawn over the base's
+   picked from 48 pre-rendered slit angles (crossfaded) (rsdome_k, drawn over the base's
    own dome so its shadow stays right) and the dishes from 16 aims
    (rsdish_k). Live: progress ring round the dome, orbiting bunches, linac
    and beam-line pulses, cryo vapour, pings, windows, lamps, plate. The
@@ -235,11 +235,27 @@ const RS_LAYOUT = {
   3: {"frame":24.0,"off":1.8,"ring":[0.0,0.6,5.4,1.4],"towerWin":[[-1.683,-1.083,2.6],[-0.0,-1.78,2.6],[1.683,-1.083,2.6]],"dome":[0.0,0.6,5.35,1.6],"linac":[[-6.7,0.6,1.1],[-5.7,0.6,1.1]],"beamline":[[4.101,4.701,1.1],[6.2,7.0,1.1]],"stopLamp":[6.6,7.2,2.1],"tanks":[[5.4,-6.7,3.6],[7.2,-6.7,3.6]],"dish":[[-6.4,6.2,2.32,1.4],[-6.4,-6.6,2.32,1.4]],"lamp":[8.45,-2.12,3.15],"plate":[0.0,-8.2,0.25],"res":816},
   4: {"frame":32.0,"off":1.9,"ring":[0.0,0.3,7.5,1.4],"vessel":[0.0,0.3,3.784,2.76],"pylons":[[3.899,4.199,3.95],[-3.899,4.199,3.95],[-3.899,-3.599,3.95],[3.899,-3.599,3.95]],"win":[[-9.3,5.82,1.9,0.7,0.6],[-8.1,5.82,1.9,0.7,0.6],[-6.9,5.82,1.9,0.7,0.6]],"dome":[-8.1,7.875,4.1,1.3],"dish":[[-8.4,-8.1,2.32,1.4]],"tanks":[[4.8,-8.4,3.2],[6.6,-8.4,3.2]],"mast":[9.0,6.7,5.85],"lamp":[9.75,-9.62,3.15],"plate":[0.0,-11.499,0.25],"res":960},
   5: {"frame":40.0,"off":1.9,"ring":[0.0,0.3,9.9,1.4],"ring2":[0.0,0.3,7.95,1.4],"vessel":[0.0,0.3,4.216,3.24],"pylons":[[5.196,3.3,3.95],[0.0,6.3,3.95],[-5.196,3.3,3.95],[-5.196,-2.7,3.95],[-0.0,-5.7,3.95],[5.196,-2.7,3.95]],"coils":[[4.24,0.3,4.216],[2.998,3.298,4.216],[0.0,4.54,4.216],[-2.998,3.298,4.216],[-4.24,0.3,4.216],[-2.998,-2.698,4.216],[-0.0,-3.94,4.216],[2.998,-2.698,4.216]],"win":[[-11.799,8.07,1.9,0.7,0.6],[-10.499,8.07,1.9,0.7,0.6],[-9.2,8.07,1.9,0.7,0.6]],"dome":[-10.499,10.274,4.1,1.3],"dish":[[-10.799,-10.799,2.32,1.4]],"tanks":[[6.9,-11.099,3.2],[8.7,-11.099,3.2],[6.9,9.9,3.2],[8.7,9.9,3.2]],"mast":[11.399,8.2,6.75],"lamp":[12.449,-12.319,3.15],"plate":[0.0,-14.499,0.25],"res":1040},
-  domeFrame: {"frame":2.6,"off":0.35},
+  domeFrame: {"frame":3.6,"off":0.15},
 };
 const RS_K = 1 / 3;
 const _RS_ACC = { 1: '#b060ff', 2: '#d090ff', 3: '#e0a0ff', 4: '#ff60d0', 5: '#ffb43c' };
-function _rsIdx(a) { const n = 16, f = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2); return Math.round(f / (Math.PI * 2) * n) % n; }
+// The dome and dish are rendered at RS_ANGLES headings (7.5 deg apart).
+const RS_ANGLES = 48;
+function _rsIdx(a) { const n = RS_ANGLES, f = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2); return Math.round(f / (Math.PI * 2) * n) % n; }
+// Draw sprite `name_k` turned to angle a, crossfading the two nearest
+// rendered headings so it turns smoothly instead of hopping frame to frame.
+// Each is drawn at full strength through the middle of the step (no thin
+// translucent moment) and fades out only toward its far end.
+function _rsTurned(name, a, Fr) {
+  const n = RS_ANGLES, f = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2) * n;
+  const i = Math.floor(f) % n, j = (i + 1) % n, w = f - Math.floor(f);
+  const A = CoalWaterArt.get(name + '_' + i), B = CoalWaterArt.get(name + '_' + j);
+  if (!A || !B) { Fr.draw(A || B); return; }
+  const ga = ctx.globalAlpha;
+  ctx.globalAlpha = ga * Math.min(1, 2 * (1 - w)); Fr.draw(A);
+  ctx.globalAlpha = ga * Math.min(1, 2 * w);       Fr.draw(B);
+  ctx.globalAlpha = ga;
+}
 function _rsArt(e, px, py, t, mk) {
   const L = RS_LAYOUT[mk], DF = RS_LAYOUT.domeFrame;
   const W = mk * TILE, S = TILE / 40, TAU = Math.PI * 2;
@@ -251,8 +267,11 @@ function _rsArt(e, px, py, t, mk) {
     ctx.beginPath();
     for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n, [qx, qy] = P(x + Math.cos(a) * r, y + Math.sin(a) * r, z); if (i) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy); }
   };
-  if (on && fine) drawGlowHalo(cx, cy, W * (mk === 1 ? 0.9 : 0.75), [[0, A], [1, 'transparent']], 0.18 + 0.08 * Math.sin(t * 3));
-  ctx.save();
+  // Static/animated split (RenderSplit.register(T.RESEARCH2/3) below): the
+  // halo goes beneath, the base and windows are baked, everything that
+  // moves (dome, dishes, pings, beam, lamps) is drawn live on top.
+  if (SplitPhase.wantUnder() && on && fine) drawGlowHalo(cx, cy, W * (mk === 1 ? 0.9 : 0.75), [[0, A], [1, 'transparent']], 0.18 + 0.08 * Math.sin(t * 3));
+  if (SplitPhase.wantStatic()) {
   F.draw(CoalWaterArt.get('rs' + mk + '_base'));
   // windows lit from inside
   if (on) {
@@ -263,12 +282,15 @@ function _rsArt(e, px, py, t, mk) {
     }
     for (const p of (L.towerWin || [])) { const [wx, wy] = P(...p); ctx.fillStyle = lit; ctx.fillRect(wx - 2 * S, wy - 2.5 * S, 4 * S, 5 * S); }
   }
+  }
+  if (!SplitPhase.wantOver()) return;
+  ctx.save();
   // the dome, its slit turning while it observes, and the progress ring round it
   {
     const [dx, dy, dz, dr] = L.dome, ph = mk * 0.7;
     const a = on ? t * 0.4 + ph : ph;
     const [ox, oy] = P(dx, dy, dz);
-    _cwFrame(DF, ox, oy, dr * RS_K, dr * RS_K).draw(CoalWaterArt.get('rsdome_' + _rsIdx(a)));
+    _rsTurned('rsdome', a, _cwFrame(DF, ox, oy, dr * RS_K, dr * RS_K));
     const p = on ? _rsClosestProgress(t) : null;
     if (p !== null) {
       ctx.lineWidth = 1.6 * S; ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ring(dx, dy, dz + 0.05, dr * 1.18, 0, TAU); ctx.stroke();
@@ -280,7 +302,7 @@ function _rsArt(e, px, py, t, mk) {
   (L.dish || []).forEach(([x, y, z, r], i) => {
     const ph = 0.8 + i * 3.1, az = ph + (on ? Math.sin(t * 0.3 + ph) * 0.6 : 0);
     const [ox, oy] = P(x, y, z);
-    _cwFrame(DF, ox, oy, r * RS_K, r * RS_K).draw(CoalWaterArt.get('rsdish_' + _rsIdx(az)));
+    _rsTurned('rsdish', az, _cwFrame(DF, ox, oy, r * RS_K, r * RS_K));
     if (on && fine) {
       const [fx, fy] = P(x + Math.cos(az) * r * 0.55, y + Math.sin(az) * r * 0.55, z + r * 0.75);
       ctx.strokeStyle = A; ctx.lineWidth = 0.8 * S;
@@ -396,6 +418,20 @@ function _rsArt(e, px, py, t, mk) {
   if (mk > 1) _rsSelection(e, px, py, W, A, t);
 }
 
+/* Static/animated split for Research Stations MK2 and MK3: without one the
+   whole station was a cached bitmap re-baked on the cache's interval in a
+   built-up city, so the dome and dishes turned in hops. alwaysLive: the
+   moving parts keep the frame rate in every tier. */
+for (const [_rsT, _rsK] of [[T.RESEARCH2, 'rs2'], [T.RESEARCH3, 'rs3']]) RenderSplit.register(_rsT, {
+  alwaysLive: true,
+  key(e) {
+    const ready = typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready(_rsK);
+    return (ready ? 'r' : '-') + (e.powered ? 'p' : '-') + (DayNight.darkness() > 0.3 ? 'n' : 'd') + (Camera.zoom > 0.5 ? 'z' : '-');
+  },
+  // the powered glow, drawn live beneath the bitmap
+  under(e, x, y, t) { SplitPhase.run('under', () => renderEntityAt(e, x, y, t)); },
+});
+
 function renderResearch(e, px, py, t) {
     if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('rs1')) return _rsArt(e, px, py, t, 1);
     // MK1 — field observatory: a site hut under the family dome, a whip
@@ -418,6 +454,7 @@ function renderResearch(e, px, py, t) {
 
 function renderResearch2(e, px, py, t) {
     if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('rs2')) return _rsArt(e, px, py, t, 2);
+    if (SplitPhase.cur === 'under' || SplitPhase.cur === 'over') return;   // painted: baked whole until the art loads
     // MK2 — radio lab: the MK1 dome moves up onto a proper lab block, joined
     // by a tracking dish on its turret, a lattice mast and a rooftop array.
     const on = e.powered, A = '#d090ff', W = TILE*2, fine = Camera.zoom > 0.5;
@@ -460,6 +497,7 @@ function renderResearch2(e, px, py, t) {
 
 function renderResearch3(e, px, py, t) {
     if (typeof CoalWaterArt !== 'undefined' && CoalWaterArt.ready('rs3')) return _rsArt(e, px, py, t, 3);
+    if (SplitPhase.cur === 'under' || SplitPhase.cur === 'over') return;   // painted: baked whole until the art loads
     // MK3 — accelerator campus: the dome crowns a central lab inside a
     // particle ring, fed by a linac and dumping into a beam stop, with the
     // MK2 dishes out on the corners and cryo tanks keeping the magnets cold.
@@ -12356,6 +12394,40 @@ const HyperionArt = (() => {
   };
 })();
 
+// The early stages, rendered (scripts/render_hyperion_build.py, the same
+// camera and metres): the groundworks ground (hyp_gw.jpg, opaque over the
+// footprint), the contractor's compound and laydown yard, the floodlight
+// masts, excavators (undercarriage at 16 headings, house at 32 slew angles),
+// articulated dump trucks at four headings, the pile rig and its hammer, and
+// the tower cranes (mast, jib at 32 slew angles, the load hung live).
+// HYP_BUILD_LAYOUT is the script's hyp_build_layout.json. Its own loader, so
+// a missing early-stage sprite never turns off the finished station's art.
+const HYP_BUILD_LAYOUT = {"gw":{"station":[19.0,-19.0,1.6],"rect":[-64.3,64.3,-41.142,42.693]},"compound":{"board":[-59.0,-27.0,-32.07,0.55,3.65],"wins":[[-56.25,-18.52,0.0],[-48.75,-18.52,0.0],[-48.75,-18.52,2.66],[-41.25,-18.52,0.0],[-41.25,-18.52,2.66],[-33.75,-18.52,0.0]],"rect":[-60.8,-23.513,-36.008,-11.217]},"laydown":{"rect":[24.45,62.409,-34.614,-17.68]},"mast":{"lamps":[0,-0.3,10.6],"rect":[-1.3,5.597,-6.42,7.451]},"exc":{"tN":16,"hN":32,"tRect":[-3.3,3.73,-3.832,3.935],"hRect":[-7.1,8.741,-9.131,9.525]},"dump":{"rect":[-4.5,5.672,-5.951,6.232]},"pile":{"lead":[0.0,2.3,2.0,14.6],"rect":[-2.7,9.34,-11.721,13.315]},"pileHam":{"rect":[-0.9,0.9,-1.152,1.535]},"crane":{"top":[0,0,23.0],"mRect":[-2.7,11.762,-13.92,16.095],"jN":32,"jib":[21.0,25.0],"jRect":[-21.9,21.9,-21.9,39.498],"loadRect":[-2.6,2.6,-1.3,3.032]}};
+const HypBuildArt = (() => {
+  const ims = new Map();
+  let failed = false;
+  const NEED = ['hyp_gw.jpg', 'hyp_compound', 'hyp_laydown', 'hyp_mast', 'hyp_pile', 'hyp_pile_ham',
+    ...[0, 1, 2, 3].map(k => 'hyp_dump_' + k),
+    ...Array.from({ length: 16 }, (_, k) => 'hyp_exc_t_' + String(k).padStart(2, '0')),
+    ...Array.from({ length: 32 }, (_, k) => 'hyp_exc_h_' + String(k).padStart(2, '0')),
+    'hyp_crane_m', 'hyp_crane_load', ...Array.from({ length: 32 }, (_, k) => 'hyp_crane_j_' + String(k).padStart(2, '0'))];
+  function get(name) {
+    if (failed) return null;
+    let im = ims.get(name);
+    if (!im) { im = new Image(); im.onerror = () => { failed = true; }; im.src = `img/${name.includes('.') ? name : name + '.png'}`; ims.set(name, im); }
+    return im.complete && im.naturalWidth ? im : null;
+  }
+  return {
+    get,
+    ready() {
+      if (typeof _imageFillsOff !== 'undefined' && _imageFillsOff) return false;
+      let ok = true;
+      for (const n of NEED) if (!get(n)) ok = false;
+      return ok;
+    },
+  };
+})();
+
 // ── Hyperion Station (64×40) ─────────────────────────────────────────────
 // Operation Hyperion's national interconnector (NationalProject). Authored
 // natively at 2560×1600 units — the endgame centrepiece, so it is the biggest
@@ -12434,6 +12506,14 @@ function renderMeridianStation(e, px, py, t) {
     const [x0, x1, v0, v1] = rect;
     ctx.drawImage(im, X(1280 + 20 * (x0 + dx)), Y(800 - 20 * (v1 + dy)), 20 * (x1 - x0) * S, 20 * (v1 - v0) * S);
   };
+  // The early stages' sprites (HYP_BUILD_LAYOUT); only while there's a build to show.
+  const GB = build < 1 && HypBuildArt.ready() ? HYP_BUILD_LAYOUT : null;
+  const bSpr = (name, rect, dx = 0, dy = 0) => {
+    const im = HypBuildArt.get(name); if (!im) return;
+    const [x0, x1, v0, v1] = rect;
+    ctx.drawImage(im, X(1280 + 20 * (x0 + dx)), Y(800 - 20 * (v1 + dy)), 20 * (x1 - x0) * S, 20 * (v1 - v0) * S);
+  };
+  const mAX = (a) => (a - 1280) / 20, mAY = (a) => (800 - a) / 20;     // art units -> metres
 
   ctx.save();
   ctx.translate(px, py);
@@ -12441,7 +12521,8 @@ function renderMeridianStation(e, px, py, t) {
   ctx.save();
   // Rendered, the halls, the yard's masts and the pylons stand up past the
   // north edge and the pylons' shadows reach past the east one.
-  ctx.beginPath(); if (HA) ctx.rect(0, -140 * S, (AW + 200) * S, (AH + 140) * S); else ctx.rect(0, 0, AW*S, AH*S); ctx.clip();
+  { const up = GB ? 640 : 140;
+    ctx.beginPath(); if (HA || GB) ctx.rect(0, -up * S, (AW + 200) * S, (AH + up) * S); else ctx.rect(0, 0, AW*S, AH*S); ctx.clip(); }
 
   // Layout
   const SX = 1180, SY = 640, SR = 430;                                                     // the Spire
@@ -12651,6 +12732,29 @@ function renderMeridianStation(e, px, py, t) {
   const crane = (cx, cy, len, k) => {
     const a = k * 2 + Math.sin(now * 0.11 + k * 1.7) * 1.15;
     const tr = 0.3 + 0.6 * (0.5 + 0.5 * Math.sin(now * 0.23 + k * 3.1));
+    if (GB && GB.crane) {
+      // Rendered: the mast, the jib at its slew angle (screen angles run
+      // clockwise, the sprites' anticlockwise), the trolley's load hung on its
+      // cable and raised and lowered, and the jib's soft shadow thrown
+      // south-east from 25 m up.
+      const C = GB.crane, mx = mAX(cx), my = mAY(cy), [JL, JZ] = C.jib, th = -a;
+      ctx.save(); ctx.translate(X(cx + JZ * 7.6), Y(cy + JZ * 9.4)); ctx.rotate(a);
+      ctx.fillStyle = 'rgba(0,0,0,0.13)'; ctx.fillRect(-JL * 6 * S, -14 * S, JL * 26 * S, 28 * S); ctx.restore();
+      bSpr('hyp_crane_m', C.mRect, mx, my);
+      const ji = ((Math.round(th / TAU * C.jN) % C.jN) + C.jN) % C.jN;
+      bSpr('hyp_crane_j_' + String(ji).padStart(2, '0'), C.jRect, mx, my);
+      const tx = mx + Math.cos(th) * JL * tr, ty = my + Math.sin(th) * JL * tr;
+      const lz = 3 + 7 * (0.5 + 0.5 * Math.sin(now * 0.17 + k * 2.3));
+      const [ax, ay] = PA(tx, ty, JZ - 1.2), [bx, by] = PA(tx, ty, lz + 2.8);
+      ln(ax, ay, bx, by, 'rgba(30,30,30,0.75)', 2);
+      bSpr('hyp_crane_load', C.loadRect, tx, ty + lz * HTAN);
+      if (night && on) {
+        const [px, py] = PA(mx + Math.cos(th) * JL, my + Math.sin(th) * JL, JZ - 0.5), bl = Math.sin(now * 3 + k) > 0;
+        dot(px, py, 6, bl ? '#ff4030' : '#601810'); if (bl) glow(px, py, 40, '255,60,40', 0.5);
+        const [gx, gy] = PA(tx, ty, 0); glow(gx, gy, 150, '255,240,200', 0.22);           // the work light on the trolley
+      }
+      return;
+    }
     const jib = (c, wd) => { ctx.fillStyle = c; ctx.fillRect(-len * 0.3 * S, -wd * S, len * 1.3 * S, wd * 2 * S); };
     ctx.save(); ctx.translate(X(cx + 30), Y(cy + 40)); ctx.rotate(a); jib('rgba(0,0,0,0.16)', 9); ctx.restore();
     const lx = cx + Math.cos(a) * len * tr, ly = cy + Math.sin(a) * len * tr;
@@ -12794,10 +12898,20 @@ function renderMeridianStation(e, px, py, t) {
   const crew = (cx, cy, g) => { for (let m = 0; m < 3; m++) {
     const a = now * (0.2 + m * 0.07) + g * 1.7 + m * 2.1;
     const wx = cx + Math.cos(a) * (30 + m * 14), wy = cy + Math.sin(a * 1.3) * (20 + m * 10);
+    if (GB && detail && typeof ZoneLife !== 'undefined' && ZoneLife.drawSmallPerson) {
+      // the street's workers, true to the sprites' scale (20 art units a metre),
+      // facing and stepping the way they walk
+      const tm = ZoneLife.track('hyp' + g + '_' + m, wx, wy, 2), base = ctx.getTransform(), al = ctx.globalAlpha;
+      ZoneLife.drawSmallPerson(ctx, base, X(wx), Y(wy), 20 * S / 16.5, 'worker', tm.moving ? tm.dir : 1, tm.moving && tm.horiz,
+        now, g * 7 + m, al, DayNight.darkness(), true, tm.moving ? 0 : 1, tm.moving ? tm.cur * S : null);
+      ctx.setTransform(base); ctx.globalAlpha = al;
+      continue;
+    }
     dot(wx + 3, wy + 4, 8, 'rgba(0,0,0,0.3)'); dot(wx, wy, 8, HIVIS); dot(wx, wy, 4.5, '#f4f4f0');
   } };
   // Laydown yard (south-east): steel, rebar, cable drums, pipe, gravel, sand.
   const laydown = () => {
+    if (GB) { bSpr('hyp_laydown', GB.laydown.rect); return; }
     const LY = [1780, 1190, 720, 270];
     R(LY[0], LY[1], LY[2], LY[3], L('rgba(150,140,120,0.35)', 'rgba(40,36,30,0.4)', 'rgba(20,20,18,0.4)'));
     for (let k = 0; k < 4; k++) {                                                             // I-beam stacks
@@ -12819,6 +12933,19 @@ function renderMeridianStation(e, px, py, t) {
   };
   // Contractor's compound (south-west): cabins, cars, toilets, site board.
   const compound = () => {
+    if (GB) {
+      bSpr('hyp_compound', GB.compound.rect);
+      if (on && night) for (const [cx, cy, cz] of GB.compound.wins) for (let w2 = 0; w2 < 3; w2++) {        // the cabins' windows lit
+        const [wx, wy] = PA(cx - 3.25 + 1.2 + w2 * 2.0, cy, cz + 1.45);
+        R(wx - 11, wy - 8, 22, 16, 'rgba(255,230,170,0.85)'); glow(wx, wy, 40, '255,226,160', 0.25);
+      }
+      // the hoarding's lettering, on its face
+      const [bx0, bx1, by, bz0, bz1] = GB.compound.board;
+      const [tx, ty0] = PA((bx0 + bx1) / 2, by, bz1), ty1 = PA(0, by, bz0)[1], fh = ty1 - ty0;
+      text('OPERATION HYPERION', tx, ty0 + fh * 0.42, fh * 0.42, L('#ffffff', '#c8e4ff', '#5a6470'));
+      text('NATIONAL GRID INTERCONNECTOR · HYPERION STATION', tx, ty0 + fh * 0.78, fh * 0.17, L('#a8d4ff', '#7ab0e0', '#4a5460'));
+      return;
+    }
     for (let k = 0; k < 4; k++) {
       const cx = 90 + k * 150, cy = 1110;
       R(cx + 6, cy + 8, 130, 60, 'rgba(0,0,0,0.3)');
@@ -12835,7 +12962,10 @@ function renderMeridianStation(e, px, py, t) {
 
   if (P.pad < 1) {
     ctx.save(); ctx.globalAlpha *= 1 - P.pad;
+    // Rendered: the ground, haul road, pits, piles, heaps, fence and stakes are one sprite.
+    if (GB) bSpr('hyp_gw.jpg', [-64, 64, -40, 40]);
     const DIRT = L('#8a7c5c', '#3a342a', '#26221c'), PIT = L('#4e4232', '#1e1a14', '#141210'), RIM = L('#9a8a68', '#403828', '#2a251e');
+    if (!GB) {
     // Haul road: the loop, and a track out to the gate on the south fence.
     ctx.strokeStyle = DIRT; ctx.lineWidth = 80 * S; ctx.lineJoin = 'round';
     ctx.beginPath(); LP.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))); ctx.closePath(); ctx.stroke();
@@ -12857,14 +12987,15 @@ function renderMeridianStation(e, px, py, t) {
         dot(SX + Math.cos(a) * rr, SY + Math.sin(a) * rr, 9, L('#9ca0a4', '#44484c', '#2a2c2e'));
       }
     }
+    }
     // Survey: orange-flagged stakes on every blueprint corner.
     if (detail) {
       const stake = (x, y) => { dot(x, y, 7, '#3a2a18'); R(x, y - 26, 3, 26, '#d8d0c0'); R(x + 3, y - 26, 16, 10, '#ff6a20'); };
-      for (const [x, y, w, h] of [HALLS[0], HALLS[1], YARD, CTRL]) { stake(x, y); stake(x + w, y); stake(x, y + h); stake(x + w, y + h); }
+      if (!GB) for (const [x, y, w, h] of [HALLS[0], HALLS[1], YARD, CTRL]) { stake(x, y); stake(x + w, y); stake(x, y + h); stake(x + w, y + h); }
       // the total station on its tripod, a laser sweeping between stakes
-      const tsx = 1660, tsy = 1180;
-      for (const a of [0.5, 2.6, 4.7]) ln(tsx, tsy, tsx + Math.cos(a) * 26, tsy + Math.sin(a) * 26, '#c8a020', 4);
-      dot(tsx, tsy, 10, '#e8c030');
+      let tsx = 1660, tsy = 1180;
+      if (GB) [tsx, tsy] = PA(...GB.gw.station);
+      else { for (const a of [0.5, 2.6, 4.7]) ln(tsx, tsy, tsx + Math.cos(a) * 26, tsy + Math.sin(a) * 26, '#c8a020', 4); dot(tsx, tsy, 10, '#e8c030'); }
       const la = -2.4 + Math.sin(now * 0.4) * 0.8;
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       ln(tsx, tsy, tsx + Math.cos(la) * 900, tsy + Math.sin(la) * 900, 'rgba(255,40,30,0.55)', 2);
@@ -12873,6 +13004,18 @@ function renderMeridianStation(e, px, py, t) {
     // Excavators in the pits: tracks, turning house, a boom that digs and swings.
     const digger = (x, y, ph, head) => {
       const sw = Math.sin(now * 0.6 + ph) * 0.9, dig = Math.sin(now * 1.3 + ph), reach = 70 + 40 * (0.5 + 0.5 * dig);
+      if (GB) {
+        // Rendered: the undercarriage at its heading, the house slewing over
+        // it (screen angles run clockwise, the sprites' anticlockwise), both on
+        // the pit floor 1.6 m down. The house dips a little as the bucket bites.
+        const E = GB.exc, mx = mAX(x), mv = mAY(y) - 1.6 * HTAN;
+        const ti = ((Math.round(-head / TAU * E.tN) % E.tN) + E.tN) % E.tN, hi = ((Math.round(-(head + sw) / TAU * E.hN) % E.hN) + E.hN) % E.hN;
+        bSpr('hyp_exc_t_' + String(ti).padStart(2, '0'), E.tRect, mx, mv);
+        bSpr('hyp_exc_h_' + String(hi).padStart(2, '0'), E.hRect, mx, mv + (dig < -0.6 ? -0.04 : 0));
+        if (on && night) glow(x + Math.cos(head + sw) * 60, y + Math.sin(head + sw) * 60, 90, '255,244,210', 0.3);
+        if (detail && dig < -0.85) dot(x + Math.cos(head + sw) * 110, y + Math.sin(head + sw) * 110, 22, 'rgba(160,140,110,0.35)');
+        return;
+      }
       const YEL = '#eab224', YEL_HI = '#f8d058', YEL_D = '#c48a14', IRON = '#3a3a3a';
       const elbow = 20 + reach * 0.58, tip = 20 + reach;
       // shadows, thrown south-east: the undercarriage, and the arm out over the pit
@@ -12918,7 +13061,21 @@ function renderMeridianStation(e, px, py, t) {
     digger(YARD[0] + 280, YARD[1] + 820, 1.3, -2.2);
     digger(CTRL[0] + 320, CTRL[1] + 120, 3.3, 3.0);
     // The pile rig at the Spire: a tall leader mast, and a blow every 1.3 s.
-    {
+    if (GB) {
+      // Rendered rig, and its hammer winched up the leader and dropped on the beat.
+      const prx = SX + 160, pry = SY - 60, beat = (now % 1.3) / 1.3;
+      const lift = beat < 0.06 ? 1 - beat / 0.06 : beat < 0.3 ? 0 : (beat - 0.3) / 0.7;
+      const mx = mAX(prx), my = mAY(pry) - 1.6 * HTAN, [lx, ly, z0, z1] = GB.pile.lead;      // on the pit floor
+      bSpr('hyp_pile', GB.pile.rect, mx, my);
+      bSpr('hyp_pile_ham', GB.pileHam.rect, mx + lx, my + ly + (z0 + (z1 - z0) * lift) * HTAN);
+      const [fx, fy] = PA(mx + lx, my + ly + 0.55, 1.8), [tx, ty] = PA(mx + lx, my + ly, 16.6);
+      if (on && night) { const bl = Math.sin(now * 4) > 0; dot(tx, ty, 6, bl ? '#ff4030' : '#601810'); if (bl) glow(tx, ty, 40, '255,60,40', 0.5); }
+      if (beat < 0.25) {
+        const q = beat / 0.25;
+        ctx.strokeStyle = `rgba(230,210,170,${(0.6 * (1 - q)).toFixed(3)})`; ctx.lineWidth = 5 * S;
+        ctx.beginPath(); ctx.ellipse(X(fx), Y(fy), (20 + q * 90) * S, (20 + q * 90) * 0.55 * S, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+    } else {
       const prx = SX + 160, pry = SY - 60, beat = (now % 1.3) / 1.3;
       const RED = '#d4402e', RED_HI = '#f06a50', RED_D = '#9a2a1e';
       // the hammer: dropped on the beat, then winched back up the leader
@@ -12952,16 +13109,20 @@ function renderMeridianStation(e, px, py, t) {
       }
     }
     // Spoil heaps along the north edge.
-    for (const [x, rx] of [[860, 90], [1060, 120], [1300, 100], [1500, 80]]) heap(x, 80, rx, 46, L('#7a6a4c', '#302a20', '#201c16'), L('#968462', '#3c3428', '#28241c'));
+    if (!GB) for (const [x, rx] of [[860, 90], [1060, 120], [1300, 100], [1500, 80]]) heap(x, 80, rx, 46, L('#7a6a4c', '#302a20', '#201c16'), L('#968462', '#3c3428', '#28241c'));
     // Temporary site fence, with the gate on the haul track.
-    ctx.save(); ctx.setLineDash([10 * S, 8 * S]);
+    if (!GB) { ctx.save(); ctx.setLineDash([10 * S, 8 * S]);
     ctx.strokeStyle = L('rgba(210,215,220,0.8)', 'rgba(120,128,136,0.5)', 'rgba(70,70,70,0.5)'); ctx.lineWidth = 3 * S;
     ctx.beginPath(); ctx.moveTo(X(1570), Y(1480)); ctx.lineTo(X(16), Y(1480)); ctx.lineTo(X(16), Y(16)); ctx.lineTo(X(AW - 16), Y(16)); ctx.lineTo(X(AW - 16), Y(1480)); ctx.lineTo(X(1670), Y(1480)); ctx.stroke();
-    ctx.restore();
+    ctx.restore(); }
     // Dump trucks on the haul road, dust behind them.
     for (let k = 0; k < 4; k++) {
       if (detail) for (let q = 1; q <= 3; q++) { const [dx, dy] = along(now * 0.018 + k / 4 - q * 0.006); dot(dx, dy, 18 + q * 8, `rgba(170,150,115,${(0.22 / q).toFixed(3)})`); }
-      lorry(now * 0.018 + k / 4, 'dump', k);
+      if (GB) {                                                                                  // rendered dump truck, at the loop's heading
+        const [lx, ly, la] = along(now * 0.018 + k / 4), hk = ((Math.round(-la / (Math.PI / 2)) % 4) + 4) % 4;
+        bSpr('hyp_dump_' + hk, GB.dump.rect, mAX(lx), mAY(ly));
+        if (night && on) glow(lx + Math.cos(la) * 70, ly + Math.sin(la) * 70, 50, '255,244,200', 0.35);
+      } else lorry(now * 0.018 + k / 4, 'dump', k);
     }
     // Workers in hi-vis, ambling round the pits.
     if (detail) [[HALLS[0][0] + 200, HALLS[0][1] + 300], [HALLS[1][0] + 420, HALLS[1][1] + 140], [YARD[0] + 150, YARD[1] + 600], [SX - 120, SY + 160], [CTRL[0] + 520, CTRL[1] + 90]].forEach(([cx, cy], g) => crew(cx, cy, g));
@@ -12983,7 +13144,12 @@ function renderMeridianStation(e, px, py, t) {
     }
     if (P.hallB < 1) { ctx.save(); ctx.globalAlpha *= c01((1 - P.hallB) / 0.1); compound(); if (detail) crew(360, 1190, 5); ctx.restore(); }   // the battery array takes its place
     ctx.save(); ctx.globalAlpha *= c01((1 - build) / 0.05); laydown(); ctx.restore();
-    for (const [x, y] of MASTS) dot(x, y, 14, L('#5a5a5a', '#3a3a3a', '#2a2a2a'));
+    for (const [x, y] of MASTS) {
+      if (GB) {
+        bSpr('hyp_mast', GB.mast.rect, mAX(x), mAY(y));
+        if (on && night) { const [lx, ly] = PA(mAX(x) + GB.mast.lamps[0], mAY(y) + GB.mast.lamps[1], GB.mast.lamps[2]); glow(lx, ly, 90, '255,248,225', 0.5); glow(lx, ly + 260, 260, '255,244,210', 0.12); }
+      } else dot(x, y, 14, L('#5a5a5a', '#3a3a3a', '#2a2a2a'));
+    }
   }
 
   // ── Conduits under everything: hall → spire → yard, and spire → control ──

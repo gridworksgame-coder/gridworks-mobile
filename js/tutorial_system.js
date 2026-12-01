@@ -34,7 +34,7 @@ const TutorialSystem = (() => {
           choice: true,
         },
         {
-          text: "W-A-S-D, ARROW KEYS or drag with LMB to move\n\nScroll to zoom\n\nQ duplicates a placed item\n\nX toggles deletion mode\n\nM opens the map\n\nTAB shows / hides the build bar\n\nF2 quicksaves\n\nF toggles the night flashlight\n\nE opens your highest-tier Research Station",
+          text: "W-A-S-D, ARROW KEYS or drag with LMB to move\n\nScroll to zoom\n\nQ duplicates a placed item\n\nX toggles deletion mode\n\nM opens the map\n\nTAB shows / hides the build bar\n\nF2 quicksaves\n\nF toggles the night flashlight\n\nE opens your highest-tier Research Station\n\nHold C to fade the building under the mouse",
           manual: true,
           controls: [
             { desc: 'Move around the world', keys: [['W','A','S','D'], ['↑','↓','←','→']] },
@@ -47,6 +47,7 @@ const TutorialSystem = (() => {
             { desc: 'Quicksave', keys: [['F2']] },
             { desc: 'Toggle nighttime flashlight', keys: [['F']] },
             { desc: 'Highest-tier Research Station', keys: [['E']] },
+            { desc: 'Fade the building under the mouse', keys: [['Hold C']] },
           ],
           // Shown instead on a phone (see _touchOn() and js/mobile.js).
           touchText: "Drag one finger to move around the world\n\nPinch with two fingers to zoom in/out\n\nTap to place, select and inspect. Long-press to remove a building or chop a tree\n\nThe buttons on the right edge: ✕ puts a tool away, ⟳ rotates, ⌖ picks up a copy of a placed item, ⇧ is Shift\n\n⋯ opens every other control: Map, Quicksave, Flashlight, Research, Undo, Copy / Paste, Pause and more",

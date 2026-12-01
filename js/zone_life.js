@@ -164,6 +164,23 @@ const ZoneLife = (() => {
     mailvan:   { len: 13, wid: 7.6, speed: 22 },
     foodtruck: { len: 19, wid: 9,   speed: 20 },
   };
+  // Rendered in Blender (scripts/render_traffic.py: straight down, sun
+  // overhead, nose to +x): img/zl_<kind>_<i>.png, i = the paint variant.
+  // rect is the sprite's frame in footprint fractions [x0, x1, y0, y1] of
+  // len x wid (model +y = up the image = the vehicle's left, the game's -y).
+  // The painted body below is the fallback while they load.
+  const ZL_VEH_ART = {car: {"n": 8, "rect": [-0.56, 0.56, -0.613, 0.613]}, taxi: {"n": 1, "rect": [-0.56, 0.56, -0.613, 0.613]}, suv: {"n": 8, "rect": [-0.556, 0.556, -0.605, 0.605]}, pickup: {"n": 6, "rect": [-0.553, 0.553, -0.607, 0.607]}, police: {"n": 1, "rect": [-0.558, 0.558, -0.613, 0.613]}, ambulance: {"n": 1, "rect": [-0.547, 0.547, -0.6, 0.6]}, van: {"n": 3, "rect": [-0.55, 0.55, -0.606, 0.606]}, bus: {"n": 3, "rect": [-0.53, 0.53, -0.595, 0.595]}, dump: {"n": 1, "rect": [-0.541, 0.541, -0.6, 0.6]}, semi: {"n": 4, "rect": [-0.528, 0.528, -0.606, 0.606]}, tanker: {"n": 3, "rect": [-0.53, 0.53, -0.606, 0.606]}, flatbed: {"n": 3, "rect": [-0.53, 0.53, -0.606, 0.606]}, moving: {"n": 1, "rect": [-0.539, 0.539, -0.594, 0.594]}, icecream: {"n": 1, "rect": [-0.553, 0.553, -0.605, 0.605]}, mailvan: {"n": 1, "rect": [-0.569, 0.569, -0.618, 0.618]}, foodtruck: {"n": 5, "rect": [-0.547, 0.547, -0.6, 0.92]}};
+  const _vehIms = new Map();
+  function _vehSprite(kind, k) {
+    const A = ZL_VEH_ART[kind];
+    if (!A || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return null;
+    // same hash slot the painted body picks its colour with
+    const i = Math.min(A.n - 1, Math.floor(_hash(k, kind === 'car' || kind === 'suv' || kind === 'pickup' ? 1 : 2) * A.n));
+    const name = 'zl_' + kind + '_' + i;
+    let im = _vehIms.get(name);
+    if (!im) { im = new Image(); im._bad = false; im.onerror = () => { im._bad = true; }; im.src = 'img/' + name + '.png'; _vehIms.set(name, im); }
+    return !im._bad && im.complete && im.naturalWidth ? im : null;
+  }
   const pickKind = (kinds, v) => { let acc = 0; for (const [k, p] of kinds) { acc += p; if (v < acc) return k; } return kinds[kinds.length - 1][0]; };
 
   const SKIN  = ['#f0d0b0', '#e0b890', '#c89870', '#9a6a48', '#6a4630'];
@@ -267,7 +284,105 @@ const ZoneLife = (() => {
   // ── People (front-view figures standing on the ground) ────────────
   // `still`: 0 walking, 1 standing about, 2 standing and talking with their
   // hands (groups, vendors, the welder at the beam).
-  function drawPerson(ctx, x, y, kind, dir, horiz, t, k, alpha, dark, detail, still = 0) {
+  // Rendered figures (scripts/render_people.py + pack_people.py): one sheet
+  // per outfit, img/zp_<outfit>.png, 44 cells across (walk front 0-11, back
+  // 12-23, east 24-35, stand 36/37, talk 38-41, sit 42/43; front, then side);
+  // row 0 the shaded figure with its tintable parts in light grey, rows 1-5
+  // the shirt, skin, hair, trousers and accent regions as alpha masks. Each
+  // person's colours are multiplied in once per look and frame and cached
+  // (composite ops only: no pixel reads, which file:// pages can't do).
+  // outfit: [cell w, cell h, foot x, foot y, px per metre] (sheet px).
+  const ZL_PEOPLE_ART = {"chef": [86, 138, 43, 94, 72], "civ": [86, 138, 43, 94, 72], "coat": [86, 138, 43, 94, 72], "guard": [86, 138, 43, 94, 72], "postie": [86, 138, 43, 94, 72], "suit": [86, 138, 43, 94, 72], "vendor": [86, 138, 43, 94, 72], "welder": [86, 138, 43, 94, 72], "worker": [86, 138, 43, 94, 72]};
+  const PERSON_ART_UNITS = 11;          // figure units per metre of screen height
+  // 12 frames a walk cycle; one cycle covers 1.017 m (render_people.py WALK_A)
+  const WALK_N = 12, WALK_CYCLE_UNITS = 1.017 * PERSON_ART_UNITS;
+  const PERSON_OUTFIT = { worker: 'worker', welder: 'welder', official: 'suit', guard: 'guard', vendor: 'vendor', chef: 'chef', postie: 'postie' };
+  const PANTS = ['#3a3e4a', '#2a3a5a', '#5a4a3a', '#4a4e52', '#2a2a2e', '#6a6a5a'];
+  const _pSheets = new Map();
+  function _pSheet(outfit) {
+    let S = _pSheets.get(outfit);
+    if (!S) { const im = new Image(); S = { im, bad: false }; im.onerror = () => { S.bad = true; }; im.src = 'img/zp_' + outfit + '.png'; _pSheets.set(outfit, S); }
+    return !S.bad && S.im.complete && S.im.naturalWidth ? S.im : null;
+  }
+  const _pLooks = new Map();
+  const PERSON_LOOK_CAP = 1500;
+  let _pScratch = null;
+  function _personLook(outfit, im, frame, cols) {
+    const key = outfit + frame + cols.join('');
+    let c = _pLooks.get(key);
+    if (c) { _pLooks.delete(key); _pLooks.set(key, c); return c; }       // most recently used last
+    const [cw, ch] = ZL_PEOPLE_ART[outfit];
+    c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d');
+    g.drawImage(im, frame * cw, 0, cw, ch, 0, 0, cw, ch);
+    if (!_pScratch) _pScratch = document.createElement('canvas');
+    if (_pScratch.width !== cw || _pScratch.height !== ch) { _pScratch.width = cw; _pScratch.height = ch; }
+    const sg = _pScratch.getContext('2d');
+    for (let r = 0; r < 5; r++) {
+      if (!cols[r]) continue;
+      sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, cw, ch);
+      sg.drawImage(im, frame * cw, (r + 1) * ch, cw, ch, 0, 0, cw, ch);
+      sg.globalCompositeOperation = 'source-in'; sg.fillStyle = cols[r]; sg.fillRect(0, 0, cw, ch);
+      g.globalCompositeOperation = 'multiply'; g.drawImage(_pScratch, 0, 0);
+    }
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(im, frame * cw, 0, cw, ch, 0, 0, cw, ch);
+    _pLooks.set(key, c);
+    if (_pLooks.size > PERSON_LOOK_CAP) _pLooks.delete(_pLooks.keys().next().value);
+    return c;
+  }
+  // The rendered figure, feet at (x, y). False when its sheet isn't there.
+  // dist: ground covered (figure units), which sets the step, so feet don't slide.
+  // Off (2026-11-29, Pierce): the original painted people are back. The
+  // rendered sheets stay in img/; set true to bring them back.
+  const PERSON_ART_ON = false;
+  function _drawPersonArt(ctx, x, y, kind, dir, horiz, t, k, still, skin, wrapped, dist) {
+    if (!PERSON_ART_ON || typeof document === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+    let outfit = PERSON_OUTFIT[kind] || 'civ';
+    if (wrapped && outfit === 'civ' && kind !== 'guide') outfit = 'coat';
+    const im = _pSheet(outfit); if (!im) return false;
+    const side = horiz && dir !== 0, flip = (side || still === 3) && dir < 0;
+    let f;
+    if (still === 3) f = 43;                // seated: always side-on (from the front it reads as standing)
+    else if (still === 2) f = (side ? 40 : 38) + (Math.sin(t * 4.5 + k) > 0 ? 1 : 0);
+    else if (still === 1 || kind === 'scooter') f = side ? 37 : 36;
+    else {
+      const ph = dist != null ? dist / WALK_CYCLE_UNITS + _hash(k, 41) : (t * (kind === 'jogger' ? 9 : 5) + k * 13) / (Math.PI * 2);
+      let u = ph % 1; if (u < 0) u += 1;
+      const i = Math.floor(u * WALK_N) % WALK_N;
+      f = side ? 2 * WALK_N + i : dir < 0 ? WALK_N + i : i;
+    }
+    // colours, as the painted figure picks them
+    let body = SHIRT[Math.floor(_hash(k, 2) * SHIRT.length)];
+    if (kind === 'official') body = ['#2a3040', '#3a3a3e', '#1e2a3a'][Math.floor(_hash(k, 3) * 3)];
+    else if (kind === 'guard') body = '#243452';
+    else if (kind === 'worker') body = '#f08a20';
+    else if (kind === 'welder') body = '#5a4636';
+    else if (kind === 'vendor' || kind === 'chef') body = '#f4f2ec';
+    else if (kind === 'postie') body = '#2a4a7a';
+    else if (kind === 'mover') body = ['#3a5a7a', '#5a6a3a', '#8a3a2a'][Math.floor(_hash(k, 3) * 3)];
+    else if (kind === 'guide') body = ['#c83a32', '#2a8a8a', '#e0a020'][Math.floor(_hash(k, 3) * 3)];
+    else if (kind === 'jogger') body = ['#e8e4dc', '#3a8a9a', '#d86a8a'][Math.floor(_hash(k, 3) * 3)];
+    if (outfit === 'coat') body = COAT[Math.floor(_hash(k, 22) * COAT.length)];
+    const hair = outfit === 'coat' ? SCARF[Math.floor(_hash(k, 25) * SCARF.length)] : HAIR[Math.floor(_hash(k, 6) * HAIR.length)];
+    const pants = outfit === 'suit' || outfit === 'guard' ? '#1e2230' : outfit === 'worker' || outfit === 'welder' ? '#3a4a5a'
+      : outfit === 'postie' ? '#1e2a40' : outfit === 'chef' || outfit === 'vendor' ? '#3a3e4a' : PANTS[Math.floor(_hash(k, 27) * PANTS.length)];
+    const accent = outfit === 'worker' ? (_hash(k, 4) < 0.7 ? '#f0c820' : '#f4f4f0') : outfit === 'suit' ? '#8a2a2a'
+      : outfit === 'guard' ? '#1a2440' : outfit === 'vendor' ? '#c83a32' : outfit === 'chef' ? '#f4f2ec' : outfit === 'postie' ? '#1e3458'
+      : outfit === 'coat' ? SCARF[Math.floor(_hash(k, 23) * SCARF.length)] : null;
+    const c = _personLook(outfit, im, f, [body, skin, hair, pants, accent]);
+    const [cw, ch, fx, fy, ppm] = ZL_PEOPLE_ART[outfit], s = PERSON_ART_UNITS / ppm;
+    if (flip) { ctx.save(); ctx.translate(x, y); ctx.scale(-1, 1); ctx.drawImage(c, -fx * s, -fy * s, cw * s, ch * s); ctx.restore(); }
+    else ctx.drawImage(c, x - fx * s, y - fy * s, cw * s, ch * s);
+    if (kind === 'tourist' && _hash(k, 5) < 0.6) {                // the sun hat stays painted
+      const hy = y - (still === 3 ? 7.2 : 11.0);
+      ctx.fillStyle = '#e8d8a8'; ctx.beginPath(); ctx.ellipse(x, hy, 2.6, 0.7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, hy - 0.2, 1.4, Math.PI, 0); ctx.fill();
+    }
+    return true;
+  }
+  // dist (optional): ground covered so far in the caller's units (walkers'
+  // steps follow it).
+  function drawPerson(ctx, x, y, kind, dir, horiz, t, k, alpha, dark, detail, still = 0, dist = null) {
     ctx.globalAlpha = alpha;
     const skin = SKIN[Math.floor(_hash(k, 1) * SKIN.length)];
     if (!detail) {
@@ -319,12 +434,17 @@ const ZoneLife = (() => {
       ctx.beginPath(); ctx.moveTo(x + (horiz ? dir * wx : 0), y - 1.2); ctx.lineTo(x + (horiz ? dir * (wx - 0.6) : 0), y - 7.2); ctx.stroke();
     }
 
-    // legs (a scooter rider stands on one and kicks with the other)
-    const legC = kind === 'official' || kind === 'guard' ? '#1e2230' : kind === 'worker' || kind === 'welder' ? '#3a4a5a' : '#3a3e4a';
-    ctx.fillStyle = legC;
     const lift = kind === 'scooter' ? 1.4 : 0;
     // still === 3: sitting down (a café chair, a bench) — lap and shins only.
     const sit = still === 3 ? 2.4 : 0;
+    const wrapped = _wrapped(k, kind);
+    const hx = x + face * 0.5, hy = y - 9.9 - bob - lift + sit;
+    // The rendered figure (render_people.py); the painted one below is the
+    // fallback while its sheet loads (or with image fills off).
+    if (!_drawPersonArt(ctx, x, y - lift, kind, dir, horiz, t, k, still, skin, wrapped, dist)) {
+    // legs (a scooter rider stands on one and kicks with the other)
+    const legC = kind === 'official' || kind === 'guard' ? '#1e2230' : kind === 'worker' || kind === 'welder' ? '#3a4a5a' : '#3a3e4a';
+    ctx.fillStyle = legC;
     if (sit) {
       ctx.fillRect(x - 1.8, y - 3.8, 3.6, 1.6);
       ctx.fillRect(x - 1.5, y - 2.4, 1.1, 2.4); ctx.fillRect(x + 0.4, y - 2.4, 1.1, 2.4);
@@ -344,7 +464,6 @@ const ZoneLife = (() => {
     if (kind === 'mover') body = ['#3a5a7a', '#5a6a3a', '#8a3a2a'][Math.floor(_hash(k, 3) * 3)];
     if (kind === 'guide') body = ['#c83a32', '#2a8a8a', '#e0a020'][Math.floor(_hash(k, 3) * 3)];
     if (kind === 'jogger') body = ['#e8e4dc', '#3a8a9a', '#d86a8a'][Math.floor(_hash(k, 3) * 3)];
-    const wrapped = _wrapped(k, kind);
     if (wrapped && kind !== 'official' && kind !== 'guide') body = COAT[Math.floor(_hash(k, 22) * COAT.length)];
     const by = y - 8.3 - bob - lift + sit;
     // arms, swinging against the legs (or talking with their hands)
@@ -376,7 +495,6 @@ const ZoneLife = (() => {
     if (kind === 'vendor') { ctx.fillStyle = '#c83a32'; ctx.fillRect(x - 1.6, by + 1.6, 3.2, 3.2); }            // apron
     if (kind === 'official') { ctx.fillStyle = '#e8e4dc'; ctx.fillRect(x - 0.5, y - 8.2, 1, 2.4); ctx.fillStyle = '#8a2a2a'; ctx.fillRect(x - 0.3, y - 7.4, 0.6, 1.8); }
     // head and hair / hats
-    const hx = x + face * 0.5, hy = y - 9.9 - bob - lift + sit;
     ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(hx, hy, 1.7, 0, Math.PI * 2); ctx.fill();
     if (kind === 'worker') {
       ctx.fillStyle = _hash(k, 4) < 0.7 ? '#f0c820' : '#f4f4f0';
@@ -408,6 +526,8 @@ const ZoneLife = (() => {
       ctx.beginPath(); ctx.arc(hx, hy - 0.5, 1.7, Math.PI, 0); ctx.fill();
     }
 
+    }
+
     // what they're carrying or walking with
     const side = horiz ? dir : 1;
     if (kind === 'dog') {
@@ -432,7 +552,7 @@ const ZoneLife = (() => {
       if (_hash(k, 11) < 0.5) { ctx.fillStyle = '#e8c84a'; ctx.fillRect(x - side * 2.4 - (side > 0 ? 2.4 : 0), y - 5, 2.4, 2.6); }
     } else if (kind === 'official') {
       ctx.fillStyle = '#4a3222'; ctx.fillRect(x + side * 2.4 - (side < 0 ? 3 : 0), y - 4.4, 3, 2.3);
-    } else if (kind === 'tourist') {
+    } else if (kind === 'tourist' && !sit) {
       ctx.fillStyle = '#1a1a1a'; ctx.fillRect(x - 1, y - 7, 2, 1.3);
     } else if (kind === 'postie') {                // satchel on a strap
       ctx.strokeStyle = '#6a4a2a'; ctx.lineWidth = 0.5;
@@ -462,10 +582,10 @@ const ZoneLife = (() => {
   }
 
   // A person drawn at a smaller scale about their feet (kids).
-  function drawSmallPerson(ctx, base, x, y, sc, kind, dir, horiz, t, k, alpha, dark, detail, still = 0) {
+  function drawSmallPerson(ctx, base, x, y, sc, kind, dir, horiz, t, k, alpha, dark, detail, still = 0, dist = null) {
     ctx.translate(x, y);
     ctx.scale(sc, sc);
-    drawPerson(ctx, 0, 0, kind, dir, horiz, t, k, alpha, dark, detail, still);
+    drawPerson(ctx, 0, 0, kind, dir, horiz, t, k, alpha, dark, detail, still, dist == null ? null : dist / sc);
     ctx.setTransform(base);
   }
 
@@ -646,9 +766,13 @@ const ZoneLife = (() => {
     }
 
     const blink = (t * 1.6 + (k & 7) * 0.11) % 1 < 0.5;
+    const art = _vehSprite(kind, k);
     const lamps = () => {
-      ctx.fillStyle = lit ? '#fff6d0' : '#e8e8d8';
-      ctx.fillRect(hl - 1.2, -hw + 0.8, 1.2, 1.6); ctx.fillRect(hl - 1.2, hw - 2.4, 1.2, 1.6);
+      // over the rendered body only the lit lamps are drawn (its lenses are in the art)
+      if (!art || lit) {
+        ctx.fillStyle = lit ? '#fff6d0' : '#e8e8d8';
+        ctx.fillRect(hl - 1.2, -hw + 0.8, 1.2, 1.6); ctx.fillRect(hl - 1.2, hw - 2.4, 1.2, 1.6);
+      }
       const brake = fx & FX_BRAKE;
       if (brake) {                                 // brake-light glow off the back
         ctx.globalAlpha = alpha * (lit ? 0.55 : 0.3);
@@ -656,8 +780,10 @@ const ZoneLife = (() => {
         ctx.fillRect(-hl - 2.8, -hw + 0.3, 2.8, 2.6); ctx.fillRect(-hl - 2.8, hw - 2.9, 2.8, 2.6);
         ctx.globalAlpha = alpha;
       }
-      ctx.fillStyle = brake ? '#ff4a30' : lit ? '#ff3a2a' : '#9a2a22';
-      ctx.fillRect(-hl, -hw + 0.8, 1, 1.6); ctx.fillRect(-hl, hw - 2.4, 1, 1.6);
+      if (!art || lit || brake) {
+        ctx.fillStyle = brake ? '#ff4a30' : lit ? '#ff3a2a' : '#9a2a22';
+        ctx.fillRect(-hl, -hw + 0.8, 1, 1.6); ctx.fillRect(-hl, hw - 2.4, 1, 1.6);
+      }
       if ((fx & (FX_LEFT | FX_RIGHT)) && blink) {  // indicators, front and back on the turning side
         const sy = fx & FX_RIGHT ? hw - 1.1 : -hw;
         ctx.fillStyle = '#ffae20';
@@ -681,7 +807,13 @@ const ZoneLife = (() => {
       ctx.globalAlpha = alpha;
     };
 
-    if (kind === 'suv') {
+    if (art) {
+      const R = ZL_VEH_ART[kind].rect;
+      ctx.drawImage(art, R[0] * L, -R[3] * W, (R[1] - R[0]) * L, (R[3] - R[2]) * W);
+      lamps();
+      if (kind === 'police') lightBar(-0.4, '#ff2a2a', '#3a6aff');
+      else if (kind === 'ambulance') lightBar(hl - 7, '#ff2a2a', '#ff2a2a');
+    } else if (kind === 'suv') {
       const col = CARS[Math.floor(_hash(k, 1) * CARS.length)];
       rr(-hl, -hw, L, W, 1.8, col);
       rr(hl - 6, -hw + 0.9, 2.4, W - 1.8, 0.7, '#1e2a36');             // windscreen
@@ -1690,18 +1822,72 @@ const ZoneLife = (() => {
     r.type = type; r.x = x; r.y = y; r.kind = kind; r.dir = dir; r.horiz = horiz; r.k = k; r.a = a; r.sc = sc;
   }
   const _byFeet = (p, q) => p.y - q.y || p.x - q.x;
-  function _flush(ctx, base, t, dark, detail) {
-    if (!_qn) return;
-    const list = _q.slice(0, _qn).sort(_byFeet);
-    for (const r of list) {
-      if (r.type === 0) drawPerson(ctx, r.x, r.y, r.kind, r.dir, r.horiz, t, r.k, r.a, dark, detail);
+  function _drawList(ctx, base, list, i0, i1, t, dark, detail) {
+    for (let i = i0; i < i1; i++) {
+      const r = list[i];
+      if (r.type === 0) drawPerson(ctx, r.x, r.y, r.kind, r.dir, r.horiz, t, r.k, r.a, dark, detail, 0, r.sc);
       else if (r.type === 1) drawSmallPerson(ctx, base, r.x, r.y, r.sc, r.kind, r.dir, r.horiz, t, r.k, r.a, dark, detail);
       else _drawGroup(ctx, base, r.kind, r.x, r.y, r.horiz, r.k, t, r.a, dark, detail, r.sc);
     }
+  }
+  // Held figures (holdFigures(true) around render): instead of all going down
+  // under the buildings, the entity pass draws each after the row its feet
+  // are on (drawHeldUpTo), like the trucks, so a building to the north no
+  // longer covers someone standing on the pavement in front of it, while one
+  // further south still overhangs them.
+  let _hold = false, _held = null, _heldI = 0, _heldBase = null, _heldT = 0, _heldDark = 0, _heldDetail = true;
+  function holdFigures(on) { _hold = !!on; }
+  function drawHeldUpTo(ctx, row) {
+    if (!_held || _heldI >= _held.length) return;
+    const lim = (row + 1) * TILE;
+    let j = _heldI;
+    while (j < _held.length && _held[j].y < lim) j++;
+    if (j === _heldI) return;
+    ctx.save();
+    ctx.setTransform(_heldBase);
+    if (typeof ApocalypseSystem === 'undefined' || ApocalypseSystem.clipLiving(ctx)) _drawList(ctx, _heldBase, _held, _heldI, j, _heldT, _heldDark, _heldDetail);
+    ctx.restore();
+    _heldI = j;
+  }
+  function _flush(ctx, base, t, dark, detail) {
+    if (!_qn) return;
+    const list = _q.slice(0, _qn).sort(_byFeet);
     _qn = 0;
+    if (_hold) { _held = list; _heldI = 0; _heldBase = base; _heldT = t; _heldDark = dark; _heldDetail = detail; return; }
+    _drawList(ctx, base, list, 0, list.length, t, dark, detail);
+  }
+
+  // Which way someone placed by position alone (building grounds, zone
+  // moments) is walking, from how they've moved since last seen, and the
+  // ground they've covered. (x, y): ground position, y down the screen, in
+  // the caller's units; minSp: the speed under which they're standing still.
+  const _mo = new Map(); let _moSweep = 0;
+  function track(key, x, y, minSp = 1.5) {
+    const now = performance.now() / 1000;
+    let m = _mo.get(key);
+    if (!m || now - m.seen > 1.5) { m = { x, y, t: now, seen: now, moving: false, dir: 1, horiz: false, dist: 0, cur: 0 }; _mo.set(key, m); }
+    m.seen = now;
+    const dt = now - m.t;
+    if (dt >= 0.1) {
+      const dx = x - m.x, dy = y - m.y, d = Math.hypot(dx, dy), sp = d / dt;
+      if (sp > minSp * 60) m.moving = false;               // a jump: someone new, or a new walk
+      else {
+        m.moving = sp > minSp;
+        if (m.moving) {
+          m.dist += d;
+          if (Math.abs(dx) > Math.abs(dy) * 1.25) { m.horiz = true; m.dir = dx > 0 ? 1 : -1; }
+          else if (Math.abs(dy) > Math.abs(dx) * 1.25) { m.horiz = false; m.dir = dy > 0 ? 1 : -1; }
+        }
+      }
+      m.x = x; m.y = y; m.t = now;
+    }
+    m.cur = m.dist + (m.moving ? Math.hypot(x - m.x, y - m.y) : 0);
+    if (now - _moSweep > 5) { _moSweep = now; for (const [kk, v] of _mo) if (now - v.seen > 3) _mo.delete(kk); }
+    return m;
   }
 
   function render(ctx, t, cStart, cEnd, rStart, rEnd) {
+    _held = null; _qn = 0;
     _people = _peopleNext; _peopleNext = []; _peopleT = performance.now();
     _emerg = _emergNext; _emergNext = []; _emergT = _peopleT;
     if (typeof _zoneGroundPlan !== 'function' || typeof ZoneSystem === 'undefined') return;
@@ -1855,12 +2041,12 @@ const ZoneLife = (() => {
                 if (am <= 0 || (m && --_budget < 0)) continue;
                 const [mx, my] = at(sm, dir, across + (m ? (_hash(pid + m, 18) - 0.5) * 5 : 0));
                 if (_excl.length && _inExcl(mx, my)) continue;
-                _enq(0, mx, my + 3, m ? 'tourist' : 'guide', dir, run.horiz, pid * 11 + m, am);
+                _enq(0, mx, my + 3, m ? 'tourist' : 'guide', dir, run.horiz, pid * 11 + m, am, t * speed);
               }
               continue;
             }
             if (_snowy && typeof Wildlife !== 'undefined' && kind !== 'scooter') _print(pk, kind, x, y + 3, run.horiz, dir, t);
-            _enq(0, x, y + 3, kind, dir, run.horiz, pid, a);
+            _enq(0, x, y + 3, kind, dir, run.horiz, pid, a, t * speed);
             if (_peopleNext.length < PEOPLE_MAX && a > 0.9 && kind !== 'bike' && kind !== 'jogger') _peopleNext.push({ id: 'p' + pid, x, y, zone: key, standing: false });
           }
         }
@@ -2022,7 +2208,7 @@ const ZoneLife = (() => {
     return Z.activity(DayNight.hour()) * (_hardy(key) ? 0.5 + 0.5 * _wx : _wx);
   }
 
-  return { render, renderRoads, drawVehicle, drawPerson, drawSmallPerson, drawGroup: _drawGroup, VEH, peopleActivity,
+  return { render, renderRoads, drawVehicle, drawPerson, drawSmallPerson, drawGroup: _drawGroup, VEH, peopleActivity, track, holdFigures, drawHeldUpTo,
     // The people drawn on the latest frame (empty once a frame or two goes by
     // without the zones being drawn: zoomed out, or nothing on screen).
     people: () => (performance.now() - _peopleT < 250 ? _people : []),

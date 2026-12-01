@@ -120,8 +120,10 @@ const ResearchMilestone = (() => {
     _resize();
     window.addEventListener('resize', _resize);
 
+    // No unlock chime of its own: every tier from MK2 up lands through
+    // Progression.manualUnlock, which has just played it, so MK3-MK5 heard
+    // it twice.
     try { SFX.achievement?.(); } catch (_e) {}
-    if (tier >= 3) try { SFX.unlock?.(); } catch (_e) {}
     if (tier >= 4 && typeof Camera !== 'undefined' && Camera.shake) Camera.shake(tier === 5 ? 20 : 10);
 
     // Sparks: a burst on the slam, thicker with each tier (none for MK1/2).

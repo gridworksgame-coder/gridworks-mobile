@@ -115,13 +115,21 @@ const ZoneMoments = (() => {
     if (lit) glow(ctx, (x0 + x1) / 2, y + 6, (x1 - x0) * 0.6, a, dark);
   }
   // A person (front view), with the zone_life palette.
+  // Walkers (st 0) take their heading and step from how they actually move
+  // (ZoneLife.track); standing still, they stand.
   const P = (ctx, x, y, kind, k, a, st, dir = 0) => {
     if (--_budget < 0) return;
-    L.drawPerson(ctx, x, y, kind, dir, dir !== 0, _t, k, a, _dark, _detail, st);
+    const m = st === 0 && L.track ? L.track('m' + k, x, y) : null;
+    if (m && !m.moving) L.drawPerson(ctx, x, y, kind, dir, dir !== 0, _t, k, a, _dark, _detail, 1);
+    else if (m) L.drawPerson(ctx, x, y, kind, m.dir, m.horiz, _t, k, a, _dark, _detail, 0, m.cur);
+    else L.drawPerson(ctx, x, y, kind, dir, dir !== 0, _t, k, a, _dark, _detail, st);
   };
   const Kid = (ctx, base, x, y, k, a, st, dir = 0, kind = 'walker') => {
     if (--_budget < 0) return;
-    L.drawSmallPerson(ctx, base, x, y, 0.72, kind, dir, dir !== 0, _t, k, a, _dark, _detail, st);
+    const m = st === 0 && L.track ? L.track('k' + k, x, y) : null;
+    if (m && !m.moving) L.drawSmallPerson(ctx, base, x, y, 0.72, kind, dir, dir !== 0, _t, k, a, _dark, _detail, 1);
+    else if (m) L.drawSmallPerson(ctx, base, x, y, 0.72, kind, m.dir, m.horiz, _t, k, a, _dark, _detail, 0, m.cur);
+    else L.drawSmallPerson(ctx, base, x, y, 0.72, kind, dir, dir !== 0, _t, k, a, _dark, _detail, st);
   };
   const Veh = (ctx, base, x, y, kind, ang, k, a) => {
     _budget -= 3;

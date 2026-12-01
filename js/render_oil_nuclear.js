@@ -7014,7 +7014,7 @@ function _depositKit(e, px, py) {
 
 function _renderPumpJackPainted(e, px, py, t) {
     // (The hand-drawn MK1, kept as the fallback of the rendered one below.)
-    // Pump Jack — a 3×3 beam pump ("nodding donkey") over its oil deposit.
+    // Pump Jack — a 5×5 beam pump ("nodding donkey") centred on its oil deposit.
     // A steel A-frame samson post carries a safety-yellow walking beam; the
     // horsehead on its front end lifts the bridle cables and polished rod in
     // and out of the wellhead, while the tail end is driven by a pitman arm
@@ -7239,7 +7239,7 @@ function _renderPumpJackPainted(e, px, py, t) {
 
 function _renderPumpJackMK2Painted(e, px, py, t) {
     // (The hand-drawn MK2, kept as the fallback of the rendered one below.)
-    // Pump Jack MK2 — a 4×4 heavy beam pump centred over its deposit. Same
+    // Pump Jack MK2 — a 6×6 heavy beam pump centred over its deposit. Same
     // anatomy as the MK1 (renderPumpJack) scaled up and re-kitted: a graphite
     // twin-braced samson post, a gunmetal walking beam with a cyan stripe and
     // an LED-edged horsehead, twin counterweights on a heavier gearbox, and a
@@ -7565,7 +7565,7 @@ const PumpJackArt = (() => {
       for (const tier of [1, 2]) {
         if (!this.ready(tier)) continue;
         for (const e of EntityRegistry.getByType(tier === 1 ? T.PUMPJACK : T.PUMPJACK2)) {
-          if (!e.powered || e.col + 5 < cStart || e.col - 1 > cEnd || e.row + 5 < rStart || e.row - 3 > rEnd) continue;
+          if (!e.powered || e.col + (e.width || 3) + 2 < cStart || e.col - 1 > cEnd || e.row + (e.height || 3) + 2 < rStart || e.row - 3 > rEnd) continue;
           const P = _pjFrame(e, e.col * TILE, e.row * TILE, tier), L = P.L, S = P.S;
           const depleted = (e._pressure !== undefined ? e._pressure : 1) <= 0;
           const [lx, ly] = P.proj(L.led[0], L.led[1], L.led[2]);
@@ -7592,11 +7592,19 @@ const PumpJackArt = (() => {
 
 // Where a tier-`tier` jack drawn at (px, py) puts things: proj(x, y, z) maps
 // metres (east, north, up from the box's centre) to world px.
+// The sprites are authored for a 3×3 (MK1) and 4×4 (MK2) box; the jacks are
+// now 5×5 and 6×6 (Pierce, 2026-11-29), so the machinery is scaled up by
+// footprint / authored size and centred on the footprint. A jack saved at
+// the old size keeps it and draws exactly as before. S is the scaled unit
+// (everything on the machine); S0 the plain tile unit, for what sits on the
+// lot's own tiles (the OUT stub, its flowline, the pressure tag).
+const _PJ_AUTHORED = { 1: 3, 2: 4 };
 function _pjFrame(e, px, py, tier) {
-  const L = PUMPJACK_LAYOUT[tier], S = TILE / 40, M = 20 * S;
-  const half = (tier === 1 ? 60 : 80) * S;
-  const cx = px + half, cy = py + half;
-  return { L, S, M, cx, cy, k: M / 80,                 // k: world px per sprite px
+  const L = PUMPJACK_LAYOUT[tier], S0 = TILE / 40, A = _PJ_AUTHORED[tier];
+  const w = e.width || A, h = e.height || A, g = Math.max(1, Math.min(w, h) / A);
+  const S = S0 * g, M = 20 * S;
+  const cx = px + w * TILE / 2, cy = py + h * TILE / 2;
+  return { L, S, S0, g, M, cx, cy, k: M / 80,          // k: world px per sprite px
     proj: (x, y, z) => [cx + x * M, cy - (y + z * _PJ_TAN) * M] };
 }
 
@@ -7655,9 +7663,12 @@ function _renderPumpJackArt(e, px, py, t, tier) {
     ctx.drawImage(PumpJackArt.get(tier + '_base'), P.cx - half, P.cy - half, half * 2, half * 2);
 
     // ── Flowline: down from the tee, along the ground to the OUT stub ──
-    const SX = mk2 ? 100 : (Math.floor((e.width || 3) / 2) + 0.5) * 40;     // box units (see the painted jack)
-    const SY = mk2 ? 160 : (e.height || 3) * 40;
-    const runY = py + (mk2 ? 148 : 104) * S;
+    // On the lot's own tiles (S0): the stub is the tile below the bottom
+    // centre, where pumpJackOut puts it, whatever the jack's size.
+    { const S = P.S0;
+    const SX = (Math.floor((e.width || 3) / 2) + 0.5) * 40;                  // box units (see the painted jack)
+    const SY = (e.height || 3) * 40;
+    const runY = py + (SY - (mk2 ? 12 : 16)) * S;
     const [fx, fy] = proj(L.flow[0], L.flow[1], 0);
     const conn = e._pipeConnected;
     const pal = conn ? ['#4a3a20', '#9a7a48', '#6a5430', '#4a3a22', '#2a2014'] : ['#3a3836', '#7a7670', '#575450', '#3a3835', '#222120'];
@@ -7678,6 +7689,7 @@ function _renderPumpJackArt(e, px, py, t, tier) {
     ctx.textAlign = mk2 ? 'right' : 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = conn ? 'rgba(220,170,60,0.95)' : 'rgba(120,100,70,0.8)';
     ctx.fillText('OUT', px + (mk2 ? SX - 8 : SX + 8) * S, py + (SY + 0.5) * S);
+    }
   }
 
   if (Ap) {
@@ -7760,7 +7772,8 @@ function _renderPumpJackArt(e, px, py, t, tier) {
       }
     }
 
-    // ── Reservoir pressure tag (+ tier badge) ──
+    // ── Reservoir pressure tag (+ tier badge), in the lot's corner ──
+    { const S = P.S0;
     const label = depleted ? 'DEPLETED' : `${Math.round(pressure * 100)}%`;
     ctx.font = `bold ${Math.max(5, Math.round(6.5 * S))}px Arial, sans-serif`;
     const tw = ctx.measureText(label).width / S + 6;
@@ -7772,6 +7785,7 @@ function _renderPumpJackArt(e, px, py, t, tier) {
     if (mk2) {
       ctx.fillStyle = 'rgba(10,30,38,0.8)'; ctx.beginPath(); ctx.roundRect(px + (tw + 5) * S, py + 3 * S, 17 * S, 10 * S, 2 * S); ctx.fill();
       ctx.fillStyle = on ? '#40c8e0' : '#2e7482'; ctx.fillText('MK2', px + (tw + 7) * S, py + 8.3 * S);
+    }
     }
   }
 
@@ -9987,39 +10001,181 @@ function _ostOK(e) {
   return !!OST_LAYOUT && (e.width || 6) === 6 && (e.height || 6) === 6
     && !(typeof _imageFillsOff !== 'undefined' && _imageFillsOff) && !!AdvNukeArt.get('ost_0') && !!AdvNukeArt.get('ost_1') && !!AdvNukeArt.get('ost_roof') && !!AdvNukeArt.get('ost_band');
 }
+// How each liquid's surface looks in the tank (the UI colours stay in
+// LIQUID_PALETTES): far / near body colours, how much the far wall mirrors in
+// it, the sheen, and an extra: crude and fuel oil carry a faint rainbow film,
+// acid fizzes.
+const OST_SURFACE = {
+  oil:   { far: '58,40,22',  near: '14,10,6',   refl: 0.20, sheen: '255,214,150', sheenA: 0.30, film: 0.10 },
+  water: { far: '46,120,160', near: '10,44,74',  refl: 0.30, sheen: '215,240,255', sheenA: 0.40 },
+  acid:  { far: '214,222,70', near: '120,140,20', refl: 0.12, sheen: '250,255,190', sheenA: 0.30, fizz: true },
+  fuel:  { far: '214,160,44', near: '112,70,10',  refl: 0.18, sheen: '255,236,170', sheenA: 0.32, film: 0.14 },
+};
 function _ostArt(e, px, py, t) {
   const F = _anFrame(e, px, py), { P, M } = F, S = TILE / 40, TN = Math.tan(Math.PI / 6);
   const ports = OilSystem.resolveTankPorts(e), side = ports.right ? 1 : 0, L = OST_LAYOUT[String(side)];
   const cap = OilSystem.getTankCapacity(), fill = Math.max(0, Math.min(1, (e._crude || 0) / cap));
   const powered = !e._lightningDamaged, pal = LIQUID_PALETTES[e._liquidType] || LIQUID_PALETTES.oil;
   const [cx, cy, zt, r] = L.tank;
+  const [rx, ry] = P(cx, cy, zt), rIn = (r - 0.13) * M;      // the rim opening (a circle in this view)
+  const Sp = SplitPhase.wantStatic(), Ap = SplitPhase.wantOver();
   ctx.save();
-  F.draw(AdvNukeArt.get('ost_' + side), L.rect);
-  // the floating roof, at the liquid's level, clipped to the rim
-  { const z = 0.55 + fill * (zt - 1.15), [rx, ry] = P(cx, cy, zt);
-    ctx.save(); ctx.beginPath(); ctx.arc(rx, ry, (r - 0.13) * M, 0, Math.PI * 2); ctx.clip();
-    F.draw(AdvNukeArt.get('ost_roof'), OST_LAYOUT.roofRect, cx, z * TN);
-    ctx.restore(); }
-  // the band in the liquid's colour
-  { const key = pal.top; let cv = _ostBand.get(key);
-    if (!cv) { const im = AdvNukeArt.get('ost_band'); cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
-      const g = cv.getContext('2d'); g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${pal.top})`; g.fillRect(0, 0, cv.width, cv.height);
-      g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0); _ostBand.set(key, cv); }
-    F.draw(cv, OST_LAYOUT.bandRect, cx); }
-  // the gauge board
-  { const [gx, gy, z0, z1] = L.gauge, [ax, ay] = P(gx, gy, z0), [, by] = P(gx, gy, z0 + (z1 - z0) * fill);
-    if (fill > 0) { ctx.fillStyle = powered ? `rgba(${pal.top},0.95)` : 'rgba(90,80,60,0.8)'; ctx.fillRect(ax - 0.1 * M, by, 0.2 * M, ay - by); } }
-  // the sign naming the liquid
-  { const [sx, sy] = P(...L.sign); ctx.font = `bold ${Math.max(4, 0.42 * M)}px Courier New`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = powered ? `rgb(${pal.bot})` : '#4a4030'; ctx.fillText(pal.name, sx, sy); ctx.textBaseline = 'alphabetic'; }
-  { const [vx, vy] = P(...L.vent); _wfSmoke(vx, vy, S * 0.5, t, pal.vapor ? parseInt(pal.vapor.slice(1, 3), 16) + ',' + parseInt(pal.vapor.slice(3, 5), 16) + ',' + parseInt(pal.vapor.slice(5, 7), 16) : '220,220,220', powered && fill > 0.85, 0.35); }
-  const fluid = '#' + pal.top.split(',').map(v => (+v).toString(16).padStart(2, '0')).join('');
-  const conn = !!e._pipeConnected;
-  [[ports.in, 'IN', false], [ports.out, 'OUT', true]].forEach(([stub, label, out]) => {
-    if (!stub) return;
-    _portPipe(_portAnchor(e, px, py, F.W, F.H, stub), S, t, { fluid, label: ports.known ? label : null, on: conn, out, flow: conn && fill > 0 });
-  });
-  const statusText = !powered ? 'OFFLINE' : fill > 0.001 ? `${pal.name} ${Math.round(fill * 100)}%` : 'EMPTY';
-  _wfPlate(statusText, px + F.W / 2 + (side ? 0.7 : -0.7) * M, py + F.H * 0.955, S, !powered ? '#8a7a50' : `rgb(${pal.label})`, powered);
+  if (Sp) {
+    F.draw(AdvNukeArt.get('ost_' + side), L.rect);
+    // the band in the liquid's colour, on the outside of the shell only (its
+    // far half used to land on the inside wall, a brown collar round the top)
+    { const key = pal.top; let cv = _ostBand.get(key);
+      if (!cv) { const im = AdvNukeArt.get('ost_band'); cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+        const g = cv.getContext('2d'); g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${pal.top})`; g.fillRect(0, 0, cv.width, cv.height);
+        g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0); _ostBand.set(key, cv); }
+      ctx.save(); ctx.beginPath(); ctx.rect(px - F.W, py - 2 * F.H, F.W * 3, F.H * 4); ctx.arc(rx, ry, r * M, 0, Math.PI * 2); ctx.clip('evenodd');
+      F.draw(cv, OST_LAYOUT.bandRect, cx); ctx.restore(); }
+    // the sign naming the liquid
+    { const [sx, sy] = P(...L.sign); ctx.font = `bold ${Math.max(4, 0.42 * M)}px Courier New`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = powered ? `rgb(${pal.bot})` : '#4a4030'; ctx.fillText(pal.name, sx, sy); ctx.textBaseline = 'alphabetic'; }
+  }
+  if (Ap) {
+    // Filling / draining: the level moved within the last second.
+    const c = e._crude || 0;
+    if (e._ostPrevC !== undefined && t !== e._ostPrevT) {
+      if (c > e._ostPrevC + 1e-6) e._ostRiseT = t;
+      else if (c < e._ostPrevC - 1e-6) e._ostFallT = t;
+    }
+    e._ostPrevC = c; e._ostPrevT = t;
+    const filling = powered && fill < 0.999 && t - (e._ostRiseT ?? -99) < 1.0;
+    const draining = powered && fill > 0.002 && t - (e._ostFallT ?? -99) < 1.0;
+    const detail = Camera.zoom > 0.45;
+    // Where the inflow comes in: the rim on the IN port's side.
+    let inA = Math.PI;
+    if (ports.in) { const a = _portAnchor(e, px, py, F.W, F.H, ports.in); inA = Math.atan2(a.y - ry, a.x - rx); }
+    const ix = rx + Math.cos(inA) * rIn * 0.86, iy = ry + Math.sin(inA) * rIn * 0.86;
+
+    // ── The liquid (Pierce, 2026-11-29: it used to be a roof deck sliding
+    // up from the floor, then a flat disc). Lit by the tank's own interior:
+    // the colour is multiplied over the sprite, so the wall's shadow lies
+    // across it; the far wall is mirrored in it; deeper reads darker; a
+    // meniscus where it meets the wall, a wet line above, and rings
+    // spreading from wherever it pours in. Clipped to the rim opening, so the
+    // near wall hides the surface while it is low.
+    if (fill > 0.002) {
+      const z = 0.55 + fill * (zt - 1.15), [lx, ly] = P(cx, cy, z), lr = rIn, depth = 1 - fill;
+      ctx.save(); ctx.beginPath(); ctx.arc(rx, ry, rIn, 0, Math.PI * 2); ctx.clip();
+      ctx.save(); ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2); ctx.clip();
+      const su = OST_SURFACE[e._liquidType] || OST_SURFACE.oil;
+      // the interior's own light and shadow, multiplied through
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = powered ? `rgb(${su.far})` : 'rgb(90,84,76)'; ctx.fillRect(lx - lr, ly - lr, lr * 2, lr * 2);
+      ctx.globalCompositeOperation = 'source-over';
+      // body: lighter toward the far wall (sky in it), darker near
+      const body = ctx.createLinearGradient(lx, ly - lr, lx, ly + lr);
+      body.addColorStop(0, `rgba(${su.far},0.92)`); body.addColorStop(0.6, `rgba(${su.near},0.95)`); body.addColorStop(1, `rgba(${su.near},0.97)`);
+      ctx.fillStyle = powered ? body : 'rgba(40,36,30,0.95)'; ctx.fillRect(lx - lr, ly - lr, lr * 2, lr * 2);
+      // the far wall mirrored in the surface
+      if (detail) {
+        const my = ly - lr;
+        ctx.save(); ctx.globalAlpha = su.refl; ctx.translate(0, 2 * my); ctx.scale(1, -1);
+        F.draw(AdvNukeArt.get('ost_' + side), L.rect); ctx.restore();
+      }
+      // deeper = darker (the walls shut the light out)
+      ctx.fillStyle = `rgba(0,0,0,${(0.04 + 0.28 * depth).toFixed(3)})`; ctx.fillRect(lx - lr, ly - lr, lr * 2, lr * 2);
+      // a soft sheen across the far side
+      const sh = ctx.createRadialGradient(lx + lr * 0.25, ly - lr * 0.55, 0, lx + lr * 0.25, ly - lr * 0.55, lr * 0.75);
+      sh.addColorStop(0, `rgba(${su.sheen},${(su.sheenA * (1 - 0.45 * depth)).toFixed(3)})`); sh.addColorStop(1, `rgba(${su.sheen},0)`);
+      ctx.fillStyle = sh; ctx.fillRect(lx - lr, ly - lr, lr * 2, lr * 2);
+      // an oil film: a faint rainbow drifting across crude and fuel oil
+      if (su.film && powered && detail) {
+        const a = t * 0.05, fx0 = lx + Math.cos(a) * lr * 0.3, fy0 = ly - lr * 0.3 + Math.sin(a * 1.3) * lr * 0.15;
+        const fg = ctx.createLinearGradient(fx0 - lr * 0.5, fy0 - lr * 0.2, fx0 + lr * 0.5, fy0 + lr * 0.2);
+        ['255,80,80', '255,200,60', '80,220,120', '80,160,255', '200,90,255'].forEach((c, i, arr) => fg.addColorStop(i / (arr.length - 1), `rgba(${c},${(su.film / 3).toFixed(3)})`));
+        ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = fg;
+        // three nested ovals, so the film fades out at its edge instead of ending in a line
+        for (const k of [1, 0.72, 0.45]) { ctx.beginPath(); ctx.ellipse(fx0, fy0, lr * 0.6 * k, lr * 0.26 * k, -0.35 + 0.2 * Math.sin(a), 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+      }
+      // acid fizzes: small bubbles rising and popping all over
+      if (su.fizz && powered && detail) {
+        for (let k = 0; k < 18; k++) {
+          const h1 = Math.sin(k * 12.9898) * 43758.5453, h2 = Math.sin(k * 78.233) * 12345.678;
+          const fx = h1 - Math.floor(h1), fy = h2 - Math.floor(h2), ph = (t * (0.5 + fx * 0.6) + fy) % 1;
+          const bx = lx + (fx * 2 - 1) * lr * 0.85, by = ly + (fy * 2 - 1) * lr * 0.85;
+          ctx.strokeStyle = `rgba(${su.sheen},${(0.5 * (1 - ph)).toFixed(3)})`; ctx.lineWidth = 0.03 * M;
+          ctx.beginPath(); ctx.arc(bx, by, (0.04 + 0.08 * ph) * M, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+      // rings spreading from where the inflow lands; a still tank is still
+      if (powered && detail) {
+        const fx = lx + (ix - rx), fy = ly + (iy - ry);        // under the inlet, on the surface
+        ctx.lineWidth = 0.06 * M;
+        if (filling) for (let k = 0; k < 4; k++) {
+          const ph = (t * 0.9 + k / 4) % 1;
+          ctx.strokeStyle = `rgba(${su.sheen},${((1 - ph) * 0.35).toFixed(3)})`;
+          ctx.beginPath(); ctx.arc(fx, fy, lr * 0.9 * ph, 0, Math.PI * 2); ctx.stroke();
+        }
+        if (draining && !filling) {                           // a slow swirl toward the outlet
+          ctx.strokeStyle = `rgba(${su.sheen},0.14)`;
+          for (let k = 0; k < 2; k++) { const a0 = -t * 0.6 + k * Math.PI; ctx.beginPath(); ctx.arc(lx, ly, lr * (0.35 + 0.2 * k), a0, a0 + 1.2); ctx.stroke(); }
+        }
+      }
+      ctx.restore();   // liquid clip
+      // meniscus: the far edge catching the light; a wet stain on the wall just above
+      ctx.lineWidth = 0.1 * M;
+      ctx.strokeStyle = `rgba(${(OST_SURFACE[e._liquidType] || OST_SURFACE.oil).sheen},${powered ? 0.22 : 0.08})`;
+      ctx.beginPath(); ctx.arc(lx, ly, lr - 0.05 * M, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+      ctx.lineWidth = 0.22 * M; ctx.strokeStyle = 'rgba(20,14,8,0.16)';
+      ctx.beginPath(); ctx.arc(lx, ly - 0.16 * M, lr - 0.02 * M, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+      ctx.restore();   // rim clip
+    }
+    // the fill pipe over the rim, and the stream pouring from it while filling
+    { const ox = rx + Math.cos(inA) * rIn * 1.04, oy = ry + Math.sin(inA) * rIn * 1.04;
+      ctx.strokeStyle = '#5a6068'; ctx.lineCap = 'round'; ctx.lineWidth = 0.34 * M;
+      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ix, iy); ctx.stroke();
+      ctx.strokeStyle = '#8a9098'; ctx.lineWidth = 0.12 * M;
+      ctx.beginPath(); ctx.moveTo(ox, oy - 0.08 * M); ctx.lineTo(ix, iy - 0.08 * M); ctx.stroke();
+      ctx.lineCap = 'butt';
+      if (filling) {
+        const z = 0.55 + fill * (zt - 1.15), drop = (zt - 0.15 - z) * TN * M;
+        ctx.save(); ctx.beginPath(); ctx.arc(rx, ry, rIn, 0, Math.PI * 2); ctx.clip();
+        const w0 = 0.22 * M, w1 = 0.12 * M, wob = Math.sin(t * 9) * 0.03 * M;
+        const sg = ctx.createLinearGradient(ix, iy, ix, iy + drop);
+        const su2 = OST_SURFACE[e._liquidType] || OST_SURFACE.oil;
+        sg.addColorStop(0, `rgba(${su2.far},0.95)`); sg.addColorStop(1, `rgba(${su2.near},0.9)`);
+        ctx.fillStyle = sg;
+        ctx.beginPath(); ctx.moveTo(ix - w0 / 2, iy); ctx.lineTo(ix + w0 / 2, iy);
+        ctx.lineTo(ix + w1 / 2 + wob, iy + drop); ctx.lineTo(ix - w1 / 2 + wob, iy + drop); ctx.closePath(); ctx.fill();
+        // a highlight running down it, and foam where it lands
+        ctx.strokeStyle = `rgba(${su2.sheen},0.5)`; ctx.lineWidth = 0.04 * M;
+        const u = (t * 2.2) % 1;
+        ctx.beginPath(); ctx.moveTo(ix - w0 * 0.15, iy + drop * u * 0.6); ctx.lineTo(ix - w1 * 0.15 + wob, iy + drop * Math.min(1, u * 0.6 + 0.35)); ctx.stroke();
+        if (fill > 0.002) {
+          for (let k = 0; k < 5; k++) {
+            const a = t * 5 + k * 1.3, d = (0.12 + 0.1 * Math.sin(a * 1.7)) * M;
+            ctx.fillStyle = `rgba(${su2.sheen},${(0.35 + 0.2 * Math.sin(a)).toFixed(3)})`;
+            ctx.beginPath(); ctx.arc(ix + wob + Math.cos(a) * d, iy + drop + Math.sin(a) * d * 0.5, 0.07 * M, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+    }
+    // the gauge board
+    { const [gx, gy, z0, z1] = L.gauge, [ax, ay] = P(gx, gy, z0), [, by] = P(gx, gy, z0 + (z1 - z0) * fill);
+      if (fill > 0) { ctx.fillStyle = powered ? `rgba(${pal.top},0.95)` : 'rgba(90,80,60,0.8)'; ctx.fillRect(ax - 0.1 * M, by, 0.2 * M, ay - by); } }
+    { const [vx, vy] = P(...L.vent); _wfSmoke(vx, vy, S * 0.5, t, pal.vapor ? parseInt(pal.vapor.slice(1, 3), 16) + ',' + parseInt(pal.vapor.slice(3, 5), 16) + ',' + parseInt(pal.vapor.slice(5, 7), 16) : '220,220,220', powered && fill > 0.85, 0.35); }
+    const fluid = '#' + pal.top.split(',').map(v => (+v).toString(16).padStart(2, '0')).join('');
+    const conn = !!e._pipeConnected;
+    [[ports.in, 'IN', false], [ports.out, 'OUT', true]].forEach(([stub, label, out]) => {
+      if (!stub) return;
+      _portPipe(_portAnchor(e, px, py, F.W, F.H, stub), S, t, { fluid, label: ports.known ? label : null, on: conn, out, flow: conn && fill > 0 });
+    });
+    const statusText = !powered ? 'OFFLINE' : fill > 0.001 ? `${pal.name} ${Math.round(fill * 100)}%` : 'EMPTY';
+    _wfPlate(statusText, px + F.W / 2 + (side ? 0.7 : -0.7) * M, py + F.H * 0.955, S, !powered ? '#8a7a50' : `rgb(${pal.label})`, powered);
+  }
   ctx.restore();
 }
+// The rendered tank is split: sprite, outside band and sign cached; the
+// liquid, its inflow, the gauge, ports and plate drawn live, so the surface
+// moves at the frame rate (as the pump jacks' beams do).
+RenderSplit.register(T.OILSTORAGE, {
+  applies: (e) => _ostOK(e),
+  alwaysLive: true,
+  key(e) { return (e._liquidType || '-') + (e._lightningDamaged ? 'x' : '-') + (OilSystem.resolveTankPorts(e).right ? 'r' : 'l'); },
+});
