@@ -2204,6 +2204,10 @@ const TowerSpans = (() => {
   const isEnd = n => n.type === T.POWERTOWER || n.type === T.POLE || n.type === T.HVPYLON;
   const inFoot = (e, c, r) => c >= e.col && c < e.col + (e.width || 1) && r >= e.row && r < e.row + (e.height || 1);
   // What else touches tile (c, r) besides `from`'s footprint and the tile we came from.
+  // A clean run (no branches) to another pole / tower is a span; one that
+  // ends at a building instead is a service drop (Pierce, 2026-12-01): the
+  // cable hangs from the pole top to the building's wall, as real streets
+  // are wired, rather than crawling along the ground from the pole's foot.
   function _walk(a, c, r) {
     const path = [];
     let pc = -1, pr = -1;
@@ -2211,7 +2215,7 @@ const TowerSpans = (() => {
       const w = GridManager.getEntity(c, r);
       if (!w || w.type !== T.WIRE || w._underPipe || w._underWater) return null;
       path.push(w);
-      let next = null, end = null;
+      let next = null, end = null, bld = null, at = null;
       for (const [dc, dr] of D4) {
         const nc = c + dc, nr = r + dr;
         if ((nc === pc && nr === pr) || inFoot(a, nc, nr)) continue;
@@ -2219,10 +2223,13 @@ const TowerSpans = (() => {
         if (!n || _wireSkipsNeighbour(n)) continue;
         if (n.type === T.WIRE) { if (next) return null; next = [nc, nr]; continue; }
         if (isEnd(n) && n !== a) { if (end) return null; end = n; continue; }
-        return null;                               // a building plugged in: not a clean span
+        if (n === a) return null;                  // back into the pole it left: a loop, not a drop
+        if (bld && bld !== n) return null;         // two buildings plugged in: not a clean run
+        bld = n; if (!at) at = [c, r, nc, nr];      // a building plugged in here
       }
-      if (end && !next) return { b: end, path };
-      if (!next || end) return null;
+      if (end && !next && !bld) return { b: end, path };
+      if (bld && !next && !end) return { b: bld, path, drop: at };
+      if (!next || end || bld) return null;
       pc = c; pr = r; [c, r] = next;
     }
     return null;
@@ -2238,6 +2245,14 @@ const TowerSpans = (() => {
     function _try(a, c, r) {
       const res = _walk(a, c, r);
       if (!res) return;
+      if (res.drop) {
+        const dk = `drop ${a.col},${a.row}|${res.drop.join(',')}`;
+        if (seen.has(dk)) return;
+        seen.add(dk);
+        spans.push({ a, b: res.b, path: res.path, drop: res.drop });
+        for (const p of res.path) hidden.add(p);
+        return;
+      }
       const key = a.col < res.b.col || (a.col === res.b.col && a.row < res.b.row)
         ? `${a.col},${a.row}|${res.b.col},${res.b.row}` : `${res.b.col},${res.b.row}|${a.col},${a.row}`;
       if (seen.has(key)) return;
@@ -2336,13 +2351,39 @@ function _overheadHl(A, B, nC, sag, lw, live, t) {
 }
 // Is this line (ends a, b) on the wire network the cursor is over?
 const _onHoverNet = (a, b) => _wireHighlightNetId >= 0 && (a.networkId === _wireHighlightNetId || b.networkId === _wireHighlightNetId);
+// A service drop: one cable from the pole's (or tower's) nearest insulator
+// to the building's wall where its run of cable plugged in, sagging a
+// little. The wall point is the middle of the edge the cable met, lifted
+// to about eave height for the building's size. Same states as a span.
+function _drawServiceDrop(a, b, path, at, t, vx0, vx1, vy0, vy1) {
+  const [wc, wr, bc, br] = at;
+  const gx = (wc + 0.5 + (bc - wc) * 0.5) * TILE, gy = (wr + 0.5 + (br - wr) * 0.5) * TILE;
+  const ax = (a.col + (a.width || 1) / 2) * TILE, ay = (a.row + (a.height || 1)) * TILE;
+  if (Math.max(ax, gx) < vx0 || Math.min(ax, gx) > vx1 || Math.max(ay, gy) < vy0 || Math.min(ay, gy) - 2 * TILE > vy1) return;
+  const size = Math.max(b.width || 1, b.height || 1);
+  const lift = TILE * (0.5 + 0.12 * Math.min(5, size));
+  const tips = towerTips(a).c;
+  let tip = tips[0], best = Infinity;
+  for (const p of tips) { const dd = Math.abs(p[0] - gx); if (dd < best) { best = dd; tip = p; } }
+  let state = a.powered && !a._lightningDamaged ? 'live' : 'dead';
+  if (a.outOfRange) state = 'stranded';
+  for (const w of path) {
+    if (w.failed || w.overloaded || w._weatherFailed) { state = 'fault'; break; }
+    if (w.outOfRange) state = 'stranded';
+    else if (!w.powered && state === 'live') state = 'dead';
+  }
+  _drawOverheadSpan({ c: [tip], g: [] }, { c: [[gx, gy - lift]], g: [] }, [ax, ay, gx, gy], state, t, 0.6, _onHoverNet(a, path[0] || b));
+  // the clamp on the wall
+  if (Camera.zoom > 0.5) { ctx.fillStyle = '#2a2e34'; ctx.beginPath(); ctx.arc(gx, gy - lift, Math.max(1.2, 1.6 / Camera.zoom), 0, Math.PI * 2); ctx.fill(); }
+}
 function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
   if (typeof TowerSpans === 'undefined') return;
   const S = TowerSpans.list();
   if (!S.length) return;
   const vx0 = cStart * TILE, vx1 = (cEnd + 1) * TILE, vy0 = (rStart - 2) * TILE, vy1 = (rEnd + 2) * TILE;
   ctx.save(); ctx.lineCap = 'round';
-  for (const { a, b, path } of S) {
+  for (const { a, b, path, drop } of S) {
+    if (drop) { _drawServiceDrop(a, b, path, drop, t, vx0, vx1, vy0, vy1); continue; }
     const ax = (a.col + (a.width || 1) / 2) * TILE, ay = (a.row + (a.height || 1)) * TILE, bx = (b.col + (b.width || 1) / 2) * TILE, by = (b.row + (b.height || 1)) * TILE;
     if (Math.max(ax, bx) < vx0 || Math.min(ax, bx) > vx1 || Math.max(ay, by) < vy0 || Math.min(ay, by) - 2 * TILE > vy1) continue;
     let state = a.powered && b.powered && !a._lightningDamaged && !b._lightningDamaged ? 'live' : 'dead';

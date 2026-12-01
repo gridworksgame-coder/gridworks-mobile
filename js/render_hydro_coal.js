@@ -1713,7 +1713,7 @@ const CoalWaterArt = (() => {
     nw: ['nw_base', 'nw_cask', 'nw_crane', 'nw_cart'],
     fg: ['fg_base', 'fg_fan', 'fg_guard', 'fg_scrubber'],
     ref: ['ref_base', 'ref_roof'],
-    sb: ['sb_base_0', 'sb_base_1', 'sb_heap_0_0', 'sb_heap_0_1', 'sb_heap_0_2', 'sb_heap_0_3', 'sb_heap_0_4', 'sb_heap_0_5', 'sb_heap_0_6', 'sb_heap_0_7', 'sb_heap_1_0', 'sb_heap_1_1', 'sb_heap_1_2', 'sb_heap_1_3', 'sb_heap_1_4', 'sb_heap_1_5', 'sb_heap_1_6', 'sb_heap_1_7'],
+    sb: ['sb_base_0', 'sb_base_1', 'sb_heap_0_0', 'sb_heap_0_1', 'sb_heap_0_2', 'sb_heap_0_3', 'sb_heap_0_4', 'sb_heap_0_5', 'sb_heap_0_6', 'sb_heap_0_7', 'sb_heap_0_8', 'sb_heap_0_9', 'sb_heap_0_10', 'sb_heap_0_11', 'sb_heap_0_12', 'sb_heap_0_13', 'sb_heap_0_14', 'sb_heap_0_15', 'sb_heap_0_16', 'sb_heap_0_17', 'sb_heap_0_18', 'sb_heap_0_19', 'sb_heap_0_20', 'sb_heap_0_21', 'sb_heap_0_22', 'sb_heap_0_23', 'sb_heap_1_0', 'sb_heap_1_1', 'sb_heap_1_2', 'sb_heap_1_3', 'sb_heap_1_4', 'sb_heap_1_5', 'sb_heap_1_6', 'sb_heap_1_7', 'sb_heap_1_8', 'sb_heap_1_9', 'sb_heap_1_10', 'sb_heap_1_11', 'sb_heap_1_12', 'sb_heap_1_13', 'sb_heap_1_14', 'sb_heap_1_15', 'sb_heap_1_16', 'sb_heap_1_17', 'sb_heap_1_18', 'sb_heap_1_19', 'sb_heap_1_20', 'sb_heap_1_21', 'sb_heap_1_22', 'sb_heap_1_23'],
     shaft: ['shaft_h', 'shaft_v'],
     bat: ['bat_base'],
     cs1: ['cs1_base', 'cs1_closed', 'cs1_open'],

@@ -7,8 +7,9 @@
 // If the splice arcs over (the clock runs out) the cable stays down and
 // nothing is charged; the player can try again or pay for the crew.
 //
-// The game is paused while the splice is open and goes back to the speed it
-// had when it closes. The difficulty follows how much the storm broke: the
+// The game keeps running while the splice is open (Pierce, 2026-12-01: time
+// and the city shouldn't stop for it). The difficulty follows how much the
+// storm broke: the
 // more open cables on the map, the more strands (and a live one, and
 // striped tracers) in the splice.
 const SpliceRepair = (() => {
@@ -56,7 +57,6 @@ const SpliceRepair = (() => {
     job = { queue: list.map(x => ({ e: x.e, cost: x.cost, done: false })), i: 0, onRepaired,
             speed: (typeof DevMode !== 'undefined' ? DevMode.timeScale : 1) || 1 };
     const first = job.queue[0];
-    if (typeof DevMode !== 'undefined') DevMode.setTimeScale(0);
 
     root = document.createElement('div');
     root.id = 'gw-splice';
@@ -88,7 +88,6 @@ const SpliceRepair = (() => {
   function close() {
     if (!root) return;
     root.remove(); root = frame = null;
-    if (typeof DevMode !== 'undefined') DevMode.setTimeScale(job ? job.speed : 1);
     job = null;
   }
 

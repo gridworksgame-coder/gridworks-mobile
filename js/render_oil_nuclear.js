@@ -9178,7 +9178,7 @@ function _refArt(e, px, py, t) {
   ctx.restore();
 }
 
-const _SB_HEAP_LEVELS = 8;   // sb_heap_<side>_<0..7> (scripts/render_fuel.py)
+const _SB_HEAP_LEVELS = 24;   // sb_heap_<side>_<0..23> (scripts/render_fuel.py)
 const _sbHeapCache = new Map();
 function _sbHeap(side, level, mat, col) {
   const key = side + '|' + level + '|' + mat;
