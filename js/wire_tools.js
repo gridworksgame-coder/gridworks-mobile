@@ -197,6 +197,34 @@ const WireInspector = (() => {
       _rb.style.display = 'none';
     }
 
+    // "Fix manually": the splice mini-game (splice_repair.js), beside Repair
+    // Cable. A click on a cable opens this panel, so the button lives here
+    // (Pierce, 2026-12-01). A good splice cuts the price.
+    let _fb = document.getElementById('wp-fix-manual-btn');
+    if (!_fb) {
+      _fb = document.createElement('button');
+      _fb.id = 'wp-fix-manual-btn';
+      _fb.style.cssText = 'width:calc(100% - 16px);margin:2px 8px 4px;padding:6px;background:#06121f;border:1px solid #2a5a8a;color:#6cb8ff;font-family:monospace;font-size:10px;cursor:pointer;border-radius:3px;';
+      _fb.addEventListener('mousedown', e => e.stopPropagation());
+      panel().insertBefore(_fb, _rb.nextSibling);
+    }
+    const _struck = !!target._lightningDamaged && !!LightningDamageSystem.isCable?.(target) && !target._irreparable
+                  && !LightningDamageSystem.isRepairing(target) && !!LightningDamageSystem.finishRepair;
+    if (typeof SpliceRepair !== 'undefined' && !WireRepairSelector.has(target)
+        && (_struck || (target._weatherFailed && !target._lightningDamaged))) {
+      const _cost = _struck ? LightningDamageSystem.repairCost(target) : WireRepairSelector.costPer();
+      _fb.textContent = `🛠 Fix manually: save up to $${Math.round(_cost * 0.5)}`;
+      _fb.style.display = 'block';
+      _fb.onclick = (e) => {
+        e.stopPropagation();
+        if (!Economy.canAfford(Math.round(_cost * 0.5))) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
+        SpliceRepair.open(target, _cost, () => refresh());
+      };
+    } else {
+      _fb.style.display = 'none';
+      _fb.onclick = null;
+    }
+
     // Repair-all-faults shortcut, shown regardless of whether this specific
     // wire is failed — lets the player fix faults elsewhere without hunting
     // for the exact failed segment. One click starts it: the bill is on the
