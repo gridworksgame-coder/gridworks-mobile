@@ -433,14 +433,12 @@ const InputManager = (() => {
   // Where a pump jack of `type` sits on `dep`. The MK1 anchors on the
   // deposit's top-left corner (its original behaviour); the bigger MK2 is
   // centred over the deposit.
+  // Both tiers are bigger than any deposit (MK1 5×5, MK2 6×6) and centre
+  // on it. (The MK1 used to be 3×3, anchored on the deposit's corner.)
   function _pumpJackFootprint(dep, type) {
-    const dw = dep.width || 2, dh = dep.height || 2;
-    if (type === T.PUMPJACK2) {
-      const d = EntityDefs[T.PUMPJACK2];
-      const w = Math.max(d.width || 4, dw), h = Math.max(d.height || 4, dh);
-      return { col: dep.col - Math.floor((w - dw) / 2), row: dep.row - Math.floor((h - dh) / 2), w, h };
-    }
-    return { col: dep.col, row: dep.row, w: Math.max(3, dw), h: Math.max(3, dh) };
+    const dw = dep.width || 2, dh = dep.height || 2, d = EntityDefs[type];
+    const w = Math.max(d.width || 5, dw), h = Math.max(d.height || 5, dh);
+    return { col: dep.col - Math.floor((w - dw) / 2), row: dep.row - Math.floor((h - dh) / 2), w, h };
   }
 
   // Why a pump jack of `type` can't go on `dep`, or null if it can.
@@ -452,7 +450,7 @@ const InputManager = (() => {
       for (const j of EntityRegistry.getByType(t))
         if (j._linkedDeposit === dep || (j._depositCol === dep.col && j._depositRow === dep.row))
           return 'This deposit already has a Pump Jack!';
-    if (type === T.PUMPJACK2) {
+    {
       const fp = _pumpJackFootprint(dep, type);
       if (!GridManager.inBounds(fp.col, fp.row) || !GridManager.inBounds(fp.col + fp.w - 1, fp.row + fp.h - 1))
         return `${label} extends out of bounds; deposit too close to map edge!`;
@@ -2994,13 +2992,14 @@ const InputManager = (() => {
       }
       if (!dep) {
         // Reconstruct minimal deposit at pumpjack position
-        // The MK2 is centred over its deposit rather than anchored on it,
-        // and is bigger than any deposit — put back a standard 2×2 seam.
-        const mk2 = existing.type === T.PUMPJACK2;
-        dep = new Entity(T.OILDEPOSIT, mk2 ? (existing._depositCol ?? existing.col + 1) : existing.col,
-                                       mk2 ? (existing._depositRow ?? existing.row + 1) : existing.row);
-        dep.width      = mk2 ? 2 : (existing.width  || 2);
-        dep.height     = mk2 ? 2 : (existing.height || 2);
+        // Jacks are centred over their deposit and bigger than any deposit
+        // (an MK1 from an older save is anchored on its corner and sized to
+        // it) — put back a standard 2×2 seam where we can't tell.
+        const mk2 = existing.type === T.PUMPJACK2, oldMk1 = !mk2 && (existing.width || 2) <= 4;
+        dep = new Entity(T.OILDEPOSIT, existing._depositCol ?? (oldMk1 ? existing.col : existing.col + Math.floor(((existing.width || 2) - 2) / 2)),
+                                       existing._depositRow ?? (oldMk1 ? existing.row : existing.row + Math.floor(((existing.height || 2) - 2) / 2)));
+        dep.width      = oldMk1 ? (existing.width  || 2) : 2;
+        dep.height     = oldMk1 ? (existing.height || 2) : 2;
         dep._tierLabel = 'Oil Deposit';
         dep._pressure  = existing._pressure !== undefined ? existing._pressure : 1.0;
       }
