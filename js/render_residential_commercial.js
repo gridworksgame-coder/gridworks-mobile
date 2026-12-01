@@ -8833,6 +8833,41 @@ function _indTreesOver(e, px, py, key, L) {
 // Commercial properties share the same machinery (keys prefixed by their
 // own map, sprites in the same ind_layout / img/ind_<key>.png).
 const _COM_ART_KEY = { fastfood: 'zb', donutshop: 'dd', hotdog: 'cd', pizzeria: 'os', kakery: 'kk', bakery: 'bk', cafe: 'cf', pharmacy: 'ph', gym: 'gy', restaurant: 'bi', coworking: 'cw2', lawoffice: 'lw', savingsloan: 'sl', bank: 'bnk', office: 'to', motel: 'mo', autorepair: 'ar', clinic: 'cl', grocery: 'gr', coldstorage: 'cs', datacenter: 'dc', radio: 'rd', newspaper: 'nw', icerink: 'ir', boutiquehotel: 'hb', hotel: 'gh', mall: 'ml', galleria: 'gl', arcade: 'ar2', movietheater: 'mt', venue: 'ch', hotsprings: 'hs' };
+// What of a model stands over its own water (umbrellas, ladders, boards, a
+// wall in front of the pool), baked by scripts/water_over_mask.py into
+// img/water_over/<key>.png. The live water (BldWater, the pool fills) is
+// drawn over the sprite as a shape from the layout and painted over those;
+// this cuts the sprite down to them and lays them back on top (Pierce, the
+// Starlite Motor Inn's umbrellas). Keys: the models with something over water.
+// The models whose mask was checked by eye (2026-12-01): pools and ponds with
+// props over them. Left out: the stadium, fountains (their statue stands
+// where the jets start), tanks and works whose live overlays move over the
+// water, where laying the still model back on top would freeze them.
+const _IND_WATER_OVER = new Set(['apk', 'aq', 'av', 'es', 'fa', 'hs', 'mar', 'mo', 'rv', 'sc2', 'sm', 'spk', 'tf', 'trp', 'uni', 'wh', 'wp']);
+const _indWaterCut = new Map();   // key -> canvas (the sprite cut to its mask), or null when it can't be made
+const _indWaterMask = new Map();  // key -> Image
+function _indWaterOver(e, px, py, key, L) {
+  if (!_IND_WATER_OVER.has(key) || !L || !L.rect || !SplitPhase.wantOver()) return;
+  let c = _indWaterCut.get(key);
+  if (c === undefined) {
+    let m = _indWaterMask.get(key);
+    if (!m) { m = new Image(); m.src = 'img/water_over/' + key + '.png'; _indWaterMask.set(key, m); }
+    const im = IndArt.get('ind_' + key);
+    if (!m.complete || !im || !im.complete || !im.naturalWidth) return;   // still loading
+    c = null;
+    if (m.naturalWidth && typeof document !== 'undefined') {
+      c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+      g.globalCompositeOperation = 'destination-in'; g.drawImage(m, 0, 0, c.width, c.height);
+    }
+    _indWaterCut.set(key, c);
+  }
+  if (!c) return;
+  ctx.save();
+  if (e.powered === false) ctx.filter = 'brightness(0.58)';
+  _indFrame(e, px, py).draw(c, L.rect);
+  ctx.restore();
+}
 function _indArtTry(e, px, py, t, sub, keys = _IND_ART_KEY) {
   if (!IND_ART_LAYOUT || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
   const key = keys[sub], L = key && IND_ART_LAYOUT[key];
@@ -8852,7 +8887,7 @@ function _indArtTry(e, px, py, t, sub, keys = _IND_ART_KEY) {
   ctx.save();
   ctx.scale(kx / fw, ky / fh);
   e.width = fp.width; e.height = fp.height;
-  try { _IND_ART_FN[key].draw(e, px * fw / kx, py * fh / ky, t, L, base); _indTreesOver(e, px * fw / kx, py * fh / ky, key, L); } finally { ctx.restore(); e.width = fw; e.height = fh; }
+  try { _IND_ART_FN[key].draw(e, px * fw / kx, py * fh / ky, t, L, base); _indWaterOver(e, px * fw / kx, py * fh / ky, key, L); _indTreesOver(e, px * fw / kx, py * fh / ky, key, L); } finally { ctx.restore(); e.width = fw; e.height = fh; }
   return true;
 }
 // Steel Foundry: the painted heat cycle (CHARGE -> MELT -> TAP -> COOL,
@@ -10717,7 +10752,7 @@ function _parkArtTry(e, px, py, t) {
   if (!L || !base || !fn || !fn.ready()) return false;
   ctx.save(); ctx.translate(px, py); ctx.scale(kx, ky); ctx.translate(-px, -py);
   e.width = W; e.height = H;
-  try { fn.draw(e, px, py, t, L, base); _indTreesOver(e, px, py, key, L); } finally { ctx.restore(); e.width = fw; e.height = fh; }
+  try { fn.draw(e, px, py, t, L, base); _indWaterOver(e, px, py, key, L); _indTreesOver(e, px, py, key, L); } finally { ctx.restore(); e.width = fw; e.height = fh; }
   return true;
 }
 const _parkHash = (e, k) => _cmFrac((e.col || 0) * 7.13 + (e.row || 0) * 3.71 + k * 1.37);
@@ -11034,7 +11069,7 @@ function _homeArtTry(e, px, py, t) {
   if (!L || !base || !fn || !fn.ready()) return false;
   ctx.save(); ctx.translate(px, py); ctx.scale(kx, ky); ctx.translate(-px, -py);
   e.width = fp.width; e.height = fp.height;
-  try { fn.draw(e, px, py, t, L, base); _indTreesOver(e, px, py, key, L); } finally { ctx.restore(); e.width = fw; e.height = fh; }
+  try { fn.draw(e, px, py, t, L, base); _indWaterOver(e, px, py, key, L); _indTreesOver(e, px, py, key, L); } finally { ctx.restore(); e.width = fw; e.height = fh; }
   if (typeof _drawHouseStatusDots === 'function') _drawHouseStatusDots(e, px + fw * TILE - TILE, py);
   return true;
 }
