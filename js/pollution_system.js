@@ -449,7 +449,13 @@ const PollutionSystem = (() => {
       const need = (e._scrubber ? SMOG_SHARE_SCRUBBED : SMOG_SHARE) * (was ? 0.75 : 1);
       // Over the allowance, every plant that could still do more is flagged;
       // a scrubbed one can't, so it isn't.
-      const prob = (blame.get(e) || 0) >= need ? 'smog' : (taxFlags && !e._scrubber ? 'tax' : null);
+      // For the tax only a plant that is really adding to it: running now,
+      // or averaging a quarter of its normal output (Pierce, 2026-12-01: a
+      // refinery waiting on crude, refining in short bursts, stayed flagged
+      // while it sat idle). Smog is judged by what reaches homes, as before.
+      const cfg = SOURCES[e.type];
+      const taxing = !!cfg && ((!e._lightningDamaged && cfg.running(e)) || em(e) >= 0.25 * cfg.base);
+      const prob = (blame.get(e) || 0) >= need ? 'smog' : (taxFlags && !e._scrubber && taxing ? 'tax' : null);
       e._pollutionProblem = prob;
       if (prob) { flagged.push(e); if (prob === 'smog') smogging++; }
     }
