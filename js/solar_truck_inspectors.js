@@ -980,6 +980,9 @@ const TruckPatrolPanel = (() => {
     if (_target && _target._hauler) return _collectHaulerCandidates();
     const list = [];
     for (const srcType of WASTE_SOURCES) {
+      // A waste stream whose facility isn't unlocked can't be collected
+      // (wasteStreamOpen), so don't offer its sources as Send To targets.
+      if (typeof wasteStreamOpen === 'function' && !wasteStreamOpen(WASTE_CFG[srcType])) continue;
       for (const e of EntityRegistry.getByType(srcType)) {
         list.push({ kind: 'source', sourceType: srcType, col: e.col, row: e.row, label: _numberedLabel(EntityDefs[srcType].label, e), entity: e });
       }

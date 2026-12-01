@@ -45,6 +45,17 @@ function haulBlocked(src) {
   return !!(src && src._feedsPool);
 }
 
+// Can trucks collect this waste stream yet? Only once the player has its
+// processing facility unlocked (or one is standing anyway, e.g. placed by a
+// contract site). Before that a truck parked near a Refinery scooped up oil
+// sludge it had nowhere to take, and drove around with it.
+function wasteStreamOpen(cfg) {
+  if (!cfg) return false;
+  if (typeof Progression === 'undefined' || Progression.isUnlocked(cfg.facilityType)) return true;
+  for (const _f of EntityRegistry.getByType(cfg.facilityType)) return true;
+  return false;
+}
+
 // A waste source holding more than this share of its buffer has to be hauled
 // down before it can be demolished — otherwise removing it would simply make
 // the waste disappear, which is the one thing the haul chain exists to stop.
@@ -550,6 +561,7 @@ const HaulSystem = (() => {
       if (trk._cargoAmount <= 0) {
         for (const srcType of WASTE_SOURCES) {
           const cfg = WASTE_CFG[srcType];
+          if (!wasteStreamOpen(cfg)) continue;
           for (const src of EntityRegistry.getByType(srcType)) {
             const avail = src[cfg.field] || 0;
             if (avail < MIN_PICKUP) continue;
