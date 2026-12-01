@@ -83,6 +83,36 @@ const AwayLedger = (() => {
     return out;
   }
 
+  // Everything an unlock goal reads (Pierce, 2026-12-01: a contract site's
+  // turbines unlocked the home Coal Scan): the totals above plus scan
+  // counts and the sticky "has ever" flags, as raw values (some are flags
+  // or null). Taken on leaving home and put back on the way in, before
+  // home's own output for the trip is added, so a site adds nothing.
+  function goalState() {
+    const out = [...(_tot || (_tot = totals()))];
+    const add = (mod, get, set) => {
+      const M = g(mod);
+      if (!M || typeof M[get] !== 'function' || typeof M[set] !== 'function') return;
+      out.push({ key: mod + '.' + get, get: () => M[get](), set: (v) => M[set](v) });
+    };
+    add('CoalSystem', 'getTotalScans', 'loadTotalScans');
+    for (const m of ['OilSystem', 'UraniumSystem', 'SulfurSystem', 'LithiumSystem', 'GeothermalSystem', 'HeliumSystem', 'RareEarthSystem'])
+      add(m, 'getTotalScans', 'loadScans');
+    add('GeothermalSystem', 'threeTurbinesEverRan', 'loadThreeTurbinesEverRan');
+    for (const f of ['reactorEverRan', 'overdriveTripSeen', 'sixTurbinesEverRan', 'carbonTaxBase', 'advReactorEverRan',
+                     'advReactorGenerated', 'cryoTowerEverRan', 'fusionGenerated', 'goalTotals'])
+      add('Progression', f, 'load' + f[0].toUpperCase() + f.slice(1));
+    add('PowerNetwork', 'everRedlined', 'loadRedlined');
+    add('OilSystem', 'hasExhaustedDeposit', 'loadDepositExhausted');
+    add('OilSystem', 'getTotalLpgFlared', 'loadTotalLpgFlared');
+    const W = g('WasteSystem');
+    if (W && W.setTriggered && typeof T !== 'undefined')
+      for (const k of ['COALGENERATOR', 'REFINERY', 'NUCLEARREACTOR'])
+        out.push({ key: 'WasteSystem.' + k, get: () => W.isTriggered(T[k]), set: (v) => W.setTriggered(T[k], v) });
+    return out;
+  }
+  function _goalBase() { return goalState().map(x => [x.key, x.get()]); }
+
   // The stores and deposits on the home map, as
   //   { host, obj, field, kind, amt, cap, deposit }.
   // `obj[field]` is what changes; `host` is the entity standing on the map
@@ -164,7 +194,8 @@ const AwayLedger = (() => {
     // however soon after arriving home it starts. A station with no power as
     // the player leaves stays stalled, as it would have at home.
     const noScan = stations().filter(e => !e.powered).map(e => [e.col, e.row]);
-    pending = { secs: 0, tot: [], st: [], noScan };
+    const base = _goalBase();
+    pending = { secs: 0, tot: [], st: [], noScan, base };
     if (!samples.length) return;
     const now = _snap(), first = samples[0];
     const span = now.t - first.t;
@@ -184,7 +215,7 @@ const AwayLedger = (() => {
       if (s.deposit && rate > 0) continue;   // deposits are only drawn down
       st.push({ host: s.host, obj, field: s.field, kind: s.kind, rate, cap: s.cap, deposit: !!s.deposit });
     }
-    pending = { secs: 0, tot, st, noScan };
+    pending = { secs: 0, tot, st, noScan, base };
   }
 
   // While away: count the trip.
@@ -196,6 +227,11 @@ const AwayLedger = (() => {
     const p = pending;
     pending = null;
     samples = []; sinceSample = SAMPLE_SECS;
+    // First undo whatever the site added to the goals (see goalState).
+    if (p && p.base) {
+      const G = goalState();
+      for (const [k, v] of p.base) { const x = G.find(t => t.key === k); if (x) try { x.set(v); } catch (_e) {} }
+    }
     if (!p || !(p.secs > 0)) return null;
     if (!_tot) _tot = totals();
     let moved = 0;
@@ -238,6 +274,7 @@ const AwayLedger = (() => {
       secs: pending.secs,
       tot: pending.tot,
       noScan: pending.noScan,
+      base: pending.base || null,
       st: pending.st.map(r => ({ c: r.host.col, r: r.host.row, type: r.host.type, field: r.field, kind: r.kind, rate: r.rate, cap: r.cap, deposit: r.deposit })),
     };
   }
@@ -253,7 +290,7 @@ const AwayLedger = (() => {
       if (!obj) continue;
       st.push({ host, obj, field: s.field, kind: s.kind, rate: s.rate, cap: s.cap, deposit: !!s.deposit });
     }
-    pending = { secs: d.secs || 0, tot: d.tot || [], st, noScan: d.noScan || [] };
+    pending = { secs: d.secs || 0, tot: d.tot || [], st, noScan: d.noScan || [], base: d.base || null };
   }
   function hasPending() { return !!pending; }
 
