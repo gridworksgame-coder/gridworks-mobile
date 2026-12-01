@@ -130,8 +130,8 @@ const TutorialSystem = (() => {
           check: () => Progression.isUnlocked(T.WIRE),
         },
         {
-          text: "Cable unlocked! Wire your generators together, then run a cable to City Hall.\n\nAt most 3 cables in a row between buildings or poles.",
-          more: "Cable unlocked! Wire your generators together to stack their power, then run a cable to City Hall.\n\nAt most 3 cables in a row without a building or pole between them.",
+          text: "Cable unlocked! Wire your generators together, then run a cable to City Hall.\n\nAt most 4 cables in a row between buildings or poles.",
+          more: "Cable unlocked! Wire your generators together to stack their power, then run a cable to City Hall.\n\nAt most 4 cables in a row without a building or pole between them.",
           subject: [T.WIRE],
           highlight: T.WIRE,
           highlightWorld: true,
@@ -167,7 +167,7 @@ const TutorialSystem = (() => {
         },
         {
           text: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere). Poles link to each other overhead, so cable only runs from a building to the nearest pole: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
-          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nPoles up to 4 tiles apart link to each other with an overhead line, no cable between them: cable only runs from a building to the nearest pole (up to 3 cables). Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
+          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nPoles up to 4 tiles apart link to each other with an overhead line, no cable between them: cable only runs from a building to the nearest pole (up to 4 cables). Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
           subject: [T.POLE],
           highlight: T.POLE,
           check: () => {
@@ -499,8 +499,8 @@ const TutorialSystem = (() => {
           check: () => EntityRegistry.getByType(T.COALMINE).size > 0,
         },
         {
-          text: "You can now unlock the Power Tower: it carries cable twice as far as a pole. Use it to power your Coal Mine.\n\nLike poles, holding down LMB and dragging places them in a line.",
-          more: "Placing a coal mine lets you unlock the Power Tower: it carries cable twice as far as a pole, handy for reaching a distant mine. Power up the Coal Mine!\n\nLike poles, holding down LMB and dragging places towers at their maximum spacing.",
+          text: "You can now unlock the Power Tower! Towers up to 9 tiles apart link overhead, twice a pole's reach, and cable runs up to 8 tiles off them. Use them to power your Coal Mine.\n\nLike poles, holding down LMB and dragging places them in a line.",
+          more: "Placing a coal mine lets you unlock the Power Tower, handy for reaching a distant mine. Power up the Coal Mine!\n\nTowers up to 9 tiles apart link to each other with an overhead line, no cable between them, and a tower links to a pole up to 5 tiles away, so tower lines and pole lines join. Once towers are unlocked, cable runs up to 8 tiles off a tower, generator or building (still 4 off a pole).\n\nLike poles, holding down LMB and dragging places towers at their maximum spacing.",
           subject: [T.POWERTOWER],
           manual: true,
           highlight: T.POWERTOWER,
@@ -514,7 +514,7 @@ const TutorialSystem = (() => {
       steps: [
         {
           text: "You can now unlock the HV Transmission Pylon at your MK3! Pylons up to 40 tiles apart link with an overhead line: no cable in between.",
-          more: "You can now unlock the HV Transmission Pylon at your Research Station MK3.\n\nEach pylon links to its neighbours up to 40 tiles away with an overhead line, crossing water, roads and buildings with no cable in between. Cable your grid into the first pylon and out of the last.\n\nThey're tall, so they draw lightning: a struck pylon cuts the line until it's repaired.",
+          more: "You can now unlock the HV Transmission Pylon at your Research Station MK3.\n\nEach pylon links to its neighbours up to 40 tiles away with an overhead line, crossing water, roads and buildings with no cable in between. Cable your grid into the first pylon and out of the last, or stand a Power Tower within 9 tiles of a pylon to step down onto a tower line (pylons don't link to poles).\n\nThey're tall, so they draw lightning: a struck pylon cuts the line until it's repaired.",
           subject: [T.HVPYLON],
           manual: true,
           highlight: T.HVPYLON,

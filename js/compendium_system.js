@@ -177,7 +177,7 @@ const CompendiumSystem = (() => {
   // beyond that is added to the entry's usage text.
   const TUT_TIPS = {
     [T.BIOFUELGEN]:   '3 kW, constant, day and night. Most buildings have an upkeep fee, so watch your income.',
-    [T.WIRE]:         'Wiring generators together stacks their power. At most 3 cables in a row without a building or pole between them. A network carries 85 kW to start: green is comfortable, yellow tight, red at the limit, and past 80% a cable can burn out, darkening everything past it. Click a faulted (red) cable and hit Repair Cable, or Repair All Faults; repairs cost 25% less with a Monitoring Station.',
+    [T.WIRE]:         'Wiring generators together stacks their power. At most 4 cables in a row without a building, pole or tower between them; once Power Towers are unlocked, 8 off a tower, generator or building (still 4 off a pole). A network carries 85 kW to start: green is comfortable, yellow tight, red at the limit, and past 80% a cable can burn out, darkening everything past it. Click a faulted (red) cable and hit Repair Cable, or Repair All Faults; repairs cost 25% less with a Monitoring Station.',
     [T.POLE]:         'Drag while placing to lay poles at full spacing: each links to the last overhead, so cable is only needed at the ends of the run. Until your first house has power, cables are free and poles half price.',
     [T.HVPYLON]:      'While placing, the dashed ring is the 40-tile reach and the solid line goes to the pylon it will join. Keep a Lightning Rod near the long spans. Unlocks once you have found both a uranium and a sulfur deposit.',
     [T.POWERTOWER]:   'Drag while placing to lay towers at full spacing. Unlocks when you place your first Coal Mine.',

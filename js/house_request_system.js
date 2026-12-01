@@ -874,6 +874,19 @@ const HouseRequestSystem = (() => {
     const fp = req._width && req._height ? { width: req._width, height: req._height } : _buildFootprint(req);
     return { c: l.col, r: l.row, w: fp.width || 1, h: fp.height || 1 };
   }
+  // Ground other requests already offer: every option of every request
+  // waiting in pending or the backlog, as rects. The option pickers skip it
+  // (Pierce, 2026-12-01: now and then a request came with only A-D, E-G
+  // gone). Two requests of a kind pick the same open spots for their
+  // new-zone options, and _clearOfOtherOffers below then stripped them
+  // from the later one on its way in. Taken once per pick, not per tile.
+  function _offeredRects() {
+    const out = [];
+    for (const list of [pending, backlog]) for (const o of list) for (const l of (o.locations || [])) if (l) out.push(_offerRect(o, l));
+    return out;
+  }
+  const _hitsOffered = (rects, c, r, w, h) => rects.some(t => c < t.c + t.w && t.c < c + w && r < t.r + t.h && t.r < r + h);
+
   function _clearOfOtherOffers(req) {
     if (!req.locations || !req.locations.length) return true;
     const taken = [];
@@ -1854,6 +1867,7 @@ const HouseRequestSystem = (() => {
     // pass finds nothing: the open-perimeter check and the gov-zone distance
     // floor. Never negotiable: the footprint has to fit, on land, outside the
     // government zone itself, and inside _govMax.
+    const _offered = _offeredRects();
     const _placeable = (c, r, opts) => {
       const perimeter = !opts || opts.perimeter !== false;
       const govFloor  = (opts && opts.govFloor !== undefined) ? opts.govFloor : GOV_BUFFER_ZA;
@@ -1864,7 +1878,8 @@ const HouseRequestSystem = (() => {
       _d >= govFloor && _d <= govMax &&
       !WaterSystem.isWater(c, r) &&
       _withinReach(c, r) &&
-      (!perimeter || _hasOpenPerimeter(c, r, fw, fh));
+      (!perimeter || _hasOpenPerimeter(c, r, fw, fh)) &&
+      !_hitsOffered(_offered, c, r, fw, fh);
     };
 
     const _distToRect = (c, r, rect) => {
@@ -2442,6 +2457,7 @@ const HouseRequestSystem = (() => {
     for (let i = OPTION_COUNT - 1; i >= ANCHOR_SLOTS; i--) if (!claimedSlots.has(i)) far.push(i);
     if (!far.length) return;
     const fw = fp.width, fh = fp.height;
+    const offered = _offeredRects();
 
     // Manhattan distance from every tile to the nearest customer building tile
     // (any zone type), as two chamfer sweeps: one linear pass, not a scan of
@@ -2497,6 +2513,7 @@ const HouseRequestSystem = (() => {
             if (WaterSystem.isWater(c, r) || ZoneSystem.isInGovZone(c, r)) continue;
             if (ZoneSystem.distToGovZone(c, r) < GOV_BUFFER_ZA) continue;
             if (!_hasOpenPerimeter(c, r, fw, fh)) continue;
+            if (_hitsOffered(offered, c, r, fw, fh)) continue;   // another request already offers it
             pool.push({ col: c, row: r });
           }
         }
