@@ -293,7 +293,16 @@ const AwayLedger = (() => {
     pending = { secs: d.secs || 0, tot: d.tot || [], st, noScan: d.noScan || [], base: d.base || null };
   }
   function hasPending() { return !!pending; }
+  // fn() with the goals as home left them: a save made on a site writes
+  // home's totals and flags, not the site's (contract_system saveFromSite).
+  function withHomeGoals(fn) {
+    if (!pending || !pending.base) return fn();
+    const G = goalState(), now = G.map(x => x.get());
+    for (const [k, v] of pending.base) { const x = G.find(t => t.key === k); if (x) try { x.set(v); } catch (_e) {} }
+    try { return fn(); }
+    finally { G.forEach((x, i) => { try { x.set(now[i]); } catch (_e) {} }); }
+  }
 
-  return { sample, depart, away, arrive, serialise, load, hasPending,
+  return { sample, depart, away, arrive, serialise, load, hasPending, withHomeGoals,
            debug: () => ({ samples: samples.length, clock, pending }) };
 })();

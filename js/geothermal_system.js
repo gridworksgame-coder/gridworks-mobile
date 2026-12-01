@@ -389,6 +389,8 @@ const GeothermalSystem = (() => {
     // partial set happened to be updated when any single one ran.
     checkThreeRunning() {
       if (threeTurbinesEverRan) return;
+      // A contract site's turbines never count toward the home Coal Scan.
+      if (typeof ContractSystem !== 'undefined' && ContractSystem.isAway?.()) return;
       if (this.runningTurbineCount() >= COAL_SCAN_TURBINES) {
         threeTurbinesEverRan = true;
         Progression.checkUnlocks?.();
