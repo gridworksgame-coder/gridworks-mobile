@@ -31427,6 +31427,50 @@ function _renderSpaceport(e, px, py, W, H, t) {
 // aviation beacons. At night LEDs chase colour up the shaft and round the
 // pod's rim, the windows glow and searchlights run. Unpowered, it all goes
 // dark and still.
+// Lights that should shine through the night overlay: drawn on the main
+// canvas they are queued with the transform they were made under and drawn
+// in pass 8b (render_main_loop.js), above the darkness; anywhere else (the
+// intro's baked city, thumbnails) they draw straight away.
+const IndNightLights = (() => {
+  let q = [];
+  return {
+    add(fn) { if (ctx.canvas && ctx.canvas.isConnected && DayNight.darkness() > 0.05) { if (q.length > 600) q = []; q.push([ctx.getTransform(), fn]); } else fn(); },
+    flush(c) { if (!q.length) return; const saved = ctx; ctx = c; try { for (const [m, fn] of q) { c.save(); c.setTransform(m); try { fn(); } catch (_e) { /* one light failing leaves the rest */ } c.restore(); } } finally { ctx = saved; q = []; } },
+  };
+})();
+// Hyperion Spire night light show (2026-12-01, Pierce: "make it cool,
+// different for different nights"): the same seven shows as the full game's
+// rendered Spire (render_residential_commercial.js there, _hs2Show). The
+// night picks the show, so it holds from dusk to dawn, and two spires on a
+// map run different ones. Each show colours a point on the tower from u
+// (0 base .. 1 top), v (0..1 across the face / round a ring) and t.
+const _HS2_SHOWS = [
+  // name, colour (u: 0 base..1 top, v: 0..1 across the face / round a ring) → [hue, sat, light, alpha], searchlight rgb
+  { name: 'Aurora', c: (u, v, t) => {
+      const w = 0.5 + 0.5 * Math.sin(u * 5 - t * 0.5 + Math.sin(v * 6 + t * 0.4) * 1.2);
+      return [140 + 140 * w, 85, 60, 0.55 + 0.45 * Math.sin(u * 9 - t * 0.8 + v * 3)]; }, beam: '150,255,210' },
+  { name: 'Spectrum', c: (u, v, t) => [((u * 300 - t * 70 + v * 80) % 360 + 360) % 360, 95, 60, 0.95], beam: null },
+  { name: 'Gala', c: (u, v, t, i) => {
+      const tw = _cmFrac(i * 7.1 + Math.floor(v * 8) * 3.3 + Math.floor(t * 3)) > 0.9;   // champagne sparkle
+      return tw ? [48, 30, 94, 1] : [40, 90, 58, 0.55 + 0.15 * Math.sin(t * 1.5 + u * 4)]; }, beam: '255,236,190' },
+  { name: 'Comet', c: (u, v, t) => {
+      let p = 0; for (let k = 0; k < 3; k++) { const d = (u - ((t * 0.32 + k / 3) % 1)) * 11; p = Math.max(p, Math.exp(-d * d)); }
+      return [205 - 15 * p, 85 - 50 * p, 62 + 30 * p, 0.3 + 0.7 * p]; }, beam: '220,240,255' },
+  { name: 'Ember', c: (u, v, t, i) => {
+      const f = 0.5 + 0.5 * Math.sin(t * 6.5 + i * 1.3 + v * 5) * Math.sin(t * 3.1 + i * 0.7);
+      return [6 + 38 * f * (1 - u * 0.5), 100, 52 + 10 * f, Math.min(1, 1.15 - u * 0.75 + 0.25 * f)]; }, beam: '255,170,110' },
+  { name: 'Neon', c: (u, v, t, i) => {
+      const beat = Math.floor(t * 2), b = Math.pow(1 - ((t * 2) % 1), 2);
+      return [(i + beat) % 2 ? 312 : 186, 100, 60, 0.55 + 0.45 * b]; }, beam: '255,120,240' },
+  { name: 'Ocean', c: (u, v, t) => {
+      const crest = Math.max(0, Math.sin(u * 14 - t * 2 + v * 4 + Math.sin(t * 0.7) * 2) - 0.8) * 5;
+      return [208 + 12 * Math.sin(u * 3 + t * 0.4), 85 - 60 * crest, 46 + 44 * crest, 0.55 + 0.45 * crest]; }, beam: '140,200,255' },
+];
+function _hs2ShowIndex(e) {
+  const hr = DayNight.hour(), nightNo = DayNight.day() - (hr < 12 ? 1 : 0);
+  const seed = Math.floor(_cmFrac((e.col || 0) * 0.37 + (e.row || 0) * 1.13) * 7);
+  return ((nightNo * 3 + seed) % 7 + 7) % 7;
+}
 function _renderMeridianSpire(e, px, py, W, H, t) {
   const S = TILE / 40, on = e.powered;
   const hr = DayNight.hour(), dark = DayNight.darkness();
@@ -31701,56 +31745,56 @@ function _renderMeridianSpire(e, px, py, W, H, t) {
     }
   }
 
-  // Night: LED façade light show running up the shaft arrises and legs.
-  // Each night runs its own colour scheme (the next night's is always a
-  // different one), picked from the night's number so it holds all night,
-  // across the midnight rollover, and the same for every viewer of a save.
-  const LED_THEMES = [                                     // [hue, sat%, light%] stops, cycled
-    [[0, 95, 55], [60, 95, 55], [120, 90, 50], [180, 90, 50], [240, 90, 60], [300, 90, 60]],   // rainbow
-    [[140, 90, 55], [170, 90, 50], [280, 80, 62]],                                           // aurora
-    [[345, 90, 55], [15, 95, 55], [42, 95, 58]],                                             // sunset
-    [[188, 90, 55], [212, 90, 55], [250, 80, 62]],                                           // ocean
-    [[320, 90, 65], [285, 80, 66], [195, 85, 68]],                                           // candy
-    [[0, 95, 50], [14, 95, 52], [34, 100, 56]],                                              // ember
-    [[135, 85, 46], [50, 95, 56]],                                                           // emerald & gold
-    [[190, 60, 74], [212, 75, 68], [0, 0, 95]],                                              // ice
-    [[0, 90, 52], [0, 0, 96]],                                                               // red & white
-    [[265, 85, 60], [300, 90, 58], [45, 95, 60]],                                            // royal
-  ];
-  const nightNo = DayNight.day() - (hr < 12 ? 1 : 0);      // the small hours belong to the night before
-  const _pick = n => Math.floor(_cmFrac(n*12.9898 + 4.1)*LED_THEMES.length);
-  let themeI = _pick(nightNo);
-  if (themeI === _pick(nightNo - 1)) themeI = (themeI + 1) % LED_THEMES.length;
-  const theme = LED_THEMES[themeI];
-  // colour u (cycles every 1) through the theme's stops; dl lifts lightness
-  const led = (u, a, dl = 0) => {
-    const n = theme.length, f = ((u % 1) + 1) % 1*n, i = Math.floor(f), k = f - i;
-    const [h0, s0, l0] = theme[i], [h1, s1, l1] = theme[(i + 1) % n];
-    let dh = h1 - h0; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
-    return `hsla(${((h0 + dh*k) + 360) % 360},${s0 + (s1 - s0)*k}%,${Math.min(97, l0 + (l1 - l0)*k + dl)}%,${a})`;
+  // Night: the light show (see _HS2_SHOWS above). shc(u, v, i, a, dl): the
+  // show's colour at height u, across-ness v, for light i, alpha scaled by a
+  // and by the show's own brightness there; dl lifts lightness.
+  const SHOW = _HS2_SHOWS[_hs2ShowIndex(e)];
+  const shc = (u, v, i, a, dl = 0) => {
+    const c = SHOW.c(u, v, tt, i), al = Math.max(0, Math.min(1, c[3]))*a;
+    return `hsla(${c[0].toFixed(0)},${c[1].toFixed(0)}%,${Math.min(97, c[2] + dl).toFixed(0)}%,${al.toFixed(3)})`;
   };
-  if (on && night) {
+  const showK = Math.max(0, Math.min(1, (dark - 0.2)/0.3));
+  // The show's lights are queued (IndNightLights) to draw over the night
+  // overlay, so they shine instead of being dimmed with the concrete.
+  if (on && night) IndNightLights.add(() => {
+    const k = showK, H0 = yB - podB, ew = 7*S;
+    // a soft wash of the show's colour on the concrete
     ctx.globalCompositeOperation = 'lighter';
-    for (let y = yB - 2*S; y > podB; y -= 3*S) {
-      const u = (tt*50 + (yB - y)/S*1.6)/360, hw = hwAt(y);
-      ctx.fillStyle = led(u, 0.3*dark, -8);                                   // wash over the whole shaft
-      ctx.fillRect(cx - hw, y, hw*2, 3*S);
-      ctx.fillStyle = led(u, 0.75*dark);
-      ctx.fillRect(cx - hw, y, 1.4*S, 2.4*S); ctx.fillRect(cx + hw - 1.4*S, y, 1.4*S, 2.4*S);
-      ctx.fillStyle = led(u, 0.32*dark, 5);
-      ctx.fillRect(cx - hw*0.42 - 0.6*S, y, 1.2*S, 2.4*S); ctx.fillRect(cx + hw*0.42 - 0.6*S, y, 1.2*S, 2.4*S);
-    }
-    // a bright pulse climbing the shaft
-    const by = yB - (yB - podB)*((tt*0.3) % 1), hw = hwAt(by);
-    ctx.fillStyle = led((tt*50 + 180)/360, 0.4, 2); ctx.fillRect(cx - hw, by - 4*S, hw*2, 8*S);
-    // underlighting the legs
-    for (const side of [-1, 1]) {
-      const g = ctx.createRadialGradient(cx + side*60*S, yB, 0, cx + side*60*S, yB, 46*S);
-      g.addColorStop(0, led(tt*50/360, 0.55*dark)); g.addColorStop(1, 'hsla(0,0%,0%,0)');
-      ctx.fillStyle = g; ctx.fillRect(cx + side*60*S - 46*S, yB - 46*S, 92*S, 52*S);
-    }
+    for (let y = yB - 2*S; y > podB; y -= 6*S) { const hw = hwAt(y); ctx.fillStyle = shc((yB - y)/H0, 0.5, 0, 0.1*k, -10); ctx.fillRect(cx - hw, y, hw*2, 6*S); }
     ctx.globalCompositeOperation = 'source-over';
-  }
+    // LED strips on the construction-joint rings: left facet, front (either
+    // side of the lift run), right facet
+    let ri = 0;
+    for (let y = yB - 18*S; y > podB + 6*S; y -= 18*S, ri++) {
+      const hw = hwAt(y), u = (yB - y)/H0;
+      const segs = [[cx - hw, cx - hw*0.42, 0.12], [cx - hw*0.42, cx - ew/2, 0.38], [cx + ew/2, cx + hw*0.42, 0.62], [cx + hw*0.42, cx + hw, 0.88]];
+      for (const [x0, x1, v] of segs) {
+        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = shc(u, v, ri, 0.28*k); ctx.fillRect(x0, y - 1.8*S, x1 - x0, 4.2*S);
+        ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = shc(u, v, ri, 0.3 + 0.7*k, 4); ctx.fillRect(x0, y - 0.1*S, x1 - x0, 1.1*S);
+      }
+    }
+    // pinpoint lights up the two outer arrises
+    for (let y = yB - 6*S, n = 0; y > podB + 3*S; y -= 6*S, n++) {
+      const hw = hwAt(y), u = (yB - y)/H0;
+      ctx.fillStyle = shc(u, 0, n, 0.85*k, 6); ctx.fillRect(cx - hw, y, 1.2*S, 1.2*S);
+      ctx.fillStyle = shc(u, 1, n + 50, 0.85*k, 6); ctx.fillRect(cx + hw - 1.2*S, y, 1.2*S, 1.2*S);
+    }
+    // uplights along each leg's outer edge, and a pool of light at each foot
+    for (const side of [-1, 1]) {
+      const ox = cx + side*hwAt(yJ), oy = yJ, qx = cx + side*30*S, qy = yB - 70*S, fx = cx + side*80*S, fy = yB;
+      for (let q = 1; q <= 14; q++) {
+        const w = q/15, x = (1 - w)*(1 - w)*ox + 2*(1 - w)*w*qx + w*w*fx, y = (1 - w)*(1 - w)*oy + 2*(1 - w)*w*qy + w*w*fy;
+        if (y > pY0 - 2*S) break;                                             // the pavilion stands in front of the feet
+        ctx.fillStyle = shc((yB - y)/H0, side < 0 ? 0 : 1, q + (side < 0 ? 0 : 20), 0.35 + 0.65*k, 6);
+        ctx.beginPath(); ctx.arc(x - side*1.2*S, y, 1.1*S, 0, Math.PI*2); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(cx + side*66*S, yB, 0, cx + side*66*S, yB, 40*S);
+      g.addColorStop(0, shc(0, side < 0 ? 0 : 1, side, 0.4*k)); g.addColorStop(1, 'hsla(0,0%,0%,0)');
+      ctx.fillStyle = g; ctx.fillRect(cx + side*66*S - 40*S, yB - 40*S, 80*S, 46*S);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  });
 
   // ── Main pod ──
   {
@@ -31818,13 +31862,14 @@ function _renderMeridianSpire(e, px, py, W, H, t) {
     }
 
     // night: a colour-chasing LED ring round the pod's rim
-    if (on && night) {
+    if (on && night) IndNightLights.add(() => {
       for (let k = 0; k < 40; k++) {
-        const x = cx - 58*S + k*116*S/39;
-        ctx.fillStyle = led((tt*80 + k*9)/360, 1, 6);
-        ctx.fillRect(x - 0.7*S, podY + 7.6*S, 1.4*S, 1.2*S);
+        const x = cx - 58*S + k*116*S/39, v = k/39, lit = 0.35 + 0.65*Math.pow(0.5 + 0.5*Math.sin(v*Math.PI*8 - tt*3), 3);
+        ctx.fillStyle = shc(0.95, (v + tt*0.08) % 1, k, (0.3 + 0.7*lit)*showK, 6);
+        ctx.beginPath(); ctx.arc(x, podY + 8.2*S, 1*S, 0, Math.PI*2); ctx.fill();
+        if (lit > 0.6) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = shc(0.95, v, k, 0.25*lit*showK); ctx.beginPath(); ctx.arc(x, podY + 8.2*S, 3*S, 0, Math.PI*2); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
       }
-    }
+    });
   }
 
   // ── Upper shaft and SkyPod ──
@@ -31833,11 +31878,11 @@ function _renderMeridianSpire(e, px, py, W, H, t) {
     facetPoly([[cx - 7*S, top], [cx - 3*S, top], [cx - 3.4*S, bot], [cx - 8*S, bot]], CON_L);
     facetPoly([[cx - 3*S, top], [cx + 3*S, top], [cx + 3.4*S, bot], [cx - 3.4*S, bot]], CON_M);
     facetPoly([[cx + 3*S, top], [cx + 7*S, top], [cx + 8*S, bot], [cx + 3.4*S, bot]], CON_D);
-    if (on && night) {
+    if (on && night) IndNightLights.add(() => {
       ctx.globalCompositeOperation = 'lighter';
-      for (let y = bot; y > top; y -= 3*S) { ctx.fillStyle = led((tt*50 + (yB - y)/S*1.6)/360, 0.5*dark); ctx.fillRect(cx - 7.6*S, y, 1.2*S, 2.2*S); ctx.fillRect(cx + 6.4*S, y, 1.2*S, 2.2*S); }
+      for (let y = bot; y > top; y -= 3*S) { const u = 0.9 + 0.1*(bot - y)/(bot - top); ctx.fillStyle = shc(u, 0, y/S|0, 0.6*showK); ctx.fillRect(cx - 7.6*S, y, 1.2*S, 2.2*S); ctx.fillStyle = shc(u, 1, (y/S|0) + 9, 0.6*showK); ctx.fillRect(cx + 6.4*S, y, 1.2*S, 2.2*S); }
       ctx.globalCompositeOperation = 'source-over';
-    }
+    });
     // SkyPod drum
     const sg = ctx.createLinearGradient(cx - 20*S, 0, cx + 20*S, 0);
     sg.addColorStop(0, CON_L); sg.addColorStop(1, CON_D);
@@ -31848,6 +31893,10 @@ function _renderMeridianSpire(e, px, py, W, H, t) {
     if (on && !night) { ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(cx - 14*S, skyY - 1.4*S, 10*S, 0.8*S); }
     if (on && night) { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(cx, skyY, 0, cx, skyY, 34*S); g.addColorStop(0, `rgba(255,220,160,${0.25*dark})`); g.addColorStop(1, 'rgba(255,220,160,0)'); ctx.fillStyle = g; ctx.fillRect(cx - 34*S, skyY - 34*S, 68*S, 68*S); ctx.globalCompositeOperation = 'source-over'; }
     ctx.fillStyle = CON_L; ctx.beginPath(); ctx.ellipse(cx, skyY - 6*S, 14*S, 2.4*S, 0, 0, Math.PI*2); ctx.fill();
+    if (on && night) IndNightLights.add(() => { for (let k = 0; k < 16; k++) {   // the SkyPod's LED band
+      const v = k/15; ctx.fillStyle = shc(1, (v - tt*0.1 + 1) % 1, k + 100, 0.3 + 0.7*showK, 6);
+      ctx.beginPath(); ctx.arc(cx - 17*S + v*34*S, skyY + 5.6*S, 0.8*S, 0, Math.PI*2); ctx.fill();
+    } });
   }
 
   // ── Antenna mast: tapered, banded red and white, aviation beacons ──
@@ -31903,14 +31952,15 @@ function _renderMeridianSpire(e, px, py, W, H, t) {
   }
 
   // ── Night searchlights from the pavilion roof ──
-  if (on && night) {
+  if (on && night) IndNightLights.add(() => {
     ctx.globalCompositeOperation = 'lighter';
     for (const side of [-1, 1]) {
       const sx = cx + side*W*0.36, sy = pY0;
-      const a = -Math.PI/2 + side*0.14 + Math.sin(t*0.7 + side)*0.14;
-      const len = H*0.5;
+      const a = -Math.PI/2 - side*0.05 + Math.sin(t*0.22 + (side > 0 ? 0 : 2.1))*0.3;   // sweeping, crossing
+      const len = H*0.55, rgb = SHOW.beam;
       const g = ctx.createLinearGradient(sx, sy, sx + Math.cos(a)*len, sy + Math.sin(a)*len);
-      g.addColorStop(0, `rgba(200,230,255,${0.28*dark})`); g.addColorStop(1, 'rgba(200,230,255,0)');
+      if (rgb) { g.addColorStop(0, `rgba(${rgb},${(0.3*showK).toFixed(3)})`); g.addColorStop(1, `rgba(${rgb},0)`); }
+      else { g.addColorStop(0, shc(1, 0.5, side, 0.3*showK, 10)); g.addColorStop(1, 'hsla(0,0%,0%,0)'); }
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.moveTo(sx, sy);
       ctx.lineTo(sx + Math.cos(a - 0.06)*len, sy + Math.sin(a - 0.06)*len);
@@ -31918,7 +31968,7 @@ function _renderMeridianSpire(e, px, py, W, H, t) {
       ctx.closePath(); ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
-  }
+  });
 
   _wfPlate('HYPERION SPIRE', cx, pY1 + 7*S, S, '#a0e0ff', on);
   ctx.restore();
