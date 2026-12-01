@@ -799,6 +799,37 @@ const HouseRequestSystem = (() => {
   }
   let industrialThresh = 50000;
 
+  // Where each kind of request stands against the gates update() really
+  // applies (PHASE 2-4), for the Progress panel. The panel used to rebuild
+  // these itself and drifted: it left out the era pacing (MK4/MK5 shorten the
+  // interval), the live-generation check and the backlog, so its countdown ran
+  // long or ran out with nobody coming (Pierce). `wait` is the real-time
+  // interval left; `energy` the share of the banked-energy step; `waiting` a
+  // request already made and held in the backlog (an open request ahead of it
+  // fills the slots, or the post-request cooldown is running).
+  function _requestGates() {
+    const gen = typeof PowerNetwork !== 'undefined' ? PowerNetwork.stats.totalGenerated : 0;
+    const totalWs = Progression.totalWs;
+    const one = (kind, base, accepted, mult, thresh, genMin) => {
+      const scale = Math.min(8, 1 + accepted * 0.5) * mult;
+      const interval = base * scale * eraPace();
+      return {
+        interval,
+        wait: Math.max(0, interval - (gameTime - (lastRequestTime[kind] ?? -999))),
+        energy: thresh > 0 ? Math.min(1, totalWs / thresh) : 1,
+        genOk: gen > genMin,
+        waiting: backlog.some(r => (r._tier || 'house') === kind),
+      };
+    };
+    return {
+      house:      one('house', MIN_REQUEST_INTERVAL.house, housesAccepted, 1, nextThreshold, 1),
+      commercial: one('commercial', MIN_REQUEST_INTERVAL.commercial, commercialsAccepted, 1, commercialThresh, 1),
+      industrial: one('industrial', MIN_REQUEST_INTERVAL.industrial, getIndustrialsAcceptedSafe(), 1.2, industrialThresh, 5),
+      capacity: activeCapacity(), spawnCap: MAX_PENDING, pending: pending.length, cooldown: cooldownTimer,
+    };
+  }
+  function getIndustrialsAcceptedSafe() { _reconcileIndustrials(); return industrialsAccepted; }
+
   // How many requests can be visible at once
   function activeCapacity() {
     if (commercialsAccepted >= 2) return 3;
@@ -1349,24 +1380,28 @@ const HouseRequestSystem = (() => {
     // doesn't mean "never" once unlock conditions are met. Shared with the
     // commercial and industrial spawners via _pickWithPity (this block used
     // to be the only copy, which is why those two never had the behaviour).
-    const fam = _pickWithPity(pool);
-    if (!fam) return;
-    const fp = _famFootprint(fam);
-    let locs = yield* _firstGuessLocations(false, fp, T.HOUSE, 'residential');
-    yield* _anchorOptionsToZones('residential', fp, locs,
-      { subtype: fam.subtype || null, tier: fam.subtype ? null : _wealthTier(fam.demandMult || 1.0) });
-    locs = _applySiteRule(fam.subtype, fp, locs);
-    // Civic buildings are capped per residential zone. The options above are
-    // anchored one per zone, so drop any that would land in a zone already at
-    // its cap; if that leaves nothing, skip the spawn entirely rather than
-    // offering a site the cap would have to refuse later.
-    if (CIVIC_PER_ZONE[fam.subtype]) {
-      // One capped request at a time: a second one waiting alongside the
-      // first could be accepted into the same zone and slip past the cap.
-      if ([...pending, ...backlog].some(r => r.subtype === fam.subtype)) return;
-      locs = locs.filter(l => _civicSiteAllowed(l, fp, fam.subtype));
-      if (!locs.length) return;
+    // Civic buildings are capped per residential zone. The options are
+    // anchored one per zone, so any that would land in a zone already at its
+    // cap are dropped; one capped request at a time, too (a second waiting
+    // alongside the first could be accepted into the same zone and slip past
+    // the cap). A civic pick that leaves no site used to skip the spawn
+    // outright, after the threshold and the interval had already been spent
+    // on it: the Progress panel's countdown ran out and nobody came (Pierce).
+    // It falls back to an ordinary household instead.
+    let fam = null, fp = null, locs = null;
+    for (let attempt = 0; attempt < 2 && !locs; attempt++) {
+      fam = _pickWithPity(attempt ? pool.filter(f => !CIVIC_PER_ZONE[f.subtype]) : pool);
+      if (!fam) return;
+      if (CIVIC_PER_ZONE[fam.subtype] && [...pending, ...backlog].some(r => r.subtype === fam.subtype)) continue;
+      fp = _famFootprint(fam);
+      let l = yield* _firstGuessLocations(false, fp, T.HOUSE, 'residential');
+      yield* _anchorOptionsToZones('residential', fp, l,
+        { subtype: fam.subtype || null, tier: fam.subtype ? null : _wealthTier(fam.demandMult || 1.0) });
+      l = _applySiteRule(fam.subtype, fp, l);
+      if (CIVIC_PER_ZONE[fam.subtype]) { l = l.filter(x => _civicSiteAllowed(x, fp, fam.subtype)); if (!l.length) continue; }
+      locs = l;
     }
+    if (!locs) return;
 
     // The upfront is paid TO the player. It used to rise ~8% per property
     // placed, to 2.5× — meant as mid-game pressure, it did the opposite: every
@@ -3431,6 +3466,7 @@ const HouseRequestSystem = (() => {
         cabinSent,
         gameTime,
         lastRequestTime,
+        gates: _requestGates(),
       };
     },
     getPendingCount() { return pending.length; },

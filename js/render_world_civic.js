@@ -14825,8 +14825,11 @@ function _hallArt(e, px, py, t, style, flagId) {
       ctx.restore();
     }
   };
-  if (L.mast) flag(L.mast, 3.4, 2.0, 0);
-  (L.flags || []).forEach((p, k) => flag(p, 2.4, 1.4, k*1.3));
+  // The flags go in with the people on the plaza, back to front, so one
+  // walking behind a flagpole passes behind its flag (Pierce): drawn there.
+  const flagItems = [];
+  if (L.mast) flagItems.push({ y: L.mast[1], flag: () => flag(L.mast, 3.4, 2.0, 0) });
+  (L.flags || []).forEach((p, k) => flagItems.push({ y: p[1], flag: () => flag(p, 2.4, 1.4, k*1.3) }));
   // Style extras.
   if (L.turbine) {
     const [hx, hy, hz, r] = L.turbine, spin = on ? t*2.2 : 0.4, [ox, oy] = P(hx, hy, hz);
@@ -14897,8 +14900,10 @@ function _hallArt(e, px, py, t, style, flagId) {
       const a = present*clamp01(along/0.06)*clamp01((1 - along)/0.06); if (a <= 0.01) continue;
       walkers.push({ x: -17 + along*34, y: -12.5 - (p % 3)*1.4, z: 0, k: p + 20, dir, a });
     }
+    walkers.push(...flagItems);
     walkers.sort((a, b) => b.y - a.y);
     for (const w of walkers) {
+      if (w.flag) { ctx.globalAlpha = 1; w.flag(); continue; }
       const [wx, wy] = P(w.x, w.y, w.z), s = m*0.95, stride = Math.sin(t*7 + w.k*1.3);
       ctx.globalAlpha = w.a;
       ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(wx + 0.2*s, wy, 0.5*s, 0.2*s, 0, 0, Math.PI*2); ctx.fill();
@@ -14908,7 +14913,7 @@ function _hallArt(e, px, py, t, style, flagId) {
       if (w.k % 4 === 1) { ctx.fillStyle = '#4a3222'; ctx.fillRect(wx + (w.dir < 0 ? -0.8 : 0.36)*s, wy - 1.0*s, 0.44*s, 0.4*s); }
     }
     ctx.globalAlpha = 1;
-  }
+  } else flagItems.forEach(f => f.flag());
   // Without power: shade the hall's own masses, as the painted one.
   if (!on) {
     dimPainted('rgba(8,6,4,0.45)', L.masses.map(([x0, x1, v0, v1]) => [cx + x0*m, cy - v1*m, (x1 - x0)*m, (v1 - v0)*m]));

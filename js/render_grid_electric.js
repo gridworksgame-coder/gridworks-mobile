@@ -2287,7 +2287,10 @@ function towerTips(e) {
 // One overhead span between two clamp sets: conductors clamp to clamp, then
 // the earth wire peak to peak; sagging, with its shadow on the ground.
 // state: 'live' | 'dead' | 'stranded' (amber, dashed) | 'fault' (red).
-function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1) {
+// hl: the span is on the hovered wire network, so its conductors get the
+// same pulsing glow as the cables on the ground: light green when live,
+// white otherwise (see _overheadHl).
+function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1, hl = false) {
   const zoom = Camera.zoom, lw = Math.max(1.2, 1.0 / zoom) * lwMul, detail = zoom > 0.5;
   const A = [...TA.c.slice(0, TB.c.length), ...TA.g.slice(0, TB.g.length)];
   const B = [...TB.c.slice(0, TA.c.length), ...TB.g.slice(0, TA.g.length)];
@@ -2313,7 +2316,26 @@ function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1) {
     }
   }
   ctx.setLineDash([]);
+  if (hl) _overheadHl(A, B, nC, sag, lw, live, t);
 }
+// Network highlight on an overhead line: each conductor (not the earth
+// wire) traced again, wide and pulsing, like the ground cables' highlight.
+function _overheadHl(A, B, nC, sag, lw, live, t) {
+  ctx.save();
+  ctx.globalAlpha = 0.28 + 0.08 * Math.sin(t * 4);
+  ctx.strokeStyle = live ? HI_ONLINE : '#ffffff';
+  ctx.lineWidth = Math.max(4, lw * 3);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < nC; i++) {
+    const [x0, y0] = A[i], [x1, y1] = B[i];
+    ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + sag, x1, y1);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+// Is this line (ends a, b) on the wire network the cursor is over?
+const _onHoverNet = (a, b) => _wireHighlightNetId >= 0 && (a.networkId === _wireHighlightNetId || b.networkId === _wireHighlightNetId);
 function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
   if (typeof TowerSpans === 'undefined') return;
   const S = TowerSpans.list();
@@ -2331,7 +2353,7 @@ function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
       else if (!w.powered && state === 'live') state = 'dead';
     }
     const poles = (a.type === T.POLE) + (b.type === T.POLE);
-    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, poles === 2 ? 0.7 : 0.85);
+    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, poles === 2 ? 0.7 : 0.85, _onHoverNet(a, b));
   }
   ctx.restore();
 }
@@ -2378,6 +2400,7 @@ function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
         ctx.beginPath(); ctx.moveTo(x0, y0 - lw * 0.35); ctx.quadraticCurveTo(mx, my - lw * 0.35, x1, y1 - lw * 0.35); ctx.stroke();
       }
     }
+    if (_onHoverNet(a, b)) _overheadHl(A, B, nC, sag, lw, live, t);
   }
   ctx.restore();
 }

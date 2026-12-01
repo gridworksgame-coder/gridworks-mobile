@@ -36,8 +36,6 @@ function updateProgressTracker() {
     rows.push(row('Cooldown', val(`${Math.ceil(s.cooldownTimer)}s`, 'warn')));
     rows.push(bar(cdPct, '#f0c040'));
   } else {
-    const queueFull = s.pendingCount >= 3;
-
     // Substation state — read straight off the request system rather than
     // recomputed here, so the panel can never claim a gate is open (or shut)
     // that the sim disagrees with. `subReady` is the LATCH: once a substation
@@ -49,32 +47,37 @@ function updateProgressTracker() {
 
     const typeTag = (cls, label) => `<span class="pt-next-type ${cls}">${label}</span>`;
 
-    // Real-time gap between requests of one type, scaled the same way
-    // house_request_system.js does — even once the WH/fill gates are
-    // satisfied, a request won't actually fire until this interval since the
-    // last one has elapsed. Surfacing the remaining wait avoids "Incoming
-    // soon" reading as imminent when it might still be minutes away.
-    const _secsUntilNext = (baseInterval, acceptedCount, lastFired) => {
-      const scale = Math.min(8, 1 + acceptedCount * 0.5);
-      const interval = baseInterval * scale;
-      return Math.max(0, interval - (s.gameTime - (lastFired || 0)));
+    // A request needs both of its gates: the energy banked since the last
+    // one (the threshold) AND the real-time interval since it fired. The
+    // meter used to show the energy alone, so it filled, then a long
+    // countdown began (worked out here with the era pacing left out), and
+    // even after that a request could sit unseen in the backlog (Pierce).
+    // It now reads the gates off the request system (s.gates) and fills
+    // only as fast as the slower of the two; the status says what's holding
+    // it: the energy, the wait, live generation, or an open request ahead.
+    const G = s.gates;
+    // In game time ("38 min", "4h 48m"), as construction times are.
+    const fmtS = (x) => typeof ConstructionSystem !== 'undefined' && ConstructionSystem.formatSecs
+      ? ConstructionSystem.formatSecs(x) : `${Math.ceil(x)}s`;
+    const _gateRows = (g, thresh, col) => {
+      if (g.waiting) {
+        if (G.pending >= G.capacity) rows.push(row('Status', val('Ready: answer the open request', 'good')));
+        else if (G.cooldown > 0) rows.push(row('Status', val(`Arriving in ${fmtS(G.cooldown)}`, 'good')));
+        else rows.push(row('Status', val('Arriving', 'good')));
+        return;
+      }
+      if (G.pending >= G.spawnCap) { rows.push(row('Status', val('Queue full', 'warn'))); return; }
+      const timeFrac = g.interval > 0 ? 1 - g.wait / g.interval : 1;
+      rows.push(bar(Math.min(g.energy, timeFrac), col));
+      if (g.energy < 1) rows.push(row('Progress', val(formatWhPair(totalWs, thresh), g.energy > 0.8 ? 'good' : '')));
+      if (g.wait > 0) rows.push(row(g.energy < 1 ? 'Earliest' : 'Status', val(`${g.energy < 1 ? 'in ' : 'Next in '}${fmtS(g.wait)}`, 'warn')));
+      else if (g.energy >= 1) rows.push(row('Status', g.genOk ? val('Incoming now', 'good') : val('Needs power generating', 'warn')));
     };
-    const _statusOrWait = (secsLeft) => secsLeft > 0
-      ? row('Status', val(`Next in ${Math.ceil(secsLeft)}s`, 'warn'))
-      : row('Status', val('Incoming soon', 'good'));
 
     // ── Residential ────────────────────────────────────────────
     rows.push(`<div class="pt-row">${lbl('Residential')}${typeTag('house', 'Next Up')}</div>`);
     {
-      const pct = Math.min(1, totalWs / s.nextThreshold);
-      if (queueFull) {
-        rows.push(row('Status', val('Queue full', 'warn')));
-      } else if (pct >= 1) {
-        rows.push(_statusOrWait(_secsUntilNext(150, s.housesAccepted, s.lastRequestTime.house)));
-      } else {
-        rows.push(bar(pct, '#40c8ff'));
-        rows.push(row('Progress', val(formatWhPair(totalWs, s.nextThreshold), pct > 0.8 ? 'good' : '')));
-      }
+      _gateRows(G.house, s.nextThreshold, '#40c8ff');
     }
 
     // ── Commercial ─────────────────────────────────────────────
@@ -90,21 +93,14 @@ function updateProgressTracker() {
     if (!comUnlocked) {
       rows.push(row('Requires', val('a Substation', 'dim')));
     } else {
-      const comThreshGate = s.commercialThresh;
-      const pct = Math.min(1, totalWs / comThreshGate);
-      if (queueFull) {
-        rows.push(row('Status', val('Queue full', 'warn')));
-      } else if (!subPresent) {
+      if (!subPresent) {
         rows.push(row('Status', val('Needs Substation', 'warn')));
       } else if (!subReady) {
         // Never yet banked a reserve — either unwired, or the grid has no
         // surplus left for it (it discharges to cover demand instead).
         rows.push(row('Status', val('Substation has no reserve; needs surplus power', 'warn')));
-      } else if (pct >= 1) {
-        rows.push(_statusOrWait(_secsUntilNext(240, s.commercialsAccepted, s.lastRequestTime.commercial)));
       } else {
-        rows.push(bar(pct, '#f0c040'));
-        rows.push(row('Progress', val(formatWhPair(totalWs, comThreshGate), pct > 0.8 ? 'good' : '')));
+        _gateRows(G.commercial, s.commercialThresh, '#f0c040');
       }
     }
 
@@ -115,16 +111,10 @@ function updateProgressTracker() {
     if (!indUnlocked) {
       rows.push(row('Requires', val('Geothermal power running', 'dim')));
     } else {
-      const pct = Math.min(1, totalWs / s.industrialThresh);
-      if (queueFull) {
-        rows.push(row('Status', val('Queue full', 'warn')));
-      } else if (subCharge < 50) {
+      if (subCharge < 50 && !G.industrial.waiting) {
         rows.push(row('Status', val('Needs Substation (50 kW+)', 'warn')));
-      } else if (pct >= 1) {
-        rows.push(_statusOrWait(_secsUntilNext(360, s.industrialsAccepted, s.lastRequestTime.industrial)));
       } else {
-        rows.push(bar(pct, '#ff8040'));
-        rows.push(row('Progress', val(formatWhPair(totalWs, s.industrialThresh), pct > 0.8 ? 'good' : '')));
+        _gateRows(G.industrial, s.industrialThresh, '#ff8040');
       }
     }
   }

@@ -1845,7 +1845,7 @@ const TutorialSystem = (() => {
   let _dismissedStep = null; // waiting-card the player has closed (see `dismissable`)
   // Waiting cards folded down to their title bar (see _renderStepCard). A
   // preference, not progress, so it lives in localStorage rather than the save.
-  let _folded = false;
+  let _folded = false, _foldStep = null;
   try { _folded = localStorage.getItem('gw_tut_folded') === '1'; } catch (_e) {}
 
   // ── Controller wording ──────────────────────────────────────────────
@@ -2044,7 +2044,14 @@ const TutorialSystem = (() => {
     // stay on screen without covering the work. Cards that hold the game
     // still for a Continue or a Yes / No are never folded: the button they
     // wait on would be hidden.
-    const foldable = !forced && !!step.check && !step.manual && !step.choice;
+    // Every card can fold (Pierce, 2026-12-01). A card that waits on a
+    // button (Continue, Yes / No, Close) opens unfolded when it first
+    // shows, so that button is never hidden behind a remembered fold.
+    const foldable = true;
+    if (step !== _foldStep) {
+      _foldStep = step;
+      if (forced || step.manual || step.choice || step.dismissable || !step.check) _folded = false;
+    }
     if (foldable) {
       const n = seq.steps.indexOf(step) + 1;
       card.classList.add('tut-foldable');

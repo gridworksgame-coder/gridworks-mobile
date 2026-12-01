@@ -4040,6 +4040,8 @@ const LightningDamageSystem = (() => {
     countDamaged, rodsCovering, protectionAt, getStrikeChance,
     repairSeconds, isRepairing, repairProgress,
     repairNearby, nearbyDamaged, nearbyRepairCost,
+    // The splice mini-game (splice_repair.js) mends a struck cable on the spot.
+    finishRepair: (e) => _finishRepair(e), isCable: isWire,
     REPAIR_ALL_RADIUS,
     surgeWatts, getTotalSurge, attachRepairUI,
     hasSeenRainstorm: () => _seenRainstorm,

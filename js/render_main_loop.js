@@ -1287,16 +1287,19 @@ const FixtureCache = (() => {
   // enough to re-bake. A failed pole arcs and smokes, an out-of-range one
   // blinks its tag, and one in a lake has its water drawn with it: those stay
   // live.
+  // Unpowered poles and pylons are drawn live, not baked: their red lamps
+  // flash every 0.4 s, and with many fixtures on screen the eight-a-frame
+  // bake budget left some stuck on one phase, so they never flashed.
   FixtureCache.register(T.POLE, {
     maxZoom: 0.5, nearZoom: 1.6, nearRefreshMs: 200,
-    key: e => (e.failed || e.outOfRange || e._underWater) ? null : (e.powered ? '1|' : '0|' + ((performance.now() % 800) < 400 ? 'r|' : '')) + kerb(e, 17),
+    key: e => (e.failed || e.outOfRange || e._underWater || !e.powered) ? null : '1|' + kerb(e, 17),
   });
   // Pylons: below 0.5 only legs, arms and footings are drawn; closer, the
   // lattice, the insulator glow and the beacon. Lightning damage sparks and
   // smokes; footings in water bring their water tiles.
   FixtureCache.register(T.POWERTOWER, {
     maxZoom: 0.5, nearZoom: 1.6, nearRefreshMs: 200, margin: 2,
-    key: e => (e._lightningDamaged || e._waterFooting) ? null : (e.powered ? '1|' : '0|' + ((performance.now() % 800) < 400 ? 'r|' : '')) + kerb(e, 35),
+    key: e => (e._lightningDamaged || e._waterFooting || !e.powered) ? null : '1|' + kerb(e, 35),
   });
   // Surge protectors: the load meter and lamps follow the load (which moves
   // every tick, hence minMs); the arcs and the status beacon keep a little

@@ -16,7 +16,7 @@ const SpliceRepair = (() => {
 
   function _openCables() {
     let n = 0;
-    for (const e of EntityRegistry.all()) if (e.type === T.WIRE && e._weatherFailed) n++;
+    for (const e of EntityRegistry.all()) if (e.type === T.WIRE && (e._weatherFailed || e._lightningDamaged)) n++;
     return n;
   }
   function _level() {
@@ -69,7 +69,9 @@ const SpliceRepair = (() => {
   function _land(off) {
     if (!job || job.done) return;
     const { e, cost } = job;
-    if (!e._weatherFailed) { job.done = true; return; }      // fixed some other way meanwhile
+    // A struck cable (lightning or blast) splices too, and skips the crew's wait.
+    const struck = !!e._lightningDamaged;
+    if ((!e._weatherFailed && !struck) || (struck && LightningDamageSystem.isRepairing?.(e))) { job.done = true; return; }      // fixed some other way meanwhile
     const paid = Math.round(cost * (1 - off));
     if (!Economy.canAfford(paid) && !repairOnCredit(e)) { showToast('Not enough funds to repair', '#ff4040', '#140000', '#600000'); return; }
     job.done = true;
@@ -77,6 +79,7 @@ const SpliceRepair = (() => {
     e._weatherFailed = false;
     e.failed = false;
     LightningDamageSystem.clearWireFire?.(e);
+    if (struck) LightningDamageSystem.finishRepair?.(e);
     PowerNetwork.recomputeWireHops();
     showToast(`✅ Cable spliced: $${paid} (saved $${cost - paid})`, '#40c060', '#001408', '#0a4020');
     try { job.onRepaired?.(); } catch (_e) {}

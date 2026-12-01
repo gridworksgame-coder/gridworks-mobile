@@ -4381,6 +4381,18 @@ const InputManager = (() => {
     state.hoverCol = col;
     state.hoverRow = row;
 
+    // The wire network under the cursor, set before any branch below returns
+    // so it never sticks on a network the cursor has left. A cable, or a
+    // pole / tower / pylon (whose overhead lines have no cable of their own to
+    // point at), lights up its whole network; a cable strung overhead between
+    // two towers isn't drawn on the ground, so the empty grass there doesn't.
+    {
+      const _hov = GridManager.getEntity(col, row);
+      const _isLine = _hov && ((_hov.type === T.WIRE && !(typeof TowerSpans !== 'undefined' && TowerSpans.hides(_hov)))
+        || _hov.type === T.POLE || _hov.type === T.POWERTOWER || (T.HVPYLON && _hov.type === T.HVPYLON));
+      state.hoverNetworkId = _isLine ? _hov.networkId : -1;
+    }
+
     // Select tool: the rubber band, or the selection being carried.
     if (_selBoxing && _selBoxStart) {
       lastMouseSX = sx; lastMouseSY = sy;
@@ -4429,8 +4441,6 @@ const InputManager = (() => {
       lastMouseSX = sx; lastMouseSY = sy;
       return;
     }
-    const _hov = GridManager.getEntity(col, row);
-    state.hoverNetworkId = (_hov && _hov.type === T.WIRE) ? _hov.networkId : -1;
     const _tool = state.selectedTool;
     const _def  = _tool && _tool !== 'delete' ? EntityDefs[_tool] : null;
     const _w    = _def?.width  || 1;

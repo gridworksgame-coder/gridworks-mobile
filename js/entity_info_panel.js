@@ -1181,10 +1181,14 @@ const EntityInfoPanel = (() => {
         _repairBtn.parentNode.insertBefore(_fixBtn, _repairBtn.nextSibling);
       }
       if (_fixBtn) {
-        if (e._weatherFailed && !e._lightningDamaged && typeof SpliceRepair !== 'undefined') {
+        // A cable struck by lightning or caught in a blast splices too (at
+        // its crew price); before, only overload / fire breaks offered it.
+        const _struckCable = !!e._lightningDamaged && !!LightningDamageSystem.isCable?.(e) && !e._irreparable
+                           && !LightningDamageSystem.isRepairing(e) && !!LightningDamageSystem.finishRepair;
+        if ((_struckCable || (e._weatherFailed && !e._lightningDamaged)) && typeof SpliceRepair !== 'undefined') {
           const _hasMonitor = hasActiveMonitor();
           const _base = Progression.isUnlocked(T.COALGENERATOR) ? 150 : 75;
-          const _cost = _hasMonitor ? Math.round(_base*0.75) : _base;
+          const _cost = _struckCable ? LightningDamageSystem.repairCost(e) : (_hasMonitor ? Math.round(_base*0.75) : _base);
           _fixBtn.style.display = 'block';
           _fixBtn.style.cursor = 'pointer';
           _fixBtn.style.color = '#6cb8ff';
