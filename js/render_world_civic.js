@@ -8261,228 +8261,491 @@ function _fitFall(members) {
            seed: _vegHash(members[0].col, members[0].row), clip, members };
 }
 
-// One whole waterfall: glassy water speeding to the lip, a shimmering
-// curtain, a boiling foam mass at its foot, foam streaks drifting off down
-// a darker plunge pool (the step down is what sells the height), mist, and
-// shaded boulders on both banks.
+// One whole waterfall, drawn so it moves like falling water:
+//  • the river speeds up toward the lip (the channel draws down, so the
+//    current quickens) and bends over a glassy brink;
+//  • the sheet falls under gravity — every strand starts slow at the lip
+//    and accelerates (x ∝ a·τ + τ²), so its streak lengthens as it goes
+//    and it breaks up white toward the foot;
+//  • spray is thrown out of the foot ballistically and dies in air drag
+//    (x = v/k·(1 − e^(−kτ))), mist rises, spreads (radius ∝ √age) and
+//    drifts off with the current and the wind;
+//  • the plunge pool churns: foam is carried off by a spreading jet that
+//    slows with distance (x ∝ age^⅔), boils well up and open out;
+//  • wet, darkened rock and mossy boulders beside the fall, dark spray-
+//    soaked ground along the banks.
+// Everything that doesn't move (ledge, sheet, textures, rocks, damp banks)
+// is baked once per fall into a small canvas with real per-pixel grain and
+// re-baked only when the light or the flow changes a step; each frame adds
+// the moving water on top as a few batched strokes and sprite blits.
+// Waterfall sprites (foam lace and mist), per kind and light step.
+const _fallSpriteCache = new Map();
+function _fallSprite(kind, lb) {
+  const key = kind * 100 + lb;
+  let c = _fallSpriteCache.get(key);
+  if (c) return c;
+  const S = 64, lit = lb / 12;
+  c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  // White in sun, moonlit blue-grey at night.
+  const col = [150 + 105 * lit, 170 + 85 * lit, 196 + 59 * lit].map(v => Math.round(v));
+  const cs = (a, d = 0) => `rgba(${col.map(v => Math.max(0, v - d)).join(',')},${a})`;
+  const rg = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  if (kind === 3) {        // mist: soft, mottled, thin
+    // smooth falloff (Gaussian-ish), so overlapping puffs never show a rim
+    for (let i = 0; i <= 8; i++) { const u = i / 8; rg.addColorStop(u, cs((0.42 * Math.exp(-u * u * 4.5) * (1 - u)).toFixed(3))); }
+    g.fillStyle = rg; g.fillRect(0, 0, S, S);
+  } else {                 // foam: a dense lacy mass of bubbles
+    rg.addColorStop(0, cs(1)); rg.addColorStop(0.35, cs(0.9)); rg.addColorStop(0.65, cs(0.45)); rg.addColorStop(0.85, cs(0.12)); rg.addColorStop(1, cs(0));
+    g.fillStyle = rg; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 110; i++) {
+      const h1 = _vegHash(i, kind * 31 + 7), h2 = _vegHash(i + 300, kind * 31 + 7), h3 = _vegHash(i + 600, kind * 31 + 7);
+      const a = h1 * Math.PI * 2, d = Math.sqrt(h2) * S * 0.44;
+      const x = S / 2 + Math.cos(a) * d, y = S / 2 + Math.sin(a) * d, r = 0.7 + h3 * h3 * 3.4;
+      if (h3 < 0.4) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = `rgba(0,0,0,${0.3 + d / S})`; }
+      else { g.globalCompositeOperation = 'source-atop'; g.fillStyle = cs(0.4, 46); }
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      if (h3 >= 0.4) {     // the lit top of each bubble
+        g.fillStyle = `rgba(255,255,255,${(0.25 + 0.55 * lit).toFixed(2)})`;
+        g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.45, 0, Math.PI * 2); g.fill();
+      }
+    }
+  }
+  g.globalCompositeOperation = 'source-over';
+  _fallSpriteCache.set(key, c);
+  return c;
+}
+
+// Fall shape shared by the bake and the per-frame layer, in the fall's
+// local frame (+x downstream, +y along the lip).
+function _fallShape(F, Q) {
+  const T2 = TILE, s = F.seed, y0 = F.lo, y1 = F.hi, span = y1 - y0, mid = (y0 + y1) / 2;
+  const wob = (y, k) => Math.sin(y * 0.21 + s * 17 + k) * 1.6 + Math.sin(y * 0.07 + s * 5) * 2.2;
+  // How much water goes over at each point along the lip: full in the
+  // channel, thinning to nothing against the banks (a little in from the
+  // ends, where a diagonal channel's square tiles stop before the lip).
+  const EDGE = Math.min(T2 * 1.2, span * 0.35), INSET = Math.min(T2 * 0.3, span * 0.08);
+  const tp0 = y => { const k = Math.max(0, Math.min(1, (y - y0 - INSET) / EDGE, (y1 - INSET - y) / EDGE)); return k * k * (3 - 2 * k); };
+  // Less water goes over in a narrower ribbon down the middle.
+  const halfW = (span / 2 + EDGE) * (0.15 + 0.85 * Q);
+  const tp = y => { const k = Math.max(0, Math.min(1, (halfW - Math.abs(y - mid)) / EDGE)); return tp0(y) * k * k * (3 - 2 * k); };
+  const CW = T2 * 0.95;                                    // how far the sheet reaches (the height, seen from above)
+  const lip = y => wob(y, 0);
+  const foot = y => lip(y) + CW * (0.4 + 0.6 * tp(y)) + wob(y, 2) * 1.2;
+  return { T2, s, y0, y1, span, mid, wob, tp, CW, lip, foot };
+}
+
+// The still parts of a fall, baked into a world-aligned canvas.
+function _bakeWaterfall(F, Q, lb, sc) {
+  const S = _fallShape(F, Q), { T2, s, y0, y1, span, mid, wob, tp, CW, lip, foot } = S;
+  const lit = lb / 12, day = lit;
+  // World bounding box of the local box the bake covers.
+  const lx0 = -1.9 * T2, lx1 = 3.7 * T2, ly0 = y0 - 1.1 * T2, ly1 = y1 + 1.1 * T2;
+  let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity;
+  for (const [x, y] of [[lx0, ly0], [lx1, ly0], [lx0, ly1], [lx1, ly1]]) {
+    const wx = F.cx + F.ux * x + F.vx * y, wy = F.cy + F.uy * x + F.vy * y;
+    wx0 = Math.min(wx0, wx); wy0 = Math.min(wy0, wy); wx1 = Math.max(wx1, wx); wy1 = Math.max(wy1, wy);
+  }
+  wx0 = Math.floor(wx0); wy0 = Math.floor(wy0);
+  const W = Math.ceil((wx1 - wx0) * sc), H = Math.ceil((wy1 - wy0) * sc);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const world = () => g.setTransform(sc, 0, 0, sc, -wx0 * sc, -wy0 * sc);
+  const local = () => { world(); g.transform(F.ux, F.uy, F.vx, F.vy, F.cx, F.cy); };
+  const L = v => Math.round(v * (0.5 + 0.5 * lit));         // light a colour channel (the night overlay does the rest)
+  const rgb = (r, gg, b, a) => `rgba(${L(r)},${L(gg)},${L(b)},${a})`;
+  const glow = (x, y, rx, ry, c, a) => {
+    g.save(); g.translate(x, y); g.scale(rx, ry);
+    const gg = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gg.addColorStop(0, `rgba(${c},${a.toFixed(3)})`); gg.addColorStop(1, `rgba(${c},0)`);
+    g.fillStyle = gg; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+  };
+
+  // ── Banks: ground darkened by spray, worst right beside the fall ──
+  // (Soft and unclipped: the shore is drawn smooth over square tiles, so
+  // a stain clipped to land tiles showed their corners.)
+  g.save();
+  local();
+  glow(CW * 0.5, y0 - 6, T2 * 1.1, T2 * 0.55, '18,24,16', 0.3 * Q + 0.08);
+  glow(CW * 0.5, y1 + 6, T2 * 1.1, T2 * 0.55, '18,24,16', 0.3 * Q + 0.08);
+  // Moss and algae greening the wettest rock and soil.
+  for (let i = 0; i < 40; i++) {
+    const h = _vegHash(i, s * 1e4 + 11 | 0), h2 = _vegHash(i + 99, s * 1e4 + 11 | 0);
+    const side = h < 0.5 ? -1 : 1, y = side < 0 ? y0 - 2 - h2 * T2 * 0.6 : y1 + 2 + h2 * T2 * 0.6;
+    const x = (h * 2 % 1 - 0.3) * T2 * 1.8;
+    g.fillStyle = rgb(52 + h2 * 30, 88 + h2 * 30, 40, (0.2 + 0.25 * Q).toFixed(3));
+    g.beginPath(); g.ellipse(x, y, 0.8 + h2 * 1.8, 0.6 + h, h * 6, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+
+  // ── Water layer (clipped to the river) ──
+  world();
+  g.save(); g.clip(F.clip);
+  local();
+  // Plunge pool lies lower: deep shadow below the fall.
+  glow(T2 * 1.0, mid, T2 * 2.7, span * 0.45, '2,10,22', 0.38);
+  // Approach: the river smoothing out and brightening as it draws down to
+  // the brink.
+  glow(-T2 * 0.35, mid, T2 * 1.5, span * 0.42, '110,182,205', 0.28 * lit * (0.3 + 0.7 * Q));
+  {
+    const ag = g.createLinearGradient(-T2 * 0.7, 0, 0, 0);
+    ag.addColorStop(0, rgb(40, 110, 130, 0)); ag.addColorStop(0.6, rgb(52, 128, 148, 0.35 * Q)); ag.addColorStop(1, rgb(32, 96, 112, 0.55 * Q));
+    g.fillStyle = ag;
+    g.beginPath(); g.moveTo(lip(y0) - T2 * 0.7, y0);
+    for (let y = y0; y <= y1; y += 3) g.lineTo(lip(y) + 1, y);
+    g.lineTo(lip(y1) - T2 * 0.7, y1); g.closePath(); g.fill();
+  }
+  // Ledge: a band of wet stone across the river at the lip, showing at the
+  // ends and as a dark lip under the edge of the sheet.
+  {
+    g.beginPath(); g.moveTo(-5 + wob(y0, 3) * 0.6, y0 - 3);
+    for (let y = y0; y <= y1; y += 3) g.lineTo(-5 + wob(y, 3) * 0.6, y);
+    for (let y = y1; y >= y0; y -= 3) g.lineTo(lip(y) + 8 + Math.sin(y * 0.5 + s * 9) * 1.6, y);
+    g.closePath();
+    const lg = g.createLinearGradient(-5, 0, 10, 0);
+    lg.addColorStop(0, rgb(74, 70, 60, 1)); lg.addColorStop(0.45, rgb(48, 50, 44, 1)); lg.addColorStop(1, rgb(22, 26, 24, 1));
+    g.fillStyle = lg; g.fill();
+    g.save(); g.clip();
+    for (let i = 0; i < span * 2.2; i++) {         // grit, cracks and moss on the stone
+      const h = _vegHash(i, s * 1e4 + 5 | 0), h2 = _vegHash(i + 777, s * 1e4 + 5 | 0);
+      const y = y0 + h * span, x = -5 + h2 * 14;
+      g.fillStyle = h2 < 0.25 ? rgb(60, 92, 44, 0.55) : h2 < 0.6 ? rgb(118, 112, 98, 0.5) : rgb(10, 12, 12, 0.5);
+      g.fillRect(x, y, 0.6 + h * 1.6, 0.6 + h2 * 1.2);
+    }
+    for (let y = y0 + 3; y < y1; y += 5) {            // stones set in the ledge
+      const h = _vegHash(y * 7 | 0, s * 1e4 + 3 | 0);
+      g.fillStyle = rgb(96 + h * 20, 92 + h * 16, 80, (0.9 - tp(y) * 0.6).toFixed(3));
+      g.beginPath(); g.ellipse(lip(y) + 1 + h * 4, y, 1.6 + h * 1.6, 1.3 + h, h * 3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = `rgba(255,255,255,${(0.35 * lit).toFixed(2)})`;          // wet sheen
+      g.fillRect(lip(y) + h * 4, y - 1, 1, 0.8);
+    }
+    g.restore();
+  }
+  // Shadow at the foot, so the pool reads as well below the lip.
+  glow(CW * 1.0, mid, T2 * 0.75, span * 0.42, '0,8,16', 0.5);
+  // The falling sheet: clear green-blue rolling over the brink, whitening
+  // as air is churned into it on the way down.
+  const sg = g.createLinearGradient(0, 0, CW, 0);
+  sg.addColorStop(0,    rgb(52, 128, 150, 0.92));
+  sg.addColorStop(0.14, rgb(120, 196, 214, 0.93));
+  sg.addColorStop(0.45, rgb(206, 236, 246, 0.95));
+  sg.addColorStop(1,    rgb(246, 251, 255, 0.97));
+  g.fillStyle = sg;
+  for (let y = y0; y < y1; y += 1.5) {
+    const k = tp(y + 0.75); if (k < 0.02) continue;
+    g.globalAlpha = Math.min(1, k * 1.3);
+    g.fillRect(lip(y + 0.75), y, foot(y + 0.75) - lip(y + 0.75), 1.6);
+  }
+  g.globalAlpha = 1;
+  // Fibres: the sheet is a bundle of jets of different thickness and
+  // clarity. Dark clear-water seams near the top, white aerated ropes lower.
+  g.lineCap = 'round';
+  for (let i = 0; i < span * 1.4; i++) {
+    const h = _vegHash(i, s * 1e4 + 21 | 0), h2 = _vegHash(i + 500, s * 1e4 + 21 | 0);
+    const y = y0 + h * span, k = tp(y); if (k < 0.1) continue;
+    const a = lip(y), b = foot(y), dark = h2 < 0.38;
+    const st = a + (b - a) * (dark ? 0.02 : 0.15 + h2 * 0.25), en = a + (b - a) * (dark ? 0.35 + h2 * 0.5 : 0.92);
+    const fg = g.createLinearGradient(st, 0, en, 0);
+    const c = dark ? rgb(22, 78, 98, (0.35 * k).toFixed(3)) : `rgba(255,255,255,${(0.55 * k * (0.5 + 0.5 * lit)).toFixed(3)})`;
+    fg.addColorStop(0, dark ? rgb(22, 78, 98, 0) : 'rgba(255,255,255,0)'); fg.addColorStop(0.35, c); fg.addColorStop(1, dark ? rgb(22, 78, 98, 0) : c);
+    g.strokeStyle = fg; g.lineWidth = 0.35 + h2 * 1.2;
+    g.beginPath(); g.moveTo(st, y); g.lineTo(en, y + (h - 0.5) * 2.4); g.stroke();
+  }
+  // Glassy brink: the smooth roll where the water bends over the edge.
+  g.strokeStyle = rgb(225, 248, 255, 0.85); g.lineWidth = 1.6;
+  g.beginPath();
+  { let pen = false;
+    for (let y = y0; y <= y1; y += 3) {
+      if (tp(y) < 0.08) { pen = false; continue; }
+      if (pen) g.lineTo(lip(y) + 1.5, y); else { g.moveTo(lip(y) + 1.5, y); pen = true; }
+    } }
+  g.stroke();
+  g.strokeStyle = rgb(20, 70, 86, 0.45); g.lineWidth = 1;     // dark green tongue just behind it
+  g.beginPath();
+  { let pen = false;
+    for (let y = y0; y <= y1; y += 3) {
+      if (tp(y) < 0.15) { pen = false; continue; }
+      if (pen) g.lineTo(lip(y) - 2.5, y); else { g.moveTo(lip(y) - 2.5, y); pen = true; }
+    } }
+  g.stroke();
+  // The aerated white pile at the foot that never goes away.
+  for (let y = y0 + 2; y < y1 - 1; y += 3) {
+    const k = tp(y); if (k < 0.1) continue;
+    const h = _vegHash(y * 5 | 0, s * 1e4 + 9 | 0);
+    g.globalAlpha = Math.min(1, k * 1.2);
+    const sp = _fallSprite(h * 3 | 0, lb), r = (5 + h * 4) * (0.5 + 0.5 * k) * (0.5 + 0.5 * Q);
+    g.drawImage(sp, foot(y) - r + 1, y - r + (h - 0.5) * 3, r * 2, r * 2);
+  }
+  g.globalAlpha = 1;
+  g.restore();
+
+  // ── Boulders (unclipped, on the banks; sprites lit from the upper left,
+  //    so placed in the fall's frame but drawn unrotated) ──
+  const rocks = [];
+  for (const [end, dir] of [[y0, -1], [y1, 1]]) {
+    for (let k = 0; k < 6; k++) {
+      const h = _vegHash(k + (dir > 0 ? 20 : 30), s * 1e4 | 0);
+      rocks.push([(h - 0.35) * T2 * 1.2, end + dir * (1 + h * 11), 4.5 + h * 6, h]);
+    }
+  }
+  if (span > T2 * 1.5) {     // a couple breaking the curtain
+    for (let k = 0; k < Math.floor(span / (T2 * 1.3)); k++) {
+      const h = _vegHash(k + 70, s * 1e4 | 0);
+      rocks.push([2 + h * 4, y0 + (0.2 + 0.6 * h) * span, 3 + h * 2.2, h]);
+    }
+  }
+  const tmp = document.createElement('canvas'), tg = tmp.getContext('2d');
+  for (const [x, y, r, h] of rocks) {
+    const wx = F.cx + F.ux * x + F.vx * y, wy = F.cy + F.uy * x + F.vy * y;
+    world();
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.beginPath(); g.ellipse(wx + 1.6, wy + 1.8, r * 1.1, r * 0.85, 0, 0, Math.PI * 2); g.fill();
+    const im = typeof LandCover !== 'undefined' && LandCover.rockSprite ? LandCover.rockSprite(h) : null;
+    const d = Math.ceil(r * 2.6 * sc) + 2;
+    tmp.width = tmp.height = d;
+    if (im) tg.drawImage(im, 0, 0, d, d);
+    else { tg.fillStyle = '#6a665c'; tg.beginPath(); tg.ellipse(d / 2, d / 2, d * 0.4, d * 0.32, h * 6, 0, Math.PI * 2); tg.fill(); }
+    // Wet: darker and a touch greener, glossy where it catches the sky.
+    tg.globalCompositeOperation = 'source-atop';
+    tg.fillStyle = `rgba(8,16,18,${(0.32 + 0.3 * (1 - lit)).toFixed(2)})`; tg.fillRect(0, 0, d, d);
+    const hl = tg.createRadialGradient(d * 0.38, d * 0.34, 0, d * 0.38, d * 0.34, d * 0.22);
+    hl.addColorStop(0, `rgba(235,248,255,${(0.45 * lit).toFixed(2)})`); hl.addColorStop(1, 'rgba(235,248,255,0)');
+    tg.fillStyle = hl; tg.fillRect(0, 0, d, d);
+    tg.globalCompositeOperation = 'source-over';
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(tmp, (wx - wx0) * sc - d / 2, (wy - wy0) * sc - d / 2);
+  }
+  // Foam piled against the rocks in the curtain.
+  local();
+  for (const [x, y, r, h] of rocks.slice(12)) {
+    g.globalAlpha = 0.9;
+    const sp = _fallSprite(h * 3 | 0, lb);
+    g.drawImage(sp, x - r * 1.2 - 3, y - r * 1.2, r * 2.4, r * 2.4);
+  }
+  g.globalAlpha = 1;
+
+  // ── Grain: a fine per-pixel texture over everything baked ──
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  try {
+    const id = g.getImageData(0, 0, W, H), px = id.data;
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        if (px[i + 3] < 8) continue;
+        // two octaves of hashed noise: fine grit and a coarser mottle
+        const n = _vegHash(x, y) * 0.6 + _vegHash(x >> 2, (y >> 2) + 7777) * 0.4 - 0.5;
+        const m = 1 + n * 0.16;
+        px[i] = Math.min(255, px[i] * m); px[i + 1] = Math.min(255, px[i + 1] * m); px[i + 2] = Math.min(255, px[i + 2] * m);
+      }
+    }
+    g.putImageData(id, 0, 0);
+  } catch (e) { /* tainted canvas: skip the grain */ }
+  return { cv, wx0, wy0, w: W / sc, h: H / sc };
+}
+
 function _renderWaterfall(F, t, day, z) {
   // What the dams have done to it (ReservoirSystem.fallState): Q is how much
-  // of the river goes over (it shrinks to a ribbon in the middle of the
-  // channel over bare wet rock), A how much of it shows above a reservoir
-  // that has flooded it.
+  // of the river goes over (it shrinks to a ribbon over bare wet rock), A
+  // how much shows above a reservoir that has flooded it.
   const fs = typeof ReservoirSystem !== 'undefined' && ReservoirSystem.fallStateEased && F.members
     ? ReservoirSystem.fallStateEased(F, F.members) : { flow: 1, drown: 0 };
   const A = 1 - fs.drown, Q = fs.flow;
   if (A <= 0.01) return;
-  const lit = 0.45 + 0.55 * day, s = F.seed, T2 = TILE;
-  const y0 = F.lo, y1 = F.hi, span = y1 - y0;
-  const fine = z > 0.42;
-  const wob = (y, k) => Math.sin(y * 0.21 + s * 17 + k) * 1.6 + Math.sin(y * 0.07 + s * 5) * 2.2;
-  const toLocal = () => ctx.transform(F.ux, F.uy, F.vx, F.vy, F.cx, F.cy);
+  const lit = 0.45 + 0.55 * day;
+  const lb = Math.round(day * 12), Qb = Math.round(Q * 10) / 10;
+  const sc = z >= 1.3 ? 2 : 1;
+  const rocksReady = typeof LandCover !== 'undefined' && LandCover.rockSprite && LandCover.rockSprite(0.99) ? 1 : 0;
+  const key = `${lb}|${Qb}|${sc}|${rocksReady}`;
+  // The first bake is made at once; later ones (a step of light at dawn or
+  // dusk, the flow changing, zooming in) are made in idle time while the
+  // old one keeps drawing, so they never cost a frame.
+  if (!F._bake) { F._bake = _bakeWaterfall(F, Qb, lb, sc); F._bakeKey = key; }
+  else if (F._bakeKey !== key && !F._bakePending) {
+    F._bakePending = true;
+    const run = () => { F._bakePending = false; F._bake = _bakeWaterfall(F, Qb, lb, sc); F._bakeKey = key; };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 0);
+  }
+  const B = F._bake;
 
-  // A soft oval that fades to nothing in every direction — rectangles of
-  // gradient left hard straight edges across the water.
-  const glow = (x, y, rx, ry, rgb, a) => {
-    ctx.save(); ctx.translate(x, y); ctx.scale(rx, ry);
-    const gg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    gg.addColorStop(0, `rgba(${rgb},${a.toFixed(3)})`); gg.addColorStop(1, `rgba(${rgb},0)`);
-    ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  };
-  const mid = (y0 + y1) / 2;
+  ctx.save();
+  ctx.globalAlpha = A;
+  ctx.drawImage(B.cv, B.wx0, B.wy0, B.w, B.h);
+
+  const S = _fallShape(F, Q), { T2, s, y0, y1, span, mid, tp, CW, lip, foot } = S;
+  const fine = z > 0.42, mid2 = z > 0.3;
+  const toLocal = () => ctx.transform(F.ux, F.uy, F.vx, F.vy, F.cx, F.cy);
+  // White water holds the moonlight: the scene's own night overlay darkens
+  // it, so it is only dimmed a little here and stays the brightest thing.
+  const litW = 0.68 + 0.32 * day, L = v => Math.round(v * litW);
+  const foamA = A * (0.7 + 0.3 * day);
 
   ctx.save();
   ctx.clip(F.clip);
   toLocal();
-  ctx.globalAlpha = A;
-  // Plunge pool sits lower: a deep shadow spreading out below the fall.
-  glow(T2 * 0.9, mid, T2 * 2.6, span * 0.42, '2,10,22', 0.34);
-  // Approach: water thinning and brightening as it speeds up to the lip.
-  glow(-T2 * 0.1, mid, T2 * 1.5, span * 0.42, '120,190,215', 0.3 * lit * (0.3 + 0.7 * Q));
-  let g;
-  if (fine) {
-    // Smooth tongues of water drawn toward the lip.
-    ctx.strokeStyle = `rgba(190,230,245,${(0.35 * lit * Q).toFixed(3)})`; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let y = y0 + 5; y < y1 - 3; y += 7) {
-      const ph = (t * 0.9 + _vegHash(y | 0, s * 1e4 | 0)) % 1, x = -T2 * 1.5 + ph * T2 * 1.4;
-      ctx.moveTo(x, y + wob(y, 1) * 0.3); ctx.lineTo(x + 6 + ph * 8, y + wob(y, 1) * 0.3);
-    }
-    ctx.stroke();
-  }
-  // How much water goes over at each point along the lip: full in the
-  // channel, thinning to a trickle against the banks, so the curtain ends
-  // in the rock rather than being cut off square.
-  // The fade starts a little in from each end: on a diagonal river the
-  // channel's square tiles end before the fitted lip does, and anything
-  // still opaque there is cut off in a straight line by the water clip.
-  const EDGE = Math.min(T2 * 1.2, span * 0.35), INSET = Math.min(T2 * 0.3, span * 0.08);
-  const tp0 = y => { const k = Math.max(0, Math.min(1, (y - y0 - INSET) / EDGE, (y1 - INSET - y) / EDGE)); return k * k * (3 - 2 * k); };
-  // Less water goes over in a narrower ribbon, down the middle of the
-  // channel; at full flow this is 1 all along the lip.
-  const halfW = (span / 2 + EDGE) * (0.15 + 0.85 * Q);
-  const tp = y => { const k = Math.max(0, Math.min(1, (halfW - Math.abs(y - mid)) / EDGE)); return tp0(y) * k * k * (3 - 2 * k); };
-  const CW = T2 * 0.8;                                     // how far the curtain reaches downstream
-  const foot = y => wob(y, 0) + CW * (0.35 + 0.65 * tp(y)) + wob(y, 2) * 1.2;
-
-  // The step: a ledge of dark wet rock across the river at the lip. The
-  // water covers most of it; it shows at the ends, where the fall thins
-  // out, and as a dark band under the edge of the falling sheet.
-  const rockC = day > 0.5 ? [58, 56, 50] : [30, 30, 28];
-  ctx.fillStyle = `rgb(${rockC.join(',')})`;
-  ctx.beginPath(); ctx.moveTo(-4 + wob(y0, 3) * 0.6, y0 - 3);
-  for (let y = y0; y <= y1; y += 4) ctx.lineTo(-4 + wob(y, 3) * 0.6, y);
-  for (let y = y1; y >= y0; y -= 4) ctx.lineTo(wob(y, 0) + 7 + Math.sin(y * 0.5 + s * 9) * 1.5, y);
-  ctx.closePath(); ctx.fill();
-  if (fine) {                                              // stones set in the ledge
-    for (let y = y0 + 3; y < y1; y += 5) {
-      const h = _vegHash(y * 7 | 0, s * 1e4 + 3 | 0);
-      ctx.fillStyle = `rgba(${rockC.map(v => v + 22).join(',')},${(0.9 - tp(y) * 0.6).toFixed(3)})`;
-      ctx.beginPath(); ctx.ellipse(wob(y, 0) + 1 + h * 4, y, 1.6 + h * 1.6, 1.3 + h, h * 3, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  // The drop's shadow at the foot, so the pool reads as lower than the lip.
-  glow(CW * 0.95, mid, T2 * 0.7, span * 0.4, '0,8,16', 0.45);
-
-  // The falling sheet: clear blue-green as it rolls over the lip, whitening
-  // as it breaks up on the way down.
-  g = ctx.createLinearGradient(0, 0, CW, 0);
-  g.addColorStop(0,    `rgba(70,140,165,${(0.9 * lit).toFixed(3)})`);
-  g.addColorStop(0.18, `rgba(150,210,228,${(0.92 * lit).toFixed(3)})`);
-  g.addColorStop(0.55, `rgba(222,242,250,${(0.94 * lit).toFixed(3)})`);
-  g.addColorStop(1,    `rgba(248,252,255,${(0.96 * lit).toFixed(3)})`);
-  // Drawn in thin strips along the lip, each fading with how much water
-  // goes over there, so the sheet dissolves into the rock at the banks
-  // instead of ending on a hard edge.
-  // (Two-pixel strips close up; zoomed out those were under a screen pixel
-  // each and a hundred-odd fills a frame, so the strips get wider there.)
-  ctx.fillStyle = g;
-  const strip = fine ? 2 : 6;
-  for (let y = y0; y < y1; y += strip) {
-    const k = tp(y + strip / 2); if (k < 0.02) continue;
-    ctx.globalAlpha = A * Math.min(1, k * 1.3);
-    const xa = wob(y + strip / 2, 0);
-    ctx.fillRect(xa, y, foot(y + strip / 2) - xa, Math.min(strip, y1 - y));
-  }
-  ctx.globalAlpha = A;
-  // Strands: dark seams and bright ropes of water racing down the sheet.
   ctx.lineCap = 'round';
-  // Each streak fades out at both ends (a gradient along the fall), so the
-  // sheet's lower edge reads as water breaking up, not a comb of lines.
-  for (const [col, w, step, speed, a0] of [['30,85,110', 1.2, 5.1, 1.8, 0.3], ['255,255,255', 1.0, 2.7, 2.6, 0.6]]) {
-    const sg = ctx.createLinearGradient(0, 0, CW, 0);
-    sg.addColorStop(0, `rgba(${col},0)`);
-    sg.addColorStop(0.3, `rgba(${col},${(a0 * lit).toFixed(3)})`);
-    sg.addColorStop(0.75, `rgba(${col},${(a0 * lit).toFixed(3)})`);
-    sg.addColorStop(1, `rgba(${col},0)`);
-    ctx.strokeStyle = sg; ctx.lineWidth = w;
+
+  // Approach: the current quickens as it draws down to the brink, so the
+  // streaks speed up and stretch (x = −D·(1 − p)^1.8).
+  if (fine) {
+    ctx.strokeStyle = `rgba(${L(195)},${L(232)},${L(246)},${(0.4 * Q).toFixed(3)})`; ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let y = y0 + 1.5; y < y1; y += step) {
-      const k = tp(y); if (k < 0.15) continue;
-      const h = _vegHash(y * 10 | 0, 7 + s * 1e4 + step * 10 | 0);
-      const x0 = wob(y, 0), len = foot(y) - x0;
-      const ph = (t * speed * (0.8 + h * 0.5) + h * 5) % 1;
-      const a = x0 + ph * len * 0.8, b = Math.min(foot(y) - 2, a + len * (0.3 + h * 0.3));
-      if (b <= a) continue;
-      ctx.moveTo(a, y + wob(y, 4) * 0.15); ctx.lineTo(b, y + wob(y, 4) * 0.15);
+    const D = T2 * 1.5;
+    for (let y = y0 + 4; y < y1 - 3; y += 6) {
+      if (tp(y) < 0.2) continue;
+      const h = _vegHash(y | 0, s * 1e4 | 0), p = (t * 0.55 + h) % 1;
+      const xa = lip(y) - D * Math.pow(1 - p, 1.8), xb = lip(y) - D * Math.pow(Math.max(0, 1 - p - 0.12), 1.8);
+      ctx.moveTo(xa, y); ctx.lineTo(Math.min(xb, lip(y) - 1), y);
     }
     ctx.stroke();
   }
-  // The lip: a glassy highlight where the water bends over the edge.
-  ctx.strokeStyle = `rgba(225,248,255,${(0.85 * lit).toFixed(3)})`; ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  { let pen = false;
-    for (let y = y0; y <= y1; y += 4) {
-      if (tp(y) < 0.08) { pen = false; continue; }
-      if (pen) ctx.lineTo(wob(y, 0) + 1, y); else { ctx.moveTo(wob(y, 0) + 1, y); pen = true; }
-    } }
-  ctx.stroke();
 
-  // Foam boiling at the foot: dense white puffs with soft edges — a solid
-  // core along the base of the sheet and a looser skirt spreading below.
-  // (Faint white haze over dark water just reads as grey, so the cores
-  // stay near-opaque and only the rim fades.)
-  const puff = (x, y, r, a) => {
-    const pg = ctx.createRadialGradient(x, y, 0, x, y, r);
-    pg.addColorStop(0, `rgba(250,253,255,${a.toFixed(3)})`);
-    pg.addColorStop(0.55, `rgba(240,250,255,${(a * 0.75).toFixed(3)})`);
-    pg.addColorStop(1, 'rgba(235,248,255,0)');
-    ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  };
-  // Zoomed out, half as many puffs a little bigger: the same foam at two or
-  // three pixels a puff, for half the gradients.
-  const puffSpread = fine ? 1 : 2, puffGrow = fine ? 1 : 1.3;
-  for (const [a, rad, reach, step] of [[0.95, 7, 0.12, 4], [0.75, 8, 0.4, 6], [0.45, 11, 0.9, 9]]) {
-    for (let y = y0 + 3; y < y1 - 2; y += step * puffSpread) {
-      const k = tp(y); if (k < 0.1) continue;
-      const h = _vegHash(y * 3 | 0, s * 1e4 + rad | 0);
-      const pulse = 0.5 + 0.5 * Math.sin(t * 3.4 + h * 20);
-      const x = foot(y) - 2 + h * T2 * reach, r = rad * puffGrow * (0.7 + 0.5 * pulse) * (0.5 + 0.5 * k) * (0.45 + 0.55 * Q);
-      puff(x, y + (h - 0.5) * 5, r, a * lit * (1 - h * 0.3));
+  // The falling sheet: strands accelerating down it. A parcel's distance
+  // down the sheet goes as a·τ + τ² (it leaves the lip at a little speed,
+  // then gravity), so its streak — where it was a moment ago to where it is
+  // now — is short at the top and long at the foot.
+  const FALL_A = 0.35, fallPos = tau => (FALL_A * tau + tau * tau) / (FALL_A + 1);
+  const stride = fine ? 1.8 : mid2 ? 3.2 : 6;
+  const classes = [
+    { col: `${L(28)},${L(88)},${L(112)}`, w: 1.3, a: 0.12 + 0.23 * day, rate: 1.7, from: 0, to: 0.55 },     // dark clear-water seams
+    { col: `${L(235)},${L(248)},${L(255)}`, w: 0.9, a: 0.6, rate: 2.3, from: 0.08, to: 1 },     // thin white ropes
+    { col: `${L(255)},${L(255)},${L(255)}`, w: 1.7, a: 0.8, rate: 2.0, from: 0.25, to: 1 },     // thick aerated jets
+  ];
+  for (let ci = 0; ci < classes.length; ci++) {
+    const C = classes[ci];
+    if (!fine && ci === 0) continue;
+    const gr = ctx.createLinearGradient(0, 0, CW, 0);
+    gr.addColorStop(0, `rgba(${C.col},${ci ? 0 : C.a * 0.5})`);
+    gr.addColorStop(Math.max(0.05, C.from + 0.12), `rgba(${C.col},${C.a})`);
+    gr.addColorStop(Math.min(0.95, C.to - 0.08), `rgba(${C.col},${C.a})`);
+    gr.addColorStop(1, `rgba(${C.col},0)`);
+    ctx.strokeStyle = gr; ctx.lineWidth = C.w;
+    ctx.beginPath();
+    for (let y = y0 + 1 + ci * 0.6; y < y1; y += stride * (ci === 2 ? 1.6 : 1)) {
+      const k = tp(y); if (k < 0.15) continue;
+      const h = _vegHash(y * 10 | 0, 7 + s * 1e4 + ci * 31 | 0);
+      const a = lip(y), len = foot(y) - a;
+      for (let n = 0; n < 2; n++) {
+        const tau = (t * C.rate * (0.85 + h * 0.3) + h * 5 + n * 0.5) % 1;
+        if (tau < C.from || tau > C.to) continue;
+        const p1 = fallPos(tau), p0 = fallPos(Math.max(0, tau - 0.16));
+        // strands fray sideways as they fall
+        const dy = Math.sin(h * 40 + n) * tau * tau * 2.2;
+        ctx.moveTo(a + p0 * len, y); ctx.lineTo(a + p1 * len, y + dy);
+      }
     }
+    ctx.stroke();
   }
-  if (fine) {                                              // spray flecks thrown off the foot
-    ctx.fillStyle = `rgba(255,255,255,${(0.8 * lit).toFixed(3)})`;
-    for (let k = 0; k < span / 3; k++) {
-      const h = _vegHash(k + 200, s * 1e4 | 0), ph = (t * 1.3 + h * 3) % 1;
-      const y = y0 + h * span; if (tp(y) < 0.3) continue;
-      const x = foot(y) + ph * T2 * 0.5, r = 0.6 + (1 - ph) * 0.8;
-      ctx.beginPath(); ctx.arc(x, y + Math.sin(h * 40) * ph * 6, r, 0, Math.PI * 2); ctx.fill();
+
+  // Foam boiling at the foot and carried off by the outflow: the jet
+  // spreads and slows, so a patch's distance goes as age^⅔, it opens out
+  // across the pool and swells as it fades.
+  if (mid2) {
+    const step = fine ? 4 : 8;
+    for (let y = y0 + 2; y < y1 - 1; y += step) {
+      const k = tp(y); if (k < 0.12) continue;
+      const h = _vegHash(y * 3 | 0, s * 1e4 + 13 | 0);
+      for (let n = 0; n < (fine ? 2 : 1); n++) {
+        const age = (t * 0.32 * (0.8 + h * 0.4) + h * 3 + n * 0.5) % 1;
+        const x = foot(y) - 1 + T2 * 1.7 * Math.pow(age, 0.667);
+        const yy = y + (y - mid) * 0.35 * age + Math.sin(t * 1.3 + h * 30) * 2 * age;
+        const r = (4 + h * 4) * (0.6 + 1.0 * age) * (0.45 + 0.55 * Q) * (0.5 + 0.5 * k);
+        ctx.globalAlpha = foamA * Math.pow(1 - age, 2) * (0.5 + 0.4 * k);
+        const sx = r * (1 + 1.6 * age), sy = r * (1 - 0.35 * age);    // drawn out into streaks by the current
+        ctx.drawImage(_fallSprite((h * 3 + n) % 3 | 0, lb), x - sx, yy - sy, sx * 2, sy * 2);
+      }
     }
+    // Churn right at the foot: the white pile heaving.
+    for (let y = y0 + 3; y < y1 - 2; y += step * 1.5) {
+      const k = tp(y); if (k < 0.2) continue;
+      const h = _vegHash(y * 7 | 0, s * 1e4 + 17 | 0), pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + h * 20);
+      const r = (5 + h * 5) * (0.75 + 0.4 * pulse) * (0.45 + 0.55 * Q);
+      ctx.globalAlpha = foamA * (0.6 + 0.4 * pulse) * k;
+      ctx.drawImage(_fallSprite(h * 3 | 0, lb), foot(y) - r + 2 + pulse * 2, y - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = A;
   }
+
   if (fine) {
-    // Foam streaks drifting off down the pool, fanning out and fading.
-    ctx.lineWidth = 1.3;
-    for (let k = 0; k < Math.max(4, span / 9); k++) {
-      const h = _vegHash(k, s * 1e4 | 0), ph = (t * 0.28 + h) % 1;
-      const y = y0 + h * span, x = CW + T2 * 0.4 + ph * T2 * 2.6, fan = (y - (y0 + y1) / 2) * 0.12 * ph;
-      ctx.strokeStyle = `rgba(225,242,250,${(0.5 * (1 - ph) * lit * tp(y)).toFixed(3)})`;
-      ctx.beginPath(); ctx.moveTo(x, y + fan); ctx.quadraticCurveTo(x + 5, y + fan + 2, x + 10 + ph * 6, y + fan * 1.3); ctx.stroke();
+    // Boils: water forced down by the fall wells back up downstream and
+    // spreads in rings (radius ∝ √age).
+    ctx.strokeStyle = `rgba(${L(215)},${L(238)},${L(248)},1)`; ctx.lineWidth = 0.7;
+    const boil = _fallSprite(3, lb);
+    for (let k = 0; k < Math.max(3, span / 18); k++) {
+      const h = _vegHash(k + 400, s * 1e4 | 0), age = (t * 0.4 + h) % 1;
+      const x = CW + T2 * (0.5 + h * 1.1) + age * T2 * 0.4, y = y0 + (0.15 + 0.7 * _vegHash(k + 450, s * 1e4 | 0)) * span;
+      if (tp(y) < 0.2) continue;
+      const r = 2 + Math.sqrt(age) * T2 * 0.32;
+      ctx.globalAlpha = A * 0.5 * (1 - age) * Q;
+      ctx.drawImage(boil, x - r * 1.3, y - r * 1.1, r * 2.6, r * 2.2);
+      ctx.globalAlpha = A * 0.16 * (1 - age) * Q;
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, h * 3, h * 6, h * 6 + 2.2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, h * 3, h * 6 + 3, h * 6 + 4.4); ctx.stroke();
     }
-    // Ripple rings spreading from the foot.
-    for (let k = 0; k < 3; k++) {
-      const ph = (t * 0.35 + k / 3 + s) % 1;
-      ctx.strokeStyle = `rgba(200,232,245,${(0.3 * (1 - ph) * lit * Q).toFixed(3)})`; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.ellipse(CW + T2 * 0.5, (y0 + y1) / 2, T2 * 0.4 + ph * T2 * 1.4, span * (0.28 + 0.14 * ph), 0, -1.3, 1.3); ctx.stroke();
+    // Foam lines streaming off down the pool (slowing, fanning, fading).
+    ctx.lineWidth = 1.2;
+    for (let k = 0; k < Math.max(4, span / 8); k++) {
+      const h = _vegHash(k, s * 1e4 | 0), age = (t * 0.2 + h) % 1;
+      const y = y0 + h * span; if (tp(y) < 0.1) continue;
+      const x = CW + T2 * 0.6 + T2 * 2.8 * Math.pow(age, 0.667), fan = (y - mid) * 0.18 * age;
+      ctx.globalAlpha = A * 0.55 * Math.pow(1 - age, 1.3) * tp(y);
+      ctx.beginPath(); ctx.moveTo(x, y + fan); ctx.quadraticCurveTo(x + 5, y + fan + 2, x + 9 + age * 8, y + fan * 1.3); ctx.stroke();
     }
-  }
-  // Mist rising off the pool, thinning toward the banks.
-  for (let k = 0; k < Math.max(3, span / 14); k++) {
-    const h = _vegHash(k + 50, s * 1e4 | 0), ph = (t * 0.22 + h) % 1;
-    const x = CW + T2 * 0.3 + ph * T2 * 1.2, y = y0 + h * span, k2 = tp(y), r = (6 + ph * 14) * (0.4 + 0.6 * k2);
-    if (k2 < 0.05) continue;
-    const mg = ctx.createRadialGradient(x, y, 0, x, y, r);
-    mg.addColorStop(0, `rgba(240,248,252,${(0.3 * (1 - ph) * lit * k2 * Q).toFixed(3)})`);
-    mg.addColorStop(1, 'rgba(240,248,252,0)');
-    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    // Spray: droplets thrown out of the foot, flying ballistically and
+    // dying in air drag — x = v/k·(1 − e^(−kτ)).
+    ctx.globalAlpha = A * (0.5 + 0.5 * lit);
+    ctx.fillStyle = `rgb(${L(250)},${L(253)},${L(255)})`;
+    ctx.beginPath();
+    for (let k = 0; k < span / 2.2; k++) {
+      const h = _vegHash(k + 200, s * 1e4 | 0), h2 = _vegHash(k + 260, s * 1e4 | 0);
+      const y = y0 + h * span; if (tp(y) < 0.3) continue;
+      const tau = (t * 1.1 + h2 * 3) % 1;
+      const v = T2 * (0.5 + h2 * 0.9) * Q, kd = 3.2, ang = (h2 - 0.5) * 1.6;
+      const d = v / kd * (1 - Math.exp(-kd * tau * 1.4)) * 2.2;
+      const r = 0.35 + (1 - tau) * 0.6;
+      if (tau > 0.85) continue;
+      const x = foot(y) + Math.cos(ang) * d, yy = y + Math.sin(ang) * d;
+      ctx.moveTo(x + r, yy); ctx.arc(x, yy, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.globalAlpha = A;
   }
   ctx.restore();
 
-  // Boulders: clusters on both banks at the ends of the lip, and a couple
-  // breaking the curtain. Drawn unclipped, so they sit on the bank.
-  ctx.save();
-  toLocal();
-  ctx.globalAlpha = A;   // under the reservoir with the rest
-  const rock = (x, y, r, h) => {
-    const base = day > 0.5 ? [96, 92, 84] : [46, 45, 42];
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath(); ctx.ellipse(x + 1.5, y + 1.5, r * 1.1, r * 0.85, h * 6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = `rgb(${base.map(v => v | 0).join(',')})`;
-    ctx.beginPath(); ctx.ellipse(x, y, r * 1.1, r * 0.85, h * 6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = `rgba(255,255,245,${(0.22 * lit).toFixed(3)})`;
-    ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 0.3, r * 0.5, r * 0.35, h * 6, 0, Math.PI * 2); ctx.fill();
-  };
-  for (const [end, dir] of [[y0, -1], [y1, 1]]) {
-    for (let k = 0; k < 5; k++) {
-      const h = _vegHash(k + (dir > 0 ? 20 : 30), s * 1e4 | 0);
-      rock((h - 0.35) * T2 * 1.1, end + dir * (1 + h * 10), 4 + h * 5, h);
+  // Mist: rises off the pool, spreads (radius ∝ √age) and drifts downstream
+  // and with the wind, over the banks as well as the water.
+  if (mid2) {
+    ctx.save();
+    toLocal();
+    const wm = typeof WeatherEventSystem !== 'undefined' && WeatherEventSystem.getWindMult ? WeatherEventSystem.getWindMult() : 1;
+    const wx = 0.55 * wm, wy = -0.3 * wm;                  // a gentle prevailing breeze, world space
+    const lwx = wx * F.ux + wy * F.uy, lwy = wx * F.vx + wy * F.vy;
+    const mist = _fallSprite(3, lb), n = Math.max(4, span / (fine ? 9 : 16));
+    for (let k = 0; k < n; k++) {
+      const h = _vegHash(k + 50, s * 1e4 | 0), age = (t * 0.12 * (0.8 + h * 0.4) + h) % 1;
+      const y = y0 + _vegHash(k + 90, s * 1e4 | 0) * span, k2 = tp(y);
+      if (k2 < 0.08) continue;
+      const x = foot(y) + T2 * (0.3 + 0.9 * age) + lwx * age * T2 * 1.2;
+      const yy = y + lwy * age * T2 * 1.2;
+      const r = (8 + Math.sqrt(age) * 22) * (0.45 + 0.55 * k2);
+      ctx.globalAlpha = A * 0.55 * Math.sin(Math.PI * Math.min(1, age * 1.4)) * k2 * Q * (0.4 + 0.6 * lit);
+      if (ctx.globalAlpha < 0.01) continue;
+      ctx.drawImage(mist, x - r, yy - r, r * 2, r * 2);
     }
-  }
-  if (span > T2 * 1.5) {
-    for (let k = 0; k < Math.floor(span / (T2 * 1.3)); k++) {
-      const h = _vegHash(k + 70, s * 1e4 | 0);
-      rock(2 + h * 4, y0 + (0.2 + 0.6 * h) * span, 2.5 + h * 2, h);
+    // A faint bow in the spray when the sun is high.
+    if (fine && day > 0.65 && Q > 0.5) {
+      // (in segments, strongest in the middle and fading out at both ends)
+      const bowA = (day - 0.65) / 0.35 * 0.06 * Q * A, R = Math.min(span * 0.45, T2 * 1.6);
+      ctx.lineWidth = 1.3;
+      const cols = ['255,80,70', '255,170,60', '250,240,90', '90,220,110', '80,150,255', '150,100,240'];
+      for (let i = 0; i < cols.length; i++) {
+        ctx.strokeStyle = `rgb(${cols[i]})`;
+        for (let j = 0; j < 7; j++) {
+          const a0 = -1.05 + j * 0.3;
+          ctx.globalAlpha = bowA * Math.sin(Math.PI * (j + 0.5) / 7);
+          ctx.beginPath(); ctx.arc(CW + T2 * 0.3, mid, R - i * 1.3, a0, a0 + 0.31); ctx.stroke();
+        }
+      }
     }
+    ctx.restore();
   }
   ctx.restore();
 }
