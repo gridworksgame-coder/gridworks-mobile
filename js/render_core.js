@@ -352,11 +352,15 @@ let ctx = canvas.getContext('2d');
 // with the square of the scale.
 const RENDER_SCALE_KEY = 'gw_render_scale';
 const RENDER_SCALES    = [1, 0.85, 0.75, 0.6, 0.5];
-let RENDER_SCALE = 1;
+// RENDER_SCALE_USER is the Resolution setting; RENDER_SCALE, what the
+// renderer uses (backing-store px per CSS px), is that times the UI scale,
+// so a page zoomed for a bigger interface still draws the map at full sharpness.
+let RENDER_SCALE_USER = 1;
 try {
   const _rs = parseFloat(localStorage.getItem(RENDER_SCALE_KEY));
-  if (RENDER_SCALES.includes(_rs)) RENDER_SCALE = _rs;
+  if (RENDER_SCALES.includes(_rs)) RENDER_SCALE_USER = _rs;
 } catch (_) {}
+let RENDER_SCALE = RENDER_SCALE_USER * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
 
 /* ── Static / animated sprite split ──────────────────────────────────
    A building sprite is mostly masonry that never moves, plus a handful of
@@ -552,19 +556,27 @@ const RenderSplit = {
 const SPLIT_FAR_ZOOM = 0.5;
 
 const RenderScale = {
-  get()     { return RENDER_SCALE; },
+  get()     { return RENDER_SCALE; },        // effective: the setting x UI scale
+  user()    { return RENDER_SCALE_USER; },   // the Resolution setting itself
   options() { return RENDER_SCALES.slice(); },
-  label(v)  { return Math.round((v === undefined ? RENDER_SCALE : v) * 100) + '%'; },
+  label(v)  { return Math.round((v === undefined ? RENDER_SCALE_USER : v) * 100) + '%'; },
   // Applies immediately: every cached bitmap in the renderer was
   // rasterised at the old scale, so they all have to go.
   set(v) {
     const n = RENDER_SCALES.includes(v) ? v : 1;
-    if (n === RENDER_SCALE) return RENDER_SCALE;
-    RENDER_SCALE = n;
+    if (n === RENDER_SCALE_USER) return RENDER_SCALE_USER;
+    RENDER_SCALE_USER = n;
+    RENDER_SCALE = n * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
     try { localStorage.setItem(RENDER_SCALE_KEY, String(n)); } catch (_) {}
     resize();   // re-sizes the canvas + background caches and drops them
     if (typeof BuildingSpriteCache !== 'undefined') BuildingSpriteCache.clear();
-    return RENDER_SCALE;
+    return RENDER_SCALE_USER;
+  },
+  // UI scale changed (camera.js UIScale): redraw at the new backing scale
+  _applyUi() {
+    RENDER_SCALE = RENDER_SCALE_USER * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
+    resize();
+    if (typeof BuildingSpriteCache !== 'undefined') BuildingSpriteCache.clear();
   },
 };
 

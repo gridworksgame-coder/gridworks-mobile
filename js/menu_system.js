@@ -1304,12 +1304,23 @@ const MenuSystem = (() => {
   function _syncResolutionSeg() {
     const seg = document.getElementById('opt-resolution-seg');
     if (!seg || typeof RenderScale === 'undefined') return;
-    const cur = RenderScale.get();
+    const cur = RenderScale.user ? RenderScale.user() : RenderScale.get();
     seg.querySelectorAll('button[data-rs]').forEach(b =>
       b.classList.toggle('active', parseFloat(b.dataset.rs) === cur));
   }
 
+  function _syncUiScaleSeg() {
+    const row = document.getElementById('opt-uiscale-row'), seg = document.getElementById('opt-uiscale-seg');
+    if (!row || !seg) return;
+    const ok = typeof UIScale !== 'undefined' && UIScale.available();
+    row.style.display = ok ? '' : 'none';   // desktop app only (see camera.js)
+    if (!ok) return;
+    const cur = UIScale.get();
+    seg.querySelectorAll('button[data-ui]').forEach(b => b.classList.toggle('active', parseFloat(b.dataset.ui) === cur));
+  }
+
   function showOptions() {
+    _syncUiScaleSeg();
     loadAudioPrefs();
     refreshControlsList();
     _syncPadSliders();
@@ -1892,6 +1903,15 @@ const MenuSystem = (() => {
       // canvas and drops every bitmap cached at the old resolution.
       RenderScale.set(parseFloat(btn.dataset.rs));
       _syncResolutionSeg();
+    });
+
+    const _optUiScale = document.getElementById('opt-uiscale-seg');
+    if (_optUiScale) _optUiScale.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-ui]');
+      if (!btn || typeof UIScale === 'undefined') return;
+      SFX.click();
+      UIScale.set(parseFloat(btn.dataset.ui));
+      _syncUiScaleSeg();
     });
 
     const _optDisplay = document.getElementById('opt-display-seg');
