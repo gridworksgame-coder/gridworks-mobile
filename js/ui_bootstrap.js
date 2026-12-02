@@ -505,7 +505,7 @@ for (const id of GRID_LISTS) {
       // What scales the lot, so the rows can be checked against the totals.
       const notes = [];
       if (Math.abs(L.incMult - 1) > 0.001) notes.push(`Customer pay ×${L.incMult.toFixed(2)} (difficulty), included above`);
-      if (Math.abs(L.upkMult - 1) > 0.001) notes.push(`Upkeep ×${L.upkMult.toFixed(2)} (contract perk), included above`);
+      if (Math.abs(L.upkMult - 1) > 0.001) notes.push(`Upkeep ×${L.upkMult.toFixed(2)} (contract perk, see below), included above`);
       for (const n of notes) {
         const d = document.createElement('div');
         d.className = 'ibd-row';
@@ -530,6 +530,38 @@ for (const id of GRID_LISTS) {
     total.className = 'ibd-total';
     total.innerHTML = `<span style="letter-spacing:2px;color:var(--text-dim)">NET</span><span style="color:${net >= 0 ? '#40ff80' : '#ff6040'}">${(net >= 0 ? '+' : '-') + '$' + Math.abs(net).toFixed(1) + '/s'}</span>`;
     body.appendChild(total);
+
+    // Contract perks, at the bottom where they can't be missed: a running-
+    // costs perk can be worth hundreds a second, and the net above drops by
+    // that much the moment it runs out.
+    const perks = typeof ContractPerks !== 'undefined' ? ContractPerks.list() : [];
+    if (perks.length) {
+      const box = document.createElement('div');
+      box.style.cssText = 'margin-top:8px;padding:6px 8px;border:1px solid #1a4a66;border-radius:3px;background:rgba(122,216,255,0.06);';
+      let html = '<div style="font-size:9px;letter-spacing:1.5px;color:#7ad8ff;margin-bottom:4px;">🎁 CONTRACT PERKS ACTIVE</div>';
+      const away = L && L.onSite;
+      const bestUpk = Math.max(0, ...perks.filter(p => p.kind === 'upkeep').map(p => p.pct));
+      const rawUpk = L && !away && L.upkMult > 0 ? Math.max(0, L.upkeep - L.carbonTax - L.scrubbers) / L.upkMult : 0;
+      let bestShown = false;
+      for (const p of perks) {
+        let note = '';
+        if (p.kind === 'upkeep') {
+          if (p.pct === bestUpk && !bestShown) {
+            bestShown = true;
+            const nextUpk = Math.max(0, ...perks.filter(q => q !== p && q.kind === 'upkeep').map(q => q.pct));
+            const $ = v => '$' + Math.round(v).toLocaleString() + '/s';
+            if (rawUpk > 0) note = `<div style="color:#40ff80;">Saving about ${$(rawUpk * p.pct)}. ` +
+              (nextUpk > 0 ? `When it ends the ${Math.round(nextUpk * 100)}% perk takes over and net drops about ${$(rawUpk * (p.pct - nextUpk))}.`
+                           : 'Net drops by this much when it ends.') + '</div>';
+          } else note = '<div style="color:var(--text-dim);">Does not stack: only the biggest running-costs perk applies.</div>';
+        }
+        html += `<div style="margin:3px 0;"><div style="display:flex;justify-content:space-between;gap:8px;">` +
+                `<span>${p.label.replace(/ for \d+ days?$/, '')}</span>` +
+                `<span style="color:#f0c040;white-space:nowrap;">${ContractPerks.timeLeftText(p)} left${away ? ' (paused)' : ''}</span></div>${note}</div>`;
+      }
+      box.innerHTML = html;
+      body.appendChild(box);
+    }
   }
 
   // The body is rebuilt every ~600ms while open (stats_panel.js), so a click

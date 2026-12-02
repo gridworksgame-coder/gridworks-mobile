@@ -104,15 +104,66 @@ const ContractPerks = (() => {
     return p;
   }
 
+  // Perks used to show only on the contract board and, when they ended, in
+  // the message log. A running-costs perk that ran out just looked like the
+  // income falling for no reason. So the player now gets a card listing what
+  // is active at the start of every session, and another when one ends;
+  // running-costs perks say what they are worth in $/s.
+  function notify(icon, title, message) {
+    if (typeof NotificationStack === 'undefined') return;
+    NotificationStack.push({ icon, title, message, color: '#7ad8ff', border: '#1a4a66',
+                             tag: `perk-${title}-${message}`, important: true });
+  }
+  // What the city's running costs would be with no upkeep perk at all ($/s),
+  // from last tick's figure (perk applied) minus the parts the perk skips.
+  function rawUpkeep() {
+    if (typeof Economy === 'undefined') return 0;
+    const extra = (Economy.carbonTax || 0) +
+      (typeof PollutionSystem !== 'undefined' && PollutionSystem.scrubberUpkeep ? PollutionSystem.scrubberUpkeep() : 0);
+    return Math.max(0, Economy.upkeep - extra) / upkeepMult();
+  }
+  const perSec = (v) => `$${Math.round(v).toLocaleString()}/s`;
+
+  // Set by load(): a few seconds into the session at home, announce the
+  // perks carried over. The wait lets the economy tick first, so the $/s
+  // figures are this city's and not the last one's.
+  let announceIn = -1;
+  const ANNOUNCE_DELAY = 3;
+  function announce() {
+    if (!active.length) return;
+    const raw = rawUpkeep();
+    const best = strongest('upkeep');
+    let bestShown = false;
+    const lines = active.map(p => {
+      let line = `${p.label.replace(/ for \d+ days?$/, '')} · ${timeLeftText(p)} left`;
+      if (p.kind === 'upkeep' && raw > 0) {
+        if (p.pct === best && !bestShown) { bestShown = true; line += ` (saving about ${perSec(raw * p.pct)})`; }
+        else line += ' (does not stack: the bigger one applies)';
+      }
+      return line;
+    });
+    notify('🎁', active.length === 1 ? 'Contract perk active' : `${active.length} contract perks active`, lines.join(' | '));
+  }
+
   // Counts down in home time only, and only while the game runs.
   function tick(dt, away) {
     if (!(dt > 0) || away || !active.length) return;
+    if (announceIn >= 0 && (announceIn -= dt) < 0) announce();
     for (let i = active.length - 1; i >= 0; i--) {
-      active[i].remaining -= dt;
-      if (active[i].remaining <= 0) {
-        const gone = active.splice(i, 1)[0];
-        if (typeof MessageLog !== 'undefined') MessageLog.add(`Perk ended: ${gone.label}`, '#a0a8b0');
+      if ((active[i].remaining -= dt) > 0) continue;
+      const raw = active[i].kind === 'upkeep' ? rawUpkeep() : 0;
+      const before = upkeepMult();
+      const gone = active.splice(i, 1)[0];
+      if (typeof MessageLog !== 'undefined') MessageLog.add(`Perk ended: ${gone.label}`, '#a0a8b0');
+      let msg = `${gone.label.replace(/ for \d+ days?$/, '')} has ended.`;
+      if (gone.kind === 'upkeep') {
+        const rise = raw * (upkeepMult() - before);
+        const next = strongest('upkeep');
+        if (rise < 1) msg += ' Another running-costs perk is still covering it.';
+        else if (next > 0) msg += ` Your ${Math.round(next * 100)}% running-costs perk applies now instead, so running costs go up by about ${perSec(rise)}.`;
+        else msg += ` Running costs are back to full, up by about ${perSec(rise)}, so your income drops by that much.`;
       }
+      notify('⌛', 'Contract perk ended', msg);
     }
   }
 
@@ -141,8 +192,11 @@ const ContractPerks = (() => {
 
   // ── Save / load ──────────────────────────────────────────────────
   const serialise = () => active.map(p => ({ ...p }));
-  function load(rows) { active = Array.isArray(rows) ? rows.filter(r => r && r.remaining > 0).map(r => ({ ...r })) : []; }
-  function reset() { active = []; }
+  function load(rows) {
+    active = Array.isArray(rows) ? rows.filter(r => r && r.remaining > 0).map(r => ({ ...r })) : [];
+    announceIn = active.length ? ANNOUNCE_DELAY : -1;
+  }
+  function reset() { active = []; announceIn = -1; }
 
   return { SCOPES, roll, describe, maxDays, grant, tick, priceFor, repairMult, upkeepMult, sweepMult, extraFinds,
            list, timeLeftText, serialise, load, reset, isActive: () => active.length > 0 };
