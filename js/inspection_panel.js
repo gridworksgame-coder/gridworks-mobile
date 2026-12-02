@@ -1252,6 +1252,7 @@ const InspectionPanel = (() => {
     // which is exactly what caused MK2/MK3 panels to show the wrong list.
     try { SFX.windowpop?.(); } catch (_e) {}
     filter = 'all';
+    _setQuery('');
     _frozenOrder = null;   // a fresh look: sort the list again
     document.getElementById('rp-unlocks').scrollTop = 0;
     buildHeader();
@@ -1345,6 +1346,36 @@ const InspectionPanel = (() => {
   // Tier-wide tallies from the last rebuild, keyed like FILTERS
   let lastCounts = { all: 0, ready: 0, progress: 0, unlocked: 0 };
 
+  // Search box: every word typed has to appear somewhere in the item's name,
+  // category or description ("solar 2" finds Solar Farm MK2). Kept while the
+  // player flips between tier tabs; cleared when the panel is opened afresh.
+  let query = '';
+  function _setQuery(q) {
+    query = q;
+    const input = panel().querySelector('.rp-search-input');
+    if (input && input.value !== q) input.value = q;
+    panel().querySelector('.rp-search-box')?.classList.toggle('has-text', !!q);
+  }
+  const _plain = s => String(s || '').replace(/<[^>]*>/g, ' ');
+  function _matches(u, cat) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    const hay = `${u.name} ${cat.label} ${_plain(_descOf(u))}`.toLowerCase();
+    return words.every(w => hay.includes(w));
+  }
+  // Search hits on the other tiers' tabs: tier -> names, lowest tier first.
+  function _matchesElsewhere() {
+    const cur = _stationTier(), byTier = new Map();
+    if (!query.trim()) return byTier;
+    RESEARCH_UNLOCK_CATEGORIES.forEach(cat => cat.items.forEach(u => {
+      const tier = Progression.tierOf(u.type);
+      if (tier === cur || !_matches(u, cat)) return;
+      if (!byTier.has(tier)) byTier.set(tier, []);
+      if (!byTier.get(tier).includes(u.name)) byTier.get(tier).push(u.name);
+    }));
+    return new Map([...byTier.entries()].sort((a, b) => a[0] - b[0]));
+  }
+
   // Strict per-tier match — each station shows ONLY its own tier's
   // unlocks, no fallthrough from lower tiers. Tier comes from
   // Progression.tierOf(), the single canonical classification (see
@@ -1437,7 +1468,34 @@ const InspectionPanel = (() => {
       document.getElementById('rp-unlocks').scrollTop = 0;
       buildUnlockItems();
     });
+    // Search. Typing must never reach the game's hotkeys (WASD pan, number
+    // keys, E, R…); Escape clears the box first, then leaves it.
+    const search = root.querySelector('.rp-search-input');
+    const runSearch = () => {
+      _setQuery(search.value);
+      document.getElementById('rp-unlocks').scrollTop = 0;
+      buildUnlockItems();
+    };
+    search.addEventListener('input', runSearch);
+    search.addEventListener('keydown', ev => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        if (search.value) { search.value = ''; runSearch(); } else search.blur();
+      }
+    });
+    search.addEventListener('keyup', ev => ev.stopPropagation());
+    search.addEventListener('keypress', ev => ev.stopPropagation());
+    root.querySelector('.rp-search-clear').addEventListener('click', ev => {
+      ev.preventDefault();
+      search.value = '';
+      runSearch();
+      search.focus();
+    });
     document.getElementById('rp-unlocks').addEventListener('click', ev => {
+      // "Found at MK3 → Go": the same tab switch, keeping the search.
+      const go = ev.target.closest('.rp-search-go');
+      if (go) { switchTier(+go.dataset.tier); return; }
       const btn = ev.target.closest('.rp-unlock-btn');
       if (!btn) return;
       Progression.manualUnlock(btn.dataset.type);
@@ -1515,7 +1573,12 @@ const InspectionPanel = (() => {
     container.innerHTML = '';
 
     const counts = { all: 0, ready: 0, progress: 0, unlocked: 0 };
-    const items = _orderedItems();
+    const allItems = _orderedItems();
+    // The station's own totals (Researched x / y) ignore the search; the
+    // filter chips and section headings count what the search leaves.
+    const tierTotal = allItems.length;
+    const tierUnlocked = allItems.filter(it => it.state === 'unlocked').length;
+    const items = allItems.filter(it => _matches(it.u, it.cat));
     items.forEach(it => { counts.all++; counts[it.state]++; });
 
     // One heading per state, over the items the filter shows
@@ -1566,20 +1629,43 @@ const InspectionPanel = (() => {
     if (!container.firstChild) {
       const empty = document.createElement('div');
       empty.className = 'rp-empty';
-      empty.textContent = EMPTY_TEXT[filter];
+      empty.textContent = query.trim() ? `No research at this station matches “${query.trim()}”.` : EMPTY_TEXT[filter];
       container.appendChild(empty);
+    }
+    // Search hits on other tiers' tabs, each with a way there when that
+    // tier's station stands.
+    const elsewhere = _matchesElsewhere();
+    if (elsewhere.size) {
+      const box = document.createElement('div');
+      box.className = 'rp-search-other';
+      const head = document.createElement('div');
+      head.textContent = 'Also found at other stations:';
+      box.appendChild(head);
+      elsewhere.forEach((names, tier) => {
+        const row = document.createElement('div');
+        row.className = 'rp-search-other-row';
+        const built = EntityRegistry.getByType(Progression.stationTypeForTier(tier)).size > 0;
+        row.innerHTML = `<span class="rp-search-other-tier">MK${tier}</span><span class="rp-search-other-names"></span>`
+          + (built ? `<button class="rp-search-go" data-tier="${tier}">Go to MK${tier} →</button>`
+                   : `<span title="Build an MK${tier} Research Station to research these">Not built</span>`);
+        row.querySelector('.rp-search-other-names').textContent = names.join(', ');
+        box.appendChild(row);
+      });
+      container.appendChild(box);
     }
     container.scrollTop = scrollTop;
 
-    lastCounts = counts;
+    // Tier-wide, not the search's slice: the power-stall note reads it.
+    lastCounts = { all: tierTotal, ready: 0, progress: 0, unlocked: 0 };
+    allItems.forEach(it => { lastCounts[it.state]++; });
     _buildTabs();
     _buildElsewhere();
     root.querySelector('.rp-filters').innerHTML = FILTERS.map(([id, label]) =>
       `<button class="rp-filter${id === filter ? ' active' : ''}${id === 'ready' && counts.ready ? ' has-ready' : ''}" data-filter="${id}">`
       + `${label}<span class="rp-filter-n">${counts[id]}</span></button>`
     ).join('');
-    root.querySelector('.rp-count-val').textContent = `${counts.unlocked} / ${counts.all}`;
-    root.querySelector('.rp-overall-fill').style.width = `${counts.all ? Math.round(counts.unlocked / counts.all * 100) : 0}%`;
+    root.querySelector('.rp-count-val').textContent = `${tierUnlocked} / ${tierTotal}`;
+    root.querySelector('.rp-overall-fill').style.width = `${tierTotal ? Math.round(tierUnlocked / tierTotal * 100) : 0}%`;
 
     lastReadySnapshot = snapshotReady();
     reposition();

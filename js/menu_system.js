@@ -2134,6 +2134,8 @@ const MenuSystem = (() => {
       // Escape in the Load Game search with text in it clears the search
       // (its own handler), rather than closing the list.
       if (e.key === 'Escape' && e.target && e.target.id === 'load-game-search' && e.target.value) return;
+      // The same for the Research Station's search box.
+      if (e.key === 'Escape' && e.target && e.target.classList?.contains('rp-search-input') && e.target.value) return;
       if (e.key === 'Escape') {
         // A held Escape is one press. Its auto-repeat keydowns used to toggle
         // the pause menu on and off for as long as the key stayed down (and,

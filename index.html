@@ -5242,7 +5242,7 @@
   #research-panel > * { flex-shrink: 0; }
   /* The lightning repair box and network tag are appended by other systems;
      keep them above the list rather than under a long scroll. */
-  #research-panel > .rp-filters, #research-panel > .rp-unlocks { order: 2; }
+  #research-panel > .rp-filters, #research-panel > .rp-search, #research-panel > .rp-unlocks { order: 2; }
   /* The network tag goes in after the panel's first child, which is the tab
      strip; keep the tabs and the header together above it. */
   #research-panel > .rp-tabs, #research-panel > .rp-header { order: -1; }
@@ -5456,9 +5456,76 @@
   .rp-filters {
     display: flex;
     gap: 5px;
+    padding: 0 14px 8px;
+  }
+  /* Search the station's research by name, category or description */
+  .rp-search {
     padding: 0 14px 10px;
     border-bottom: 1px solid rgba(150,180,215,0.09);
   }
+  .rp-search-box {
+    position: relative; display: flex; align-items: center;
+    height: 28px; padding: 0 6px 0 28px;
+    background: rgba(255,255,255,0.035);
+    border: 1px solid rgba(150,180,215,0.16);
+    border-radius: 999px;
+    cursor: text;
+    transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+  }
+  .rp-search-box:hover { border-color: rgba(150,180,215,0.34); }
+  .rp-search-box:focus-within {
+    border-color: var(--rp-line);
+    background: var(--rp-faint);
+    box-shadow: 0 0 0 3px rgba(167,139,250,0.12);
+  }
+  .rp-search-box > svg {
+    position: absolute; left: 10px; top: 50%; width: 12px; height: 12px;
+    transform: translateY(-50%);
+    fill: none; stroke: var(--text-dim); stroke-width: 1.7; stroke-linecap: round;
+  }
+  .rp-search-box:focus-within > svg { stroke: var(--rp-hi); }
+  .rp-search-input {
+    flex: 1; min-width: 0; height: 100%;
+    background: none; border: 0; outline: 0; padding: 0; margin: 0;
+    color: var(--text-hi);
+    font: 500 11.5px 'Inter', system-ui, sans-serif;
+  }
+  .rp-search-input::placeholder { color: var(--text-dim); opacity: 0.85; }
+  .rp-search-input::-webkit-search-cancel-button { display: none; }
+  .rp-search-clear {
+    display: none; flex-shrink: 0;
+    align-items: center; justify-content: center;
+    width: 16px; height: 16px; padding: 0;
+    border: 0; border-radius: 50%;
+    background: rgba(255,255,255,0.08);
+    color: var(--text); font-size: 9px; line-height: 1;
+    cursor: pointer;
+  }
+  .rp-search-clear:hover { background: rgba(255,255,255,0.16); color: var(--text-hi); }
+  .rp-search-box.has-text .rp-search-clear { display: flex; }
+  /* Matches on the other stations' tabs, under the results */
+  .rp-search-other {
+    margin: 8px 6px 4px;
+    padding: 9px 10px;
+    border: 1px dashed rgba(150,180,215,0.2);
+    border-radius: 10px;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .rp-search-other-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .rp-search-other-tier { font-weight: 700; color: var(--rp-hi); flex-shrink: 0; }
+  .rp-search-other-names { flex: 1; min-width: 0; color: var(--text); }
+  .rp-search-go {
+    flex-shrink: 0;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--rp-line);
+    background: var(--rp-faint);
+    color: var(--rp-hi);
+    font-size: 10.5px; font-weight: 600;
+    cursor: pointer;
+  }
+  .rp-search-go:hover { background: rgba(167,139,250,0.22); color: #fff; }
   .rp-filter {
     display: inline-flex;
     align-items: center;
@@ -7231,6 +7298,13 @@ window.addEventListener('pointerdown', e => {
     <div class="rp-notice"></div>
     <div class="rp-elsewhere"><!-- Ready at another station's tier, populated by JS --></div>
     <div class="rp-filters"><!-- Populated by JS --></div>
+    <div class="rp-search">
+      <label class="rp-search-box">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 14 14"/></svg>
+        <input type="search" class="rp-search-input" placeholder="Search research…" autocomplete="off" spellcheck="false" aria-label="Search research">
+        <button type="button" class="rp-search-clear" title="Clear search" aria-label="Clear search">✕</button>
+      </label>
+    </div>
     <div class="rp-unlocks" id="rp-unlocks">
       <!-- Populated by JS -->
     </div>
