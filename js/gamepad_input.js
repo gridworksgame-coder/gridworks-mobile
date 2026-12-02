@@ -31,6 +31,7 @@
                   select, or press B to delete a whole line
      R3           time: tap plays / pauses (and drops out of fast forward),
                   hold steps through the fast-forward speeds every 0.375s
+   A on a text field opens the on-screen keyboard (see OSK below).
    A truck path is finished with a double-tap of A (a double-click).
    While driving a truck the left stick and D-pad steer it instead.
    ═══════════════════════════════════════════════════════════════════ */
@@ -291,6 +292,213 @@ const GamepadInput = (() => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // ── On-screen keyboard ───────────────────────────────────────────
+  // A on any text field (names, save names, searches, renames) opens the
+  // game's own keyboard, so nothing ever needs a real keyboard (Steam's
+  // Full Controller Support review requires that; Steam's own keyboard only
+  // shows in Big Picture / on the Deck with the overlay on, so it can't be
+  // relied on). It edits the field live — search lists filter as you type —
+  // and while it is open it owns the pad:
+  //   D-pad / left stick  move between keys     A     press the key
+  //   B   delete (closes, cancelled, on an empty field)
+  //   X   space    Y   shift    Menu  Done (= Enter)    View  Cancel
+  // Done sends the field Enter, so it commits / confirms exactly as the
+  // keyboard's Enter would; when Enter moves focus to another text field
+  // (City → Company name) the keyboard carries on in that one.
+  // A real keyboard and mouse still work while it is up.
+  const TEXT_FIELD = 'input[type=text], input[type=search], input[type=number], input:not([type]), textarea';
+  const OSK = (() => {
+    const LAYOUT = [
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', { k: 'bksp', label: '⌫', w: 1.5 }],
+      ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', "'"],
+      ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '-', '&'],
+      [{ k: 'shift', label: '⇧ Shift', w: 1.6 }, 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '?'],
+      [{ k: 'clear', label: 'Clear', w: 2 }, { k: 'space', label: 'Space', w: 5 }, { k: 'cancel', label: 'Cancel', w: 2 }, { k: 'done', label: 'Done', w: 2.5 }],
+    ].map(row => row.map(k => typeof k === 'string' ? { k, label: k, w: 1, ch: true } : k));
+
+    let el = null, orig = '', shift = false, r = 1, c = 0, rep = {};
+    let root = null, labelEl = null, textEl = null, keyEls = [];
+
+    function build() {
+      const css = document.createElement('style');
+      css.textContent = `
+#gp-osk { position:fixed; left:50%; bottom:3vh; transform:translateX(-50%); z-index:2147483646;
+  width:min(780px, 96vw); padding:14px 16px 12px; box-sizing:border-box; display:none;
+  background:rgba(9,14,24,0.97); border:1px solid #1e4060; border-radius:12px;
+  box-shadow:0 10px 40px rgba(0,0,0,0.6); color:#dbe8ff; font-family:inherit; user-select:none; }
+#gp-osk .osk-label { font-size:13px; color:#7fa6d6; margin:0 2px 6px; }
+#gp-osk .osk-text { min-height:24px; padding:8px 12px; margin-bottom:10px; font-size:20px; white-space:pre;
+  overflow:hidden; text-overflow:ellipsis; background:#05080f; border:1px solid #29496e; border-radius:7px; }
+#gp-osk .osk-text::after { content:''; display:inline-block; width:2px; height:1.05em; margin-left:1px;
+  vertical-align:-0.15em; background:#60b0ff; animation:osk-blink 1s steps(1) infinite; }
+@keyframes osk-blink { 50% { opacity:0; } }
+#gp-osk .osk-row { display:flex; gap:6px; margin-bottom:6px; }
+#gp-osk .osk-key { flex:var(--w) 1 0; min-width:0; height:44px; display:flex; align-items:center; justify-content:center;
+  font-size:18px; background:#13233a; border:1px solid #24405f; border-radius:7px; cursor:pointer; }
+#gp-osk .osk-key.on { background:#2a6fb8; border-color:#9fd0ff; color:#fff; box-shadow:0 0 0 2px #60b0ff; }
+#gp-osk .osk-key.lit { background:#1f4c7d; }
+#gp-osk .osk-hint { display:flex; flex-wrap:wrap; gap:4px 14px; justify-content:center; font-size:12px; color:#8fa8c8; margin-top:4px; }
+#gp-osk .osk-hint b { display:inline-block; min-width:18px; padding:0 4px; margin-right:4px; border-radius:9px;
+  background:#24405f; color:#fff; text-align:center; font-weight:600; }`;
+      document.head.appendChild(css);
+      root = document.createElement('div');
+      root.id = 'gp-osk';
+      labelEl = document.createElement('div'); labelEl.className = 'osk-label';
+      textEl  = document.createElement('div'); textEl.className = 'osk-text';
+      root.append(labelEl, textEl);
+      keyEls = LAYOUT.map((row, ri) => {
+        const rowEl = document.createElement('div'); rowEl.className = 'osk-row';
+        const els = row.map((key, ci) => {
+          const k = document.createElement('div');
+          k.className = 'osk-key';
+          k.style.setProperty('--w', key.w);
+          k.addEventListener('click', () => { if (el) { r = ri; c = ci; act(key); } });
+          rowEl.appendChild(k);
+          return k;
+        });
+        root.appendChild(rowEl);
+        return els;
+      });
+      const hint = document.createElement('div'); hint.className = 'osk-hint';
+      hint.innerHTML = '<span><b>A</b>Type</span><span><b>B</b>Delete</span><span><b>X</b>Space</span>' +
+                       '<span><b>Y</b>Shift</span><span><b>Menu</b>Done</span><span><b>View</b>Cancel</span>';
+      root.appendChild(hint);
+      // Clicking a key with a real mouse mustn't take focus from the field.
+      root.addEventListener('mousedown', e => e.preventDefault());
+      root.addEventListener('pointerdown', e => e.preventDefault());
+      document.body.appendChild(root);
+
+      // Real keyboard: Escape cancels (and goes no further, so it doesn't
+      // also close the menu behind); Enter closes it and then reaches the
+      // field as usual. Real typing goes straight into the field.
+      window.addEventListener('keydown', e => {
+        if (!el || !e.isTrusted) return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(false); }
+        else if (e.key === 'Enter') close(true);
+      }, true);
+      document.addEventListener('input', e => { if (el && e.target === el) render(); }, true);
+      // Focus leaving the field (a mouse click elsewhere) keeps what was typed.
+      document.addEventListener('focusout', e => {
+        if (el && e.target === el) setTimeout(() => { if (el && document.activeElement !== el) close(true); }, 0);
+      }, true);
+    }
+
+    function labelFor(f) {
+      const own = f.id && document.querySelector(`label[for="${f.id}"]`)?.textContent;
+      const sec = f.closest('.pause-section')?.querySelector('.pause-section-label')?.textContent;
+      return (own || sec || f.getAttribute('aria-label') || f.placeholder || 'Enter text').trim();
+    }
+
+    function render() {
+      if (!el) return;
+      textEl.textContent = el.value;
+      LAYOUT.forEach((row, ri) => row.forEach((key, ci) => {
+        const k = keyEls[ri][ci];
+        k.textContent = key.ch && shift ? key.label.toUpperCase() : key.label;
+        k.classList.toggle('on', ri === r && ci === c);
+        k.classList.toggle('lit', key.k === 'shift' && shift);
+      }));
+    }
+
+    function setValue(v) {
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function type(s) {
+      const max = el.maxLength > 0 ? el.maxLength : 256;
+      if (el.value.length + s.length <= max) setValue(el.value + s);
+    }
+
+    function act(key) {
+      if (!el) return;
+      switch (key.k) {
+        case 'bksp':   setValue(el.value.slice(0, -1)); break;
+        case 'space':  type(' '); break;
+        case 'shift':  shift = !shift; break;
+        case 'clear':  setValue(''); break;
+        case 'cancel': close(false); return;
+        case 'done':   close(true, true); return;
+        default:       type(shift ? key.k.toUpperCase() : key.k); shift = false;
+      }
+      if (typeof SFX !== 'undefined') SFX.click?.();
+      render();
+    }
+
+    function move(dx, dy) {
+      if (dx) {
+        const n = LAYOUT[r].length;
+        c = (c + dx + n) % n;
+      } else {
+        // Up / down: the key in the next row nearest in line with this one.
+        const x = keyEls[r][c].getBoundingClientRect();
+        const mid = x.left + x.width / 2;
+        r = (r + dy + LAYOUT.length) % LAYOUT.length;
+        let best = 0, bestD = Infinity;
+        keyEls[r].forEach((k, i) => {
+          const b = k.getBoundingClientRect();
+          const d = Math.abs(b.left + b.width / 2 - mid);
+          if (d < bestD) { bestD = d; best = i; }
+        });
+        c = best;
+      }
+      render();
+    }
+
+    function open(field) {
+      if (el === field) return;
+      if (el) close(true);
+      if (!root) build();
+      el = field; orig = el.value; shift = false; r = 1; c = 0; rep = {};
+      labelEl.textContent = labelFor(el);
+      root.style.display = 'block';
+      cursorEl.style.display = 'none';
+      render();
+    }
+
+    // keep: leave what was typed (else put the old text back).
+    // enter: also send the field Enter, as Done.
+    function close(keep, enter) {
+      if (!el) return;
+      const f = el;
+      el = null;
+      root.style.display = 'none';
+      cursorEl.style.display = active ? 'block' : 'none';
+      if (!keep) { if (f.value !== orig) { f.value = orig; f.dispatchEvent(new Event('input', { bubbles: true })); } }
+      else if (f.value !== orig) f.dispatchEvent(new Event('change', { bubbles: true }));
+      if (enter && f.isConnected) {
+        const init = { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true };
+        f.dispatchEvent(new KeyboardEvent('keydown', init));
+        f.dispatchEvent(new KeyboardEvent('keyup', init));
+        const next = document.activeElement;
+        if (next && next !== f && next.matches?.(TEXT_FIELD) && next.getClientRects().length) open(next);
+      }
+    }
+
+    function padFrame(pressed, down, lx, ly) {
+      // The field went away under it (its panel closed or was rebuilt).
+      if (!el.isConnected || !el.getClientRects().length) { close(true); return; }
+      const now = performance.now();
+      for (const [b, dx, dy, stick] of [[BTN.UP, 0, -1, ly < -0.5], [BTN.DOWN, 0, 1, ly > 0.5],
+                                        [BTN.LEFT, -1, 0, lx < -0.5], [BTN.RIGHT, 1, 0, lx > 0.5]]) {
+        if (!pressed[b] && !stick) { delete rep[b]; continue; }
+        if (rep[b] === undefined) rep[b] = now + REPEAT_DELAY;
+        else if (now < rep[b]) continue;
+        else rep[b] = now + REPEAT_EVERY * 1.5;
+        move(dx, dy);
+      }
+      if (down(BTN.A))    act(LAYOUT[r][c]);
+      if (!el) return;
+      if (down(BTN.B))    { if (el.value) act({ k: 'bksp' }); else close(false); }
+      if (!el) return;
+      if (down(BTN.X))    act({ k: 'space' });
+      if (down(BTN.Y))    act({ k: 'shift' });
+      if (down(BTN.VIEW)) act({ k: 'cancel' });
+      else if (down(BTN.MENU)) act({ k: 'done' });
+    }
+
+    return { open, close, padFrame, isOpen: () => !!el };
+  })();
+
   const BIT = [1, 4, 2];   // MouseEvent.button → MouseEvent.buttons bit
   function press(button) {
     const el = elAt();
@@ -330,6 +538,10 @@ const GamepadInput = (() => {
         const target = down.contains(el) ? el : down;
         if (!target.matches?.('select')) mouse('click', target, 0);
         _dblCheck(target);
+        // A text field gets the on-screen keyboard, opened on release so the
+        // A-up and its click never land on the keyboard's keys.
+        const field = target.closest?.(TEXT_FIELD);
+        if (field && !field.disabled && !field.readOnly) { field.focus(); OSK.open(field); }
       }
     } else if (button === 2) {
       mouse('contextmenu', el, 2);
@@ -558,6 +770,15 @@ const GamepadInput = (() => {
     const rx = dz(gp.axes[2] || 0), ry = dz(gp.axes[3] || 0);
     const lt = val(BTN.LT) > 0.08 ? val(BTN.LT) : 0;
     const rt = val(BTN.RT) > 0.08 ? val(BTN.RT) : 0;
+
+    // The on-screen keyboard, while open, takes the whole pad.
+    if (OSK.isOpen()) {
+      if (pressed.some(Boolean) || lx || ly) setActive(true);
+      cursorEl.style.display = 'none';
+      OSK.padFrame(pressed, down, lx, ly);
+      prev = pressed;
+      return;
+    }
 
     // Scenes own the pad while they play: A advances, B held skips. The left
     // stick still moves the cursor around (it pans nothing: each scene flies
