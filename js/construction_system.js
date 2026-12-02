@@ -1078,7 +1078,9 @@ const ConstructionSystem = (() => {
     if (!e._sitePowered && started) _genset(ctx, x + w * TILE - 11, y + h * TILE - 3, t, seed);
     _sign(ctx, x, y, w, h, _siteName(e), tier, progress(e));
 
-    _drawCrew(ctx, e, x, y, w, h, n, full, pileI, seed, t, tier, detail, dark);
+    // The crew in full at every graphics level, as the people on the street
+    // are (zone_life.js): on Low they were flat orange blocks.
+    _drawCrew(ctx, e, x, y, w, h, n, full, pileI, seed, t, tier, Camera.zoom > 0.7, dark);
   }
 
   // ── The crew ──────────────────────────────────────────────────────

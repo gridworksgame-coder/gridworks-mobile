@@ -2917,8 +2917,9 @@ const _VERGE_STYLE = {
   government:  { shrubs: 0,    tree: 0.25, treeEvery: 0, hedge: true,  dense: false },
 };
 // Wires and thin posts stand in the verge rather than replacing it; without
-// this a pole on the zone's edge cut a hole in the strip.
-const _VERGE_THROUGH = new Set([T.WIRE, T.POLE, T.LAMP, T.CAMERA, T.UNDERGNDPIPE]);
+// this a pole on the zone's edge cut a hole in the strip. Wind turbines too:
+// a slim tower on grass, whose square footprint cut the strip back.
+const _VERGE_THROUGH = new Set([T.WIRE, T.POLE, T.LAMP, T.CAMERA, T.UNDERGNDPIPE, T.WIND, T.WIND2, T.WIND3]);
 function _drawZoneVerges(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
   const T = TILE;
   const col = (R, G, B, a) => `rgba(${Math.round(Math.min(255, R*shade))},${Math.round(Math.min(255, G*shade))},${Math.round(Math.min(255, B*shade))},${a === undefined ? 1 : a})`;
