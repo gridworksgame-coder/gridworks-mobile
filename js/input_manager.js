@@ -3930,6 +3930,39 @@ const InputManager = (() => {
     }
   }
 
+  // The cable under an overhead span (TowerSpans) whose drawn line passes
+  // within a few px of world point w: the span as renderTowerSpans /
+  // _drawOverheadSpan draw it, each conductor a quadratic from insulator to
+  // insulator, sagging 6 px + 3.5% of the span's ground length. Its faulted
+  // piece if it has one, else its middle one. Null if none.
+  function _spanCableAt(w) {
+    if (typeof TowerSpans === 'undefined' || typeof towerTips !== 'function') return null;
+    const reach = Math.max(4, 7 / Camera.zoom);
+    let best = null, bestD = reach;
+    for (const s of TowerSpans.list()) {
+      if (s.drop || !s.path.length) continue;
+      const ax = (s.a.col + (s.a.width || 1) / 2) * TILE, ay = (s.a.row + (s.a.height || 1)) * TILE;
+      const bx = (s.b.col + (s.b.width || 1) / 2) * TILE, by = (s.b.row + (s.b.height || 1)) * TILE;
+      if (w.x < Math.min(ax, bx) - TILE || w.x > Math.max(ax, bx) + TILE || w.y < Math.min(ay, by) - 3 * TILE || w.y > Math.max(ay, by) + TILE) continue;
+      const TA = towerTips(s.a).c, TB = towerTips(s.b).c, n = Math.min(TA.length, TB.length);
+      const sag = 6 + Math.hypot(bx - ax, by - ay) * 0.035;
+      for (let i = 0; i < n; i++) {
+        const [x0, y0] = TA[i], [x1, y1] = TB[i], mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag;
+        for (let k = 0; k <= 24; k++) {
+          const u = k / 24, v = 1 - u;
+          const d = Math.hypot(v * v * x0 + 2 * u * v * mx + u * u * x1 - w.x, v * v * y0 + 2 * u * v * my + u * u * y1 - w.y);
+          if (d < bestD) { bestD = d; best = s; }
+        }
+      }
+    }
+    if (!best) return null;
+    return best.path.find(p => p.failed || p.overloaded || p._weatherFailed) || best.path[Math.floor(best.path.length / 2)];
+  }
+
+  // Picked off an overhead span rather than its own tile: a click opens it,
+  // a drag pans the map (it is not under the cursor to carry).
+  let _spanPicked = false;
+
   // Drag-move state — active while entity is picked up and being repositioned
   let dragEntity   = null;   // the entity being moved
   let rmbDeselected = false;  // suppresses delete after tool-deselect RMB
@@ -4265,6 +4298,17 @@ const InputManager = (() => {
           const _cy = _trk._wy + TILE * 1.5;
           if (Math.abs(_wx2 - _cx) < TILE && Math.abs(_wy2 - _cy) < TILE * 2) { entity = _trk; break; }
         }
+      }
+      // Cable strung overhead between two poles or towers is drawn up at the
+      // insulators, a tile or so above the ground tiles it is laid on, so a
+      // click on the line you can see landed on the grass above it. Over
+      // open ground, a click on such a span picks its cable: the faulted
+      // piece if there is one (that's what the player is after), else the
+      // middle one.
+      _spanPicked = false;
+      if (!state.selectedTool && (!entity || entity.type === T.TREE || entity.type === T.BUSH)) {
+        const _sc = _spanCableAt(Camera.screenToWorld(sx, sy));
+        if (_sc) { entity = _sc; _spanPicked = true; }
       }
       const occupied   = !!entity && entity.type !== T.TREE && entity.type !== T.BUSH;
       const toolActive = !!state.selectedTool && state.selectedTool !== 'delete';
@@ -4698,7 +4742,7 @@ const InputManager = (() => {
         // Relocate button, after the penalty warning, to an A/B/C site
         // (EntityInfoPanel.askRelocate). A drag that starts on one pans the
         // map instead.
-        if (!dragStarted && _wantsMove && CUSTOMER_TYPES.has(dragEntity.type)) {
+        if (!dragStarted && _wantsMove && (CUSTOMER_TYPES.has(dragEntity.type) || _spanPicked)) {
           dragEntity = null;
           isPanning = true;
         } else
