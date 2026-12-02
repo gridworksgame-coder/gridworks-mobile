@@ -1338,6 +1338,14 @@ const PowerNetwork = (() => {
     // Wire/pole overload logic — identical for both types, so factored into
     // a shared function instead of duplicating the body or concatenating
     // both type-sets into one throwaway array just to share a single loop.
+    // The spans on each network that can take this tick's yellow-band roll
+    // (closed, undamaged, not just reclosed), counted in the order they are
+    // judged below, and each network's roll once made.
+    const _yellowSpans = new Map(), _yellowRoll = new Map();
+    for (const type of [T.WIRE, T.POLE]) for (const e of EntityRegistry.getByType(type)) {
+      if (!(e.networkId >= 0) || (e.failed && e._failedAt) || e._weatherFailed || e._prevFailed) continue;
+      _yellowSpans.set(e.networkId, (_yellowSpans.get(e.networkId) || 0) + 1);
+    }
     const _applyLoad = (e) => {
       e.load = networkDemand.get(e.networkId) || 0;
       const effectiveThreshold = _effectiveCap(e.networkId);
@@ -1376,7 +1384,19 @@ const PowerNetwork = (() => {
       let nowOverloaded = stress > 1.0 && settled;
       if (!nowOverloaded && settled && stress > 0.8 && !e._prevFailed) {
         const yellowProgress = (stress - 0.8) / 0.2;             // 0..1 across yellow band
-        let failChance       = yellowProgress * yellowProgress * 0.005;  // up to 0.5%/tick at top of yellow
+        // The odds are the NETWORK's, not each span's: every span on it is
+        // judged on the same network load, so rolling per span made a big
+        // grid trip far more often than a small one at the same stress (a
+        // 420-span city at 95% lost a span every second or two and kept
+        // splitting). One roll a tick per network, up to 0.5% at the top of
+        // yellow; on a hit, one of its spans, picked at random, takes it.
+        let roll = _yellowRoll.get(e.networkId);
+        if (!roll) {
+          const n = _yellowSpans.get(e.networkId) || 1;
+          roll = { at: Math.random() < yellowProgress * yellowProgress * 0.005 ? Math.floor(Math.random() * n) : -1, i: 0 };
+          _yellowRoll.set(e.networkId, roll);
+        }
+        let failChance = roll.i++ === roll.at ? 1 : 0;
         // A recently serviced span fails less often. A drone sweep is thermal
         // imaging and insulator washing: it finds the hot joint and removes
         // the contamination that causes a flashover, so the odds of an
