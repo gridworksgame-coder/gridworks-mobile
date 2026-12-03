@@ -3,6 +3,83 @@
    Top-level HUD stat readouts and weather banner.
    ═══════════════════════════════════════════════════════════════════ */
 
+// ── Weather forecast (the WEATHER panel) ───────────────────────────
+// What EventSystem has planned, as far ahead as the Monitoring Station sees
+// (MK1 a day, MK2 three): a strip for each day with the events laid on it
+// at their hours, then each event with when it comes and the chance of it.
+// Rebuilt only when something on it has changed (the "now" line moves in
+// quarter-hours).
+let _wxfSig = '';
+function _wxfRgb(hex) {
+  const h = String(hex || '#6a8aa0').replace('#', ''), n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function _wxfClock(hr) {
+  const q = Math.round(hr * 4) / 4, h = Math.floor(q) % 24, m = Math.round((q - Math.floor(q)) * 60);
+  const mm = String(m).padStart(2, '0');
+  if (typeof DayNight !== 'undefined' && DayNight.isUse24Hour && !DayNight.isUse24Hour())
+    return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${String(h).padStart(2, '0')}:${mm}`;
+}
+function _renderWeatherForecast() {
+  const el = document.getElementById('wx-forecast');
+  const panel = document.getElementById('weather-panel');
+  if (!el || !panel || !panel.classList.contains('open') || typeof EventSystem === 'undefined' || !EventSystem.forecast) return;
+  const fc = EventSystem.forecast();
+  const DAY = DayNight.secondsPerGameHour() * 24, now = DayNight.getElapsed(), today = DayNight.day();
+  const sig = fc.days + '|' + today + '|' + Math.floor(DayNight.hour() * 4) + '|' + (DayNight.isUse24Hour ? DayNight.isUse24Hour() : 1) + '|'
+    + fc.items.map(i => `${i.id}@${Math.round((now + i.ahead) / 30)}:${i.chance}`).join(',');
+  if (sig === _wxfSig) return;
+  _wxfSig = sig;
+
+  if (!fc.days) {
+    el.innerHTML = `<div class="wxf-head"><span class="wxf-title">Forecast</span></div>
+      <div class="wxf-locked"><b>🔒</b><span>Build a <span style="color:#9fe8d0">Monitoring Station</span> to see the weather a day ahead, or an <span style="color:#9fe8d0">MK2</span> for three days.</span></div>`;
+    return;
+  }
+
+  const dayName = d => d === today ? 'Today' : d === today + 1 ? 'Tomorrow' : `Day ${d}`;
+  const end = now + fc.days * DAY, lastDay = Math.floor((end - 1e-6) / DAY) + 1;
+  const pct = v => `${(v * 100).toFixed(2)}%`;
+  // The day strips.
+  let strips = '';
+  for (let d = today; d <= lastDay; d++) {
+    const d0 = (d - 1) * DAY, d1 = d * DAY;
+    let inner = [6, 12, 18].map(h => `<span class="wxf-tick" style="left:${pct(h / 24)}"></span>`).join('');
+    if (d === today) inner += `<span class="wxf-past" style="width:${pct((now - d0) / DAY)}"></span>`;
+    if (end < d1) inner += `<span class="wxf-beyond" style="width:${pct((d1 - end) / DAY)}" title="Beyond the forecast"></span>`;
+    for (const it of fc.items) {
+      const a = Math.max(d0, now + it.ahead), b = Math.min(d1, now + it.ahead + it.dur);
+      if (b <= a) continue;
+      const [r, g, bl] = _wxfRgb(it.color);
+      inner += `<span class="wxf-block" title="${it.label} · ${Math.round(it.chance * 100)}%" style="--wxc:rgba(${r},${g},${bl},${(0.35 + 0.65 * it.chance).toFixed(2)});left:${pct((a - d0) / DAY)};width:${pct((b - a) / DAY)}"></span>`;
+    }
+    if (d === today) inner += `<span class="wxf-now" style="left:${pct((now - d0) / DAY)}"></span>`;
+    strips += `<div class="wxf-day"><span class="wxf-dlabel">${dayName(d)}</span><div class="wxf-strip">${inner}</div></div>`;
+  }
+
+  // The events.
+  const list = fc.items.map(it => {
+    const s = now + it.ahead, e = s + it.dur, ds = Math.floor(s / DAY) + 1, de = Math.floor(e / DAY) + 1;
+    const hs = (s % DAY) / DAY * 24, he = (e % DAY) / DAY * 24;
+    const when = `${dayName(ds)} · ${_wxfClock(hs)} – ${de !== ds ? dayName(de) + ' ' : ''}${_wxfClock(he)}`;
+    const [r, g, b] = _wxfRgb(it.color), c = Math.round(it.chance * 100);
+    const icon = it.label.split(' ')[0], name = it.label.replace(/^\S+\s*/, '');
+    const cls = c >= 70 ? 'hi' : c >= 40 ? 'mid' : 'lo';
+    return `<div class="wxf-item" style="--wxc:rgb(${r},${g},${b});--wxd:rgb(${r * 0.45 | 0},${g * 0.45 | 0},${b * 0.45 | 0});--wxa:rgba(${r},${g},${b},0.16);--wxb:rgba(${r},${g},${b},0.32)">
+      <span class="wxf-icon">${icon}</span>
+      <div><div class="wxf-name">${name}</div><div class="wxf-when">${when}</div></div>
+      <div class="wxf-chance"><span class="wxf-pct ${cls}">${c}%</span><span class="wxf-bar wxf-pct ${cls}"><i style="width:${c}%"></i></span></div>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `<div class="wxf-head"><span class="wxf-title">Forecast</span><span class="wxf-badge">${fc.days === 1 ? '24 hours' : fc.days + ' days'}</span></div>
+    <div class="wxf-days">${strips}</div>
+    ${fc.items.length ? `<div class="wxf-list">${list}</div>`
+      : `<div class="wxf-clear"><b>☀</b><span>Clear skies ahead: nothing on the way ${fc.days === 1 ? 'in the next day' : `in the next ${fc.days} days`}.</span></div>`}
+    ${fc.days === 1 ? `<div class="wxf-foot">A Monitoring Station MK2 sees three days ahead.</div>` : ''}`;
+}
+
 // Networks with no wire/pole are single-entity flood-fill components
 // (isolated, unwired buildings) — PowerNetwork itself ignores these when
 // deciding if a generator's output counts (see _hasWire in power_network.js),
@@ -669,6 +746,8 @@ function updateStats() {
       effEl.innerHTML = '';
     }
   }
+
+  _renderWeatherForecast();
 
   // Satisfaction stat
   const satEl = document.getElementById('stat-satisfaction');

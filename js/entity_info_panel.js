@@ -2571,6 +2571,7 @@ const EntityInfoPanel = (() => {
       statusEl.textContent = e.powered ? 'ACTIVE' : 'OFFLINE';
       statusEl.className   = `ep-status ${e.powered ? 'good' : 'bad'}`;
       section(
+        row('Weather',      'Forecast 1 day ahead (WEATHER panel)', 'good'),
         row('Power Draw',   `${formatPower(e.def.powerInput)}`),
       );
       section(row('Cost', formatMoney(e.def.cost)), row('Upkeep', `-$${e.def.upkeep}/s`, 'bad'));
@@ -2587,6 +2588,7 @@ const EntityInfoPanel = (() => {
       section(
         row('Function',    'Grid operations centre'),
         row('Adds',        'Network Breakdown · storage readout · early warnings · 24 h forecast', 'good'),
+        row('Weather',     'Forecast 3 days ahead (WEATHER panel)', 'good'),
         row('Also',        'Everything the Monitoring Station does', 'dim'),
         row('Watching',    `${nets} network${nets === 1 ? '' : 's'}${short ? ` · ${short} short of power` : ''}`, short ? 'bad' : 'good'),
         row('Power Draw',  `${formatPower(e.def.powerInput)}`),

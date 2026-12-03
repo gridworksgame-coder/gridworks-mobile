@@ -124,20 +124,25 @@ const WaterfallAudio = (() => {
       const zoomT = Math.max(0, Math.min(1, (z - ZMIN) / (ZMAX - ZMIN)));
       const vol = typeof SFX.getVolume === 'function' ? SFX.getVolume() : 1;
 
-      // How each fall would sound from here: heard further off the wider it
-      // is, falling away with distance, quieter seen from high up.
+      // How each fall would sound from here: only while it is on screen,
+      // fading out as it nears the edge (silent once its centre is a tile
+      // past it, when only the end of its lip could still show), loudest in
+      // the middle of the view, louder the wider it is, quieter seen from
+      // high up. Never during the intro: its camera tours the old city and
+      // sits behind title cards over the real map, where no fall is seen.
       const heard = [];
-      for (const f of _scanFalls()) {
+      const intro = typeof IntroCinematic !== 'undefined' && IntroCinematic.isActive();
+      if (!intro) for (const f of _scanFalls()) {
         // A dam upstream takes its water (it roars on what is left), and a
         // reservoir rising over it silences it (ReservoirSystem.fallState).
         const fs = typeof ReservoirSystem !== 'undefined' && ReservoirSystem.fallStateEased
           ? ReservoirSystem.fallStateEased(f, f.members) : { flow: 1, drown: 0 };
         const water = (0.15 + 0.85 * fs.flow) * (1 - fs.drown);
         if (water < 0.02) continue;
-        const d = Math.hypot(f.x - cx, f.y - cy) / TILE;
-        const reach = Math.min(55, 24 + f.width * 2.2);
-        if (d >= reach) continue;
-        const prox = Math.pow(1 - d / reach, 1.6);
+        const inside = Math.min(w / 2 - Math.abs(f.x - cx), h / 2 - Math.abs(f.y - cy)) / TILE;   // tiles in from the nearest edge (< 0 off screen)
+        if (inside <= -1) continue;
+        const dn = Math.hypot((f.x - cx) / (w / 2), (f.y - cy) / (h / 2));   // 0 centre, 1 edge, 1.41 corner
+        const prox = Math.pow(Math.max(0.2, 1 - dn / 1.6), 1.3) * Math.min(1, (inside + 1) / 3);
         const size = Math.max(0.6, Math.min(1.35, 0.5 + f.width * 0.09));
         heard.push({ f, prox, level: LEVEL * prox * size * (0.35 + 0.65 * zoomT) * vol * water });
       }

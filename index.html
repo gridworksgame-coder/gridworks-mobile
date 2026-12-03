@@ -2153,6 +2153,49 @@
   }
   #weather-panel.open { display: flex; animation: panelIn 0.18s var(--ease); }
 
+  /* ── Weather forecast (Monitoring Station: MK1 a day, MK2 three) ── */
+  /* Three days of forecast can be taller than a small window: scroll the panel. */
+  #weather-panel { max-height: calc(100vh - 64px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a4058 transparent; }
+  #wx-forecast { width: 272px; padding: 2px 12px 4px; display: flex; flex-direction: column; gap: 8px; }
+  .wxf-head { display: flex; align-items: center; justify-content: space-between; }
+  .wxf-title { font-family: 'Inter', sans-serif; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; color: #8fd0ff; text-transform: uppercase; }
+  .wxf-badge { font-size: 9px; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 999px; color: #9fe8d0;
+    background: rgba(64,255,204,0.08); border: 1px solid rgba(64,255,204,0.28); text-transform: uppercase; }
+  .wxf-days { display: flex; flex-direction: column; gap: 5px; }
+  .wxf-day { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; }
+  .wxf-dlabel { font-family: 'Inter', sans-serif; font-size: 9px; font-weight: 700; letter-spacing: 0.08em; color: var(--text-dim); text-transform: uppercase; }
+  .wxf-strip { position: relative; height: 14px; border-radius: 4px; overflow: hidden;
+    background: linear-gradient(90deg, #0c1626 0%, #16304a 25%, #1d4766 50%, #16304a 75%, #0c1626 100%);
+    box-shadow: inset 0 0 0 1px rgba(140,190,240,0.12); }
+  .wxf-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(160,200,240,0.13); }
+  .wxf-past { position: absolute; top: 0; bottom: 0; left: 0; background: rgba(4,8,14,0.62); }
+  .wxf-beyond { position: absolute; top: 0; bottom: 0; right: 0;
+    background: repeating-linear-gradient(135deg, rgba(4,8,14,0.75) 0 4px, rgba(30,44,60,0.75) 4px 8px); }
+  .wxf-block { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; min-width: 3px;
+    box-shadow: 0 0 6px var(--wxc), inset 0 1px 0 rgba(255,255,255,0.25); background: var(--wxc); }
+  .wxf-now { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #fff;
+    box-shadow: 0 0 6px #9fe8ff; border-radius: 1px; }
+  .wxf-list { display: flex; flex-direction: column; gap: 5px; }
+  .wxf-item { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px; padding: 6px 8px;
+    border-radius: 7px; background: linear-gradient(90deg, var(--wxa), rgba(255,255,255,0.02));
+    border: 1px solid var(--wxb); }
+  .wxf-icon { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px;
+    background: radial-gradient(circle at 35% 30%, var(--wxc), var(--wxd)); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15); }
+  .wxf-name { font-family: 'Inter', sans-serif; font-size: 11px; font-weight: 600; color: #e4eef8; line-height: 1.2; }
+  .wxf-when { font-size: 9.5px; letter-spacing: 0.04em; color: var(--text-dim); margin-top: 1px; }
+  .wxf-chance { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 40px; }
+  .wxf-pct { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+  .wxf-pct.hi { color: #ff9a6a; } .wxf-pct.mid { color: #ffd070; } .wxf-pct.lo { color: #9ab8d0; }
+  .wxf-bar { width: 40px; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.1); overflow: hidden; }
+  .wxf-bar i { display: block; height: 100%; border-radius: 2px; background: currentColor; }
+  .wxf-clear { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 7px; font-size: 10.5px; color: #bfe6c8;
+    background: linear-gradient(90deg, rgba(80,232,144,0.10), rgba(255,255,255,0.02)); border: 1px solid rgba(80,232,144,0.22); }
+  .wxf-clear b { font-size: 15px; }
+  .wxf-foot { font-size: 9.5px; color: var(--text-dim); letter-spacing: 0.03em; line-height: 1.4; }
+  .wxf-locked { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 7px; font-size: 10px; line-height: 1.4;
+    color: var(--text-dim); background: rgba(255,255,255,0.03); border: 1px dashed rgba(140,170,200,0.25); }
+  .wxf-locked b { font-size: 15px; filter: grayscale(0.4); }
+
   /* Government / City Score dropdowns — mirror #grid-panel's open animation (display is toggled inline via JS) */
   #score-panel.visible { animation: panelIn 0.18s var(--ease); }
   #gov-panel.visible   { animation: panelIn 0.18s var(--ease); }
@@ -6904,6 +6947,8 @@ window.addEventListener('pointerdown', e => {
     </div>
     <div class="gp-divider gp-advanced" id="weather-effects-divider" style="display:none"></div>
     <div id="weather-effects-body" class="gp-advanced" style="display:none;flex-direction:column;"></div>
+    <div class="gp-divider"></div>
+    <div id="wx-forecast"></div>
   </div>
 
   <!-- City Score dropdown panel -->

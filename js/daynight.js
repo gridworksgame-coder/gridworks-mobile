@@ -123,6 +123,10 @@ const DayNight = (() => {
 
     getElapsed()  { return elapsed; },
     setElapsed(v) { elapsed = v; },
+    // Run fn as though `ahead` more seconds had passed: hour(), day() and the
+    // Seasons all read the clock, so the weather forecast (EventSystem) can
+    // ask what time and season it will be when an event it is planning is due.
+    peek(ahead, fn) { const was = elapsed; elapsed += ahead; try { return fn(); } finally { elapsed = was; } },
     secondsPerGameHour() { return CYCLE_DURATION / 24; },
     skipToNoon()  { elapsed = 12 / 24 * CYCLE_DURATION + Math.floor(elapsed / CYCLE_DURATION) * CYCLE_DURATION; },
     skipToNight() { elapsed = 0.02 * CYCLE_DURATION + Math.floor(elapsed / CYCLE_DURATION) * CYCLE_DURATION; },

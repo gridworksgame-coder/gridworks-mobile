@@ -9780,6 +9780,20 @@ function _indPerson(F, x, y, shirt, skin, bob = 0) {
   ctx.fillStyle = shirt; ctx.beginPath(); ctx.roundRect(sx - 0.11 * M, sy - (0.48 + bob) * M, 0.22 * M, 0.46 * M, 0.06 * M); ctx.fill();
   ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(sx, sy - (0.58 + bob) * M, 0.09 * M, 0, Math.PI * 2); ctx.fill();
 }
+// Someone indoors, seen through window w = [x0, x1, y, z0, z1]: standing on
+// that storey's floor just behind the glass and cut to the pane. Drawn with
+// plain _indPerson at the window's plane they stood at street level on the
+// front wall, so shoppers and office staff looked like they were walking up
+// the building (Pierce, 2026-12-03).
+function _indPersonIn(F, w, x, shirt, skin) {
+  const [x0, x1, y, z0, z1] = w, [ax, ay] = F.P(x0, y, z1), [bx, by] = F.P(x1, y, z0);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(ax, ay, bx - ax, by - ay); ctx.clip();
+  _indPerson(F, x, y + 0.05, shirt, skin, Math.max(0, z0 - 0.3) * F.TN);
+  ctx.restore();
+}
+// Someone out on a balcony [x, y, z]: on its floor, not down on the street.
+const _indPersonUp = (F, x, y, z, shirt, skin) => _indPerson(F, x, y, shirt, skin, (z || 0) * F.TN);
 // Zap Burger: open 06:00-02:00 (a lull till 06:00), rush on a demand
 // spike; the drive-thru car orders at the speaker and picks up at the
 // window; the pylon's bolt, ZAP and chase bulbs; the menu board.
@@ -9863,7 +9877,7 @@ function _indPhArt(e, px, py, t, L, base) {
     if (signLit && night) _indGlowAt(F, x, y, z, 0.6, '40,224,112', 0.5); }
   _civText(F, L.h24, '24H', nightSvc ? '#28e070' : on ? 'rgba(40,224,112,0.5)' : '#1a2a24');
   L.up.forEach((w, i) => { if (on && night && i === 1 && hr < 23) _indWin(P, w, '#fff2d0'); });
-  if (open) { const u = (t / 11) % 1, [x0, x1, y] = L.win[0]; _indPerson(F, x0 + 0.4 + u * (x1 - x0 - 0.8), y + 0.4, _IND_SHIRT[2], _IND_SKIN[3]);
+  if (open) { const u = (t / 11) % 1, [x0, x1] = L.win[0]; _indPersonIn(F, L.win[0], x0 + 0.4 + u * (x1 - x0 - 0.8), _IND_SHIRT[2], _IND_SKIN[3]);
     if (rush) for (let i = 0; i < 3; i++) _indPerson(F, (L.door[0][0] + L.door[0][1]) / 2 + 0.1 + i * 0.25, L.door[0][2] - 0.5 - i * 0.1, _IND_SHIRT[(i + 4) % 8], _IND_SKIN[(i + 1) % 6]); }
   if (nightSvc && Math.sin(t * 0.2) > 0.6) _indPerson(F, (L.hatch[0] + L.hatch[1]) / 2, L.hatch[2] - 0.4, _IND_SHIRT[5], _IND_SKIN[0]);
   ctx.restore();
@@ -9882,7 +9896,7 @@ function _indGyArt(e, px, py, t, L, base) {
   L.down.forEach(w => { _indWin(P, w, open ? (night ? '#e8f0f6' : '#d6e0e6') : cleaning ? '#6a7680' : '#0e1218');
     if (open) { const [x0, x1, y, z0] = w, n = rush ? 7 : 4; for (let b = 0; b < n; b++) { const bx = x0 + 0.5 + b * (x1 - x0 - 1.0) / (n - 1), stride = Math.sin(t * 9 + b * 1.3) * 0.04, [sx, sy] = P(bx, y - 0.01, z0 + 0.12);
       ctx.fillStyle = '#2a2a30'; ctx.fillRect(sx - 0.25 * M, sy - 0.05 * M, 0.5 * M, 0.08 * M); ctx.fillStyle = _IND_SHIRT[(b + 3) % 8]; ctx.fillRect(sx - 0.07 * M + stride * M, sy - 0.55 * M, 0.14 * M, 0.42 * M); ctx.fillStyle = _IND_SKIN[(b + 2) % 6]; ctx.beginPath(); ctx.arc(sx + stride * M, sy - 0.62 * M, 0.07 * M, 0, Math.PI * 2); ctx.fill(); } }
-    if (cleaning) { const [x0, x1, y, z0] = w; _indPerson(F, x0 + 1 + ((t * 0.1) % 1) * (x1 - x0 - 2), y + 0.05, '#5a8ab0', _IND_SKIN[2]); } });
+    if (cleaning) { const [x0, x1] = w; _indPersonIn(F, w, x0 + 1 + ((t * 0.1) % 1) * (x1 - x0 - 2), '#5a8ab0', _IND_SKIN[2]); } });
   const signOn = on && (open || night); _civText(F, L.sign, 'FITNESS', signOn ? '#ffffff' : 'rgba(90,90,96,0.8)');
   if (signOn) { const [x, y, z] = L.bell, [cx, cy] = P(x, y, z); ctx.strokeStyle = '#ff6a2a'; ctx.lineWidth = 0.05 * M; ctx.beginPath(); const ph = (t * 1.2) % 1;
     for (let k = 0; k <= 20; k++) { const f = k / 20, beat = Math.abs(f - ph) < 0.08 ? Math.sin((f - ph) * 40) * 0.25 : 0, [qx, qy] = P(x - 0.6 + f * 1.2, y, z + beat); k ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy); } ctx.stroke();
@@ -10056,6 +10070,9 @@ function _indCfArt(e, px, py, t, L, base) {
 }
 // Co-working Space: open 06:00-22:00 (busy on a spike), desks and laptops
 // in the steel windows, the café below, terrace string lights and diners.
+// The terrace is up on the roof, over the windows (its diners stood on the
+// CO-WORK sign at street level before it had a height).
+const CW2_TERRACE_Z = 4.6;
 function _indCw2Art(e, px, py, t, L, base) {
   const F = _indStripBegin(e, px, py, base, L); if (!F) return;
   const { P, M } = F, on = !!e.powered, hr = DayNight.hour(), night = DayNight.darkness() > 0.35;
@@ -10071,7 +10088,7 @@ function _indCw2Art(e, px, py, t, L, base) {
   if (lit && night) _indGlowAt(F, 0, L.neon[0][1], 2.0, 2.0, '120,230,255', 0.28);
   if (on && (night || busy)) { const [x0, x1, y, z] = L.lights; for (let b = 0; b < 16; b++) { const x = x0 + b * (x1 - x0) / 15, sag = Math.abs(Math.sin(b / 15 * Math.PI * 4)) * 0.12, [bx, by] = P(x, y, z - sag);
     ctx.fillStyle = ['#ffe080', '#ff9a6a', '#9ad8ff'][b % 3]; ctx.beginPath(); ctx.arc(bx, by, 0.06 * M, 0, Math.PI * 2); ctx.fill(); } }
-  if (open && (hr >= 12 && hr < 14 || hr >= 17)) L.terrace.forEach(([x, y], i) => { _indPerson(F, x - 0.5, y, _IND_SHIRT[(i + 3) % 8], _IND_SKIN[i + 1]); _indPerson(F, x + 0.5, y, _IND_SHIRT[(i + 6) % 8], _IND_SKIN[i + 3]); });
+  if (open && (hr >= 12 && hr < 14 || hr >= 17)) L.terrace.forEach(([x, y], i) => { _indPersonUp(F, x - 0.5, y, CW2_TERRACE_Z, _IND_SHIRT[(i + 3) % 8], _IND_SKIN[i + 1]); _indPersonUp(F, x + 0.5, y, CW2_TERRACE_Z, _IND_SHIRT[(i + 6) % 8], _IND_SKIN[i + 3]); });
   if (open) { const [x, y0, y1] = L.walk, u = (t * 0.035) % 1; _indPerson(F, x + 0.2, y0 - 0.3 - u * (y0 - y1 - 0.5), _IND_SHIRT[5], _IND_SKIN[2], Math.abs(Math.sin(t * 7)) * 0.03); }
   ctx.restore();
 }
@@ -10090,7 +10107,7 @@ function _indLwArt(e, px, py, t, L, base) {
   _civText(F, L.plaque, 'HARBOR & WHITLOCK', '#2a1e10', false);
   if (on && night) { _indGlowAt(F, ...L.lamp, 1.6, '255,214,140', 0.5); const [lx, ly] = P(...L.lamp); ctx.fillStyle = '#ffe6a8'; ctx.beginPath(); ctx.arc(lx, ly, 0.1 * M, 0, Math.PI * 2); ctx.fill(); }
   if (on && (open || late) && _indCarsReady()) _indCar(F, L.car[0], L.car[1], 0, 4);
-  if (open) { const u = (t / 13) % 1, [dx] = [(L.door[0] + L.door[1]) / 2]; _indPerson(F, dx + 0.3, L.door[2] - 0.8 - Math.abs(u - 0.5) * 3.4, _IND_SHIRT[(Math.floor(t / 13) * 3) % 8], _IND_SKIN[Math.floor(t / 13) % 6]); }
+  if (open) { const u = (t / 13) % 1, [dx] = [(L.door[0] + L.door[1]) / 2]; _indPerson(F, dx + 0.3, L.door[2] - 0.6 - Math.abs(u - 0.5) * 1.8, _IND_SHIRT[(Math.floor(t / 13) * 3) % 8], _IND_SKIN[Math.floor(t / 13) % 6]); }
   ctx.restore();
 }
 // Cornerstone Savings & Loan: banking hours 09:00-17:00, tellers behind the
@@ -10318,7 +10335,7 @@ function _indNwArt(e, px, py, t, L, base) {
   const press = on && (hr >= 22 || hr < 4), vans = on && hr >= 2 && hr < 6, desks = on && hr >= 7 && hr < 22;
   L.up.forEach((w, i) => { const k = _cmFrac(i * 3 + (e.col || 0)), lit = on && (desks ? (night || k > 0.25) : night && k > 0.72);
     _indWin(P, w, lit ? (night ? '#ffe2a0' : '#e8f0d8') : on ? 'rgba(94,138,168,0.35)' : '#16181c');
-    if (lit && k > 0.5 && Camera.zoom > 0.45) { const [x0, x1, y, z0] = w; _indPerson(F, (x0 + x1) / 2, y + 0.05, _IND_SHIRT[(i + 2) % 8], _IND_SKIN[i % 6]); } });
+    if (lit && k > 0.5 && Camera.zoom > 0.45) { const [x0, x1] = w; _indPersonIn(F, w, (x0 + x1) / 2, _IND_SHIRT[(i + 2) % 8], _IND_SKIN[i % 6]); } });
   const INK = ['#22b8d8', '#e0409a', '#f2d030', '#2a2a30'];
   L.press.forEach(([x0, x1, y, z0, z1], wi) => {
     _indWin(P, [x0, x1, y, z0, z1], press ? '#4a3620' : on ? (night ? 'rgba(21,19,27,0.85)' : 'rgba(44,46,56,0.6)') : '#101012');
@@ -10493,7 +10510,7 @@ function _indMlArt(e, px, py, t, L, base) {
   const HUES = ['#ffcf60', '#7ae0a0', '#ff8a70', '#a0b8ff', '#ffa0e0', '#80e8e8', '#e0e070', '#ffb080'];
   L.shops.forEach((w, i) => _indShopfront(F, w, open ? HUES[i % 8] : on ? 'rgba(60,70,90,0.6)' : '#101216', open ? ['#f4f0e6', '#3a3a40', '#e84a5a', '#3a7ac8'] : null));
   L.display.forEach((w, i) => { _indWin(P, w, open ? (night ? '#fff0d0' : '#f4f6f8') : on ? 'rgba(70,80,100,0.6)' : '#101216');
-    if (open && Camera.zoom > 0.45) { const [x0, x1, y, z0] = w; for (let m = 0; m < 2; m++) _indPerson(F, x0 + (m + 0.5) * (x1 - x0) / 2, y + 0.05, ['#e84a8a', '#2a6ac8', '#f0c030', '#303438'][(i + m) % 4], '#e8e0d8'); } });
+    if (open && Camera.zoom > 0.45) { const [x0, x1] = w; for (let m = 0; m < 2; m++) _indPersonIn(F, w, x0 + (m + 0.5) * (x1 - x0) / 2, ['#e84a8a', '#2a6ac8', '#f0c030', '#303438'][(i + m) % 4], '#e8e0d8'); } });
   L.adoor.forEach(w => _indWin(P, w, open ? 'rgba(255,236,200,0.9)' : '#1a1c22'));
   [['STYLE', '#ff5aa8', '255,90,168'], ['SALE', '#4a9aff', '74,154,255']].forEach(([txt, col, rgb], i) => { _civText(F, L.anchors[i], txt, lit ? (night ? col : '#ffffff') : '#3a3a40'); if (lit && night) _indGlowAt(F, (L.anchors[i][0][0] + L.anchors[i][1][0]) / 2, L.anchors[i][0][1], 6.4, 2.6, rgb, 0.35); });
   { const [x0, x1, y, z0, z1] = L.atrium; _indWin(P, [x0, x1, y, z0, z1], lit ? 'rgba(255,230,180,0.55)' : on ? 'rgba(120,170,200,0.25)' : 'rgba(10,12,16,0.6)');
@@ -10649,7 +10666,9 @@ function _indMtArt(e, px, py, t, L, base) {
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; if (lit && night) _indGlowAt(F, x, y, (z0 + z1) / 2, 2.6, '255,70,110', 0.22); }
   _indWin(P, L.booth, open ? '#ffe2a8' : '#1a1416');
   L.fans.forEach(([x, y, z, r], k) => _indFan(F, x, y, z, r, on ? t * 7 + k : k, on));
-  if (open && Camera.zoom > 0.45) { const [qx, qy] = L.queue, n = premiere ? 0 : peak ? 8 : hr < 17 ? 3 : 5; for (let i = 0; i < n; i++) _indPerson(F, qx - 0.1 - (i % 2) * 0.25, qy + 0.5 - Math.floor(i / 2) * 0.35 + 0.9, _IND_SHIRT[(i * 3 + 2) % 8], _IND_SKIN[i % 6], Math.sin(t + i) * 0.01); }
+  // The ticket queue lines up along the pavement west of the marquee: it
+  // used to stand behind the doors' line, drawn over the marquee board.
+  if (open && Camera.zoom > 0.45) { const [qx, qy] = L.queue, n = premiere ? 0 : peak ? 8 : hr < 17 ? 3 : 5; for (let i = 0; i < n; i++) _indPerson(F, qx - 2.8 - Math.floor(i / 2) * 0.45, qy + 0.45 - (i % 2) * 0.3, _IND_SHIRT[(i * 3 + 2) % 8], _IND_SKIN[i % 6], Math.sin(t + i) * 0.01); }
   if (premiere) { for (let i = 0; i < 6; i++) { const sx = (i % 2 ? 1 : -1) * (1.4 + Math.floor(i / 2) * 0.5); _indPerson(F, sx, -4.0, '#202024', _IND_SKIN[(i + 2) % 6]); if (Math.sin(t * 9 + i * 2.7) > 0.93) _indGlowAt(F, sx, -4.0, 1.4, 0.6, '255,255,255', 0.9); }
     const u = (t / 10) % 1; _indPerson(F, 0, -4.6 + u * 1.0, '#c8a040', _IND_SKIN[1]); }
   if (on && night) L.lamps.forEach(([x, y, z]) => { _indGlowAt(F, x, y, 0, 2.2, '255,236,190', 0.25); _indGlowAt(F, x, y, z, 0.3, '255,240,200', 0.9); });
@@ -11192,13 +11211,13 @@ const _indApArt = _homeBlock('mixed', (F, e, t, L, on, hr, night) => {
   (L.ground || []).forEach(w => _indWin(P, w, on && night ? '#ffe0a8' : on ? 'rgba(200,220,230,0.6)' : '#141418'));
   L.lobby.forEach(w => _indWin(P, w, on ? (night ? '#ffe2a8' : 'rgba(220,235,240,0.8)') : '#141418'));
   _civText(F, L.canopy, 'MAPLE COURT', on && night ? '#ffe9b8' : '#f4f0e6');
-  L.balconies.forEach(([x, y, z], i) => { if (on && hr >= 17 && hr < 22 && _cmFrac(i + (e.col || 0) * 3) > 0.5) _indPerson(F, x + 0.4, y, _IND_SHIRT[(i * 3 + 2) % 8], _IND_SKIN[i % 6]); });
+  L.balconies.forEach(([x, y, z], i) => { if (on && hr >= 17 && hr < 22 && _cmFrac(i + (e.col || 0) * 3) > 0.5) _indPersonUp(F, x + 0.4, y, z, _IND_SHIRT[(i * 3 + 2) % 8], _IND_SKIN[i % 6]); });
   if (on && night) _indGlowAt(F, 0, L.lobby[0][2] - 0.6, 0.5, 1.6, '255,224,170', 0.3);
 });
 const _indBwArt = _homeBlock('young', (F, e, t, L, on, hr, night) => {
   const { P } = F;
   _indWin(P, L.lobby, on ? (night ? 'rgba(255,236,200,0.9)' : 'rgba(215,235,245,0.75)') : '#141418');
-  L.balconies.forEach(([x, y, z], i) => { if (on && (hr >= 18 || hr < 1) && _cmFrac(i * 2 + (e.col || 0)) > 0.45) _indPerson(F, x + (i % 2 ? 0.8 : -0.8), y, _IND_SHIRT[(i * 3 + 5) % 8], _IND_SKIN[(i + 2) % 6]); });
+  L.balconies.forEach(([x, y, z], i) => { if (on && (hr >= 18 || hr < 1) && _cmFrac(i * 2 + (e.col || 0)) > 0.45) _indPersonUp(F, x + (i % 2 ? 0.8 : -0.8), y, z, _IND_SHIRT[(i * 3 + 5) % 8], _IND_SKIN[(i + 2) % 6]); });
   if (on && night) _indGlowAt(F, -0.8, L.lobby[2] - 0.5, 0.4, 2.0, '255,236,200', 0.3);
 });
 const _indFlArt = _homeBlock('wfh', (F, e, t, L, on, hr, night) => {
@@ -11212,7 +11231,6 @@ const _indWbArt = _homeBlock('family', (F, e, t, L, on, hr, night) => {
   const { P } = F;
   L.dormers.forEach((w, i) => { if (on && night && hr < 22 && _cmFrac(i * 5 + (e.col || 0)) > 0.4) _indWin(P, w, '#ffd890'); });
   _civText(F, L.plaque, 'WILLOWBANK', '#e8d8b0');
-  { const [x, y] = L.court; if (hr >= 7 && hr < 9 || hr >= 15 && hr < 19) for (let i = 0; i < 3; i++) { const u = (t * 0.05 + i / 3) % 1; _indPerson(F, x - 1.4 + u * 2.8, y - 0.8 + (i % 2) * 1.4, _IND_SHIRT[(i * 3 + 4) % 8], _IND_SKIN[(i + 1) % 6], Math.abs(Math.sin(t * 6 + i)) * 0.04); } }
   if (on && night) _indGlowAt(F, 0, L.arch[2], 1.6, 1.6, '255,214,150', 0.3);
 });
 // Fernhill Public School: on the timetable (as DemandCurves.school): buses

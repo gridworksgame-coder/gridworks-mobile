@@ -768,10 +768,11 @@ const WeatherEventSystem = (() => {
 
   // `label` names it something other than its type (SeasonalEvents' Ice
   // Storm is a cold snap underneath); it is kept with the event and saved.
-  function triggerEvent(type, label) {
+  // `planned`: the length the forecast gave it (EventSystem plans ahead).
+  function triggerEvent(type, label, planned) {
     const ev = WEATHER_EVENTS.find(e => e.type === type);
     if (!ev) return;
-    const dur = ev.duration();
+    const dur = planned > 0 ? planned : ev.duration();
     _activeEvent = { type, endTime: _gameTime + dur, dur };
     if (label) _activeEvent.label = label;
     _activeEvent.notifId = _pushCard(type, label);
@@ -935,7 +936,6 @@ const TurbineIcing = (() => {
 })();
 
 const EventSystem = (() => {
-  let nextEvent   = 600;   // 10 min before first possible event
   let lastHour    = -1;
   let warnedPeak  = false;
   let gameElapsed = 0;
@@ -995,9 +995,6 @@ const EventSystem = (() => {
       } },
   ];
 
-  let nextRain = (600 + Math.random() * 600) * FREQ_SCALE; // 10-20 min before first rainstorm
-  let nextRainfall = (300 + Math.random() * 300) * FREQ_SCALE; // 5-10 min before first rainfall
-
   // Cold enough for precipitation to fall as snow: the middle of the cold
   // half of the year (never with seasons off, where warmth is 0).
   const _snowSeason = () => typeof Seasons !== 'undefined' && Seasons.warmth() < -0.45;
@@ -1005,30 +1002,142 @@ const EventSystem = (() => {
   // few minutes its heat wave lasts.
   const _rainHeld = () => typeof SeasonalEvents !== 'undefined' && SeasonalEvents.holdsOffRain();
 
-  function tickRain(dt, totalWs) {
-    nextRain -= dt;
-    if (nextRain <= 0 && totalWs >= 2000) {
-      if (WeatherEventSystem.getActiveEvent() || _rainHeld()) {
-        nextRain = 120; // something else is active — try again shortly
-      } else {
+  // ── Planning ahead: the weather forecast ─────────────────────────
+  // The three streams (events, rainstorms, rainfall) used to roll each event
+  // the moment its countdown ran out. They are now planned ahead instead, by
+  // the same rules, odds and gaps, as far as the player's Monitoring Station
+  // can see (forecastDays: MK1 a day, MK2 three), and what was planned is
+  // what comes: the forecast is the schedule. With no station the horizon is
+  // nil and each event is planned the moment it is due, exactly as before.
+  //
+  // `at`/`f*` are in this module's game seconds (gameElapsed). A step due in
+  // the future is judged at its own hour and season (DayNight.peek); what the
+  // grid is like (its power, its turbines, its smog) is judged as it is now.
+  // Whatever was planned, once planned, stays planned: building a bigger grid
+  // or a station changes what is planned after it, not before.
+  //
+  // The forecast gives each event a chance, and keeps itself honest: beside
+  // an event forecast at p it now and then lists a false alarm at the same p
+  // (with odds (1-p)/p), so of everything ever shown at 80%, four in five
+  // come. As one draws near (the last FIRM_S) its chance slides to what it
+  // really is: 100%, or nothing, and a false alarm drops off the list.
+  // False alarms never fire and take nothing from the real weather.
+  const DAY_S  = () => DayNight.secondsPerGameHour() * 24;
+  const FIRM_S = () => DayNight.secondsPerGameHour() * 6;
+  let fMain = 600, fRain = (600 + Math.random() * 600) * FREQ_SCALE, fRainfall = (300 + Math.random() * 300) * FREQ_SCALE;
+  let busyUntil = 0;        // when the last event planned so far is over
+  let plan = [];            // { at, id, dur, p, ghost? }, by `at`
+  const _gapMain = () => (480 + Math.random() * 480) * FREQ_SCALE;  // 8-16 min between attempts
+
+  function forecastDays() {
+    if (typeof hasActiveMonitor2 === 'function' && hasActiveMonitor2()) return 3;
+    if (typeof hasActiveMonitor === 'function' && hasActiveMonitor()) return 1;
+    return 0;
+  }
+  const _durOf = id => { const d = WeatherEventSystem.WEATHER_EVENTS.find(e => e.type === id); return d ? d.duration() : 240; };
+  // The live event's end, in our seconds (an event something else started counts too).
+  function _liveEnd() {
+    const a = WeatherEventSystem.getActiveEvent();
+    return a ? gameElapsed + Math.max(0, a.endTime - WeatherEventSystem.getGameTime()) : 0;
+  }
+  // Something is (or will be) blowing at t: the next event waits for it.
+  const _busyAt = t => t < Math.max(busyUntil, _liveEnd());
+
+  const _overlaps = (a, at, dur) => a.at < at + dur && at < a.at + a.dur;
+  function _push(at, id, ahead, totalWs) {
+    const dur = DayNight.peek(Math.max(0, ahead), () => _durOf(id));     // fog's length hangs on the hour it rolls in
+    const p = Math.round((0.5 + Math.random() * 0.45) * 20) / 20;
+    // A real event never shares its sky with a false alarm.
+    plan = plan.filter(q => !q.ghost || !_overlaps(q, at, dur));
+    plan.push({ at, id, dur, p });
+    busyUntil = Math.max(busyUntil, at + dur);
+    // The false alarm, somewhere in the day after it, of whatever might come then.
+    if (Math.random() < (1 - p) / p) {
+      const gt = at + dur + DAY_S() * (0.15 + Math.random() * 0.5), gAhead = gt - gameElapsed;
+      const kinds = _eligible(gt, gAhead, totalWs, true).map(e => e.id);
+      if (totalWs >= 500) kinds.push('rainfall');
+      if (totalWs >= 2000) kinds.push('rainstorm');
+      if (kinds.length) {
+        const snow = DayNight.peek(gAhead, _snowSeason);
+        let g = kinds[Math.floor(Math.random() * kinds.length)];
+        if (snow) g = g === 'rainfall' ? 'snowfall' : g === 'rainstorm' ? 'blizzard' : g;
+        const gd = DayNight.peek(gAhead, () => _durOf(g));
+        if (!plan.some(q => _overlaps(q, gt, gd))) plan.push({ at: gt, id: g, dur: gd, p, ghost: true });
+      }
+    }
+    plan.sort((a, b) => a.at - b.at);
+  }
+
+  // The event types that could come at t (`ahead` from now), as the old roll
+  // judged them. `loose`: for a false alarm, skip the cooldowns.
+  function _eligible(t, ahead, totalWs, loose) {
+    const early = totalWs <= 1500;
+    return DayNight.peek(Math.max(0, ahead), () => EVENTS.filter(ev => {
+      if (early && ev.minWs > 0) return false;
+      if (totalWs < ev.minWs) return false;
+      if (ev.when && !ev.when()) return false;
+      if (loose) return true;
+      if ((_lastFired[ev.id] || 0) + ev.cooldown > t) return false;
+      // Block if the opposing event fired recently (no heatwave right after coldsnap)
+      if (ev.opposes && (_lastFired[ev.opposes] || 0) + ev.cooldown > t) return false;
+      return true;
+    }));
+  }
+
+  // Plan every step due before `limit`. A step that cannot be judged yet
+  // (the grid too small for it so far) is left where it is, to be tried
+  // again each tick once it is due, as the old countdowns were.
+  function _planUntil(limit, totalWs) {
+    const stalled = new Set();
+    for (let guard = 0; guard < 400; guard++) {
+      let t = Infinity, s = null;
+      if (!stalled.has('main') && fMain < t)         { t = fMain; s = 'main'; }
+      if (!stalled.has('rain') && fRain < t)         { t = fRain; s = 'rain'; }
+      if (!stalled.has('fall') && fRainfall < t)     { t = fRainfall; s = 'fall'; }
+      if (!s || t > limit) return;
+      const ahead = t - gameElapsed, busy = _busyAt(t);
+      if (s === 'main') {
+        // Below 1.5 kW only events with no power requirement (minWs 0) may
+        // roll. The countdown only restarts once one fires, so the rest still
+        // get their turn the moment the grid gets there, as before.
+        const early = totalWs <= 1500;
+        // Never fire while another event is already running
+        const eligible = busy ? [] : _eligible(t, ahead, totalWs, false);
+        if (eligible.length) {
+          const ev = eligible[Math.floor(Math.random() * eligible.length)];
+          _lastFired[ev.id] = t;
+          _push(t, ev.id, ahead, totalWs);
+          fMain = t + _gapMain();
+        } else if (early) stalled.add('main');
+        else fMain = t + _gapMain();
+      } else if (s === 'rain') {
+        if (totalWs < 2000) { stalled.add('rain'); continue; }
+        if (busy || DayNight.peek(Math.max(0, ahead), _rainHeld)) { fRain = t + 120; continue; } // something else is active — try again shortly
         // Cold enough to snow: the storm arrives as a blizzard, and the
         // next is never far off while winter lasts.
-        const snowing = _snowSeason();
-        WeatherEventSystem.triggerEvent(snowing ? 'blizzard' : 'rainstorm');
-        nextRain = (snowing ? 600 + Math.random() * 1500 : 720 + Math.random() * 4800) * FREQ_SCALE; // 12-92 min until next rainstorm (12-44 in winter)
+        const snowing = DayNight.peek(Math.max(0, ahead), _snowSeason);
+        _push(t, snowing ? 'blizzard' : 'rainstorm', ahead, totalWs);
+        fRain = t + (snowing ? 600 + Math.random() * 1500 : 720 + Math.random() * 4800) * FREQ_SCALE; // 12-92 min until next rainstorm (12-44 in winter)
+      } else {
+        if (totalWs < 500) { stalled.add('fall'); continue; }
+        if (busy || DayNight.peek(Math.max(0, ahead), _rainHeld)) { fRainfall = t + 90; continue; } // something else is active — try again shortly
+        _push(t, DayNight.peek(Math.max(0, ahead), _snowSeason) ? 'snowfall' : 'rainfall', ahead, totalWs);
+        fRainfall = t + (420 + Math.random() * 1200) * FREQ_SCALE; // 7-27 min until next rainfall
       }
     }
   }
 
-  function tickRainfall(dt, totalWs) {
-    nextRainfall -= dt;
-    if (nextRainfall <= 0 && totalWs >= 500) {
-      if (WeatherEventSystem.getActiveEvent() || _rainHeld()) {
-        nextRainfall = 90; // something else is active — try again shortly
-      } else {
-        WeatherEventSystem.triggerEvent(_snowSeason() ? 'snowfall' : 'rainfall');
-        nextRainfall = (420 + Math.random() * 1200) * FREQ_SCALE; // 7-27 min until next rainfall
-      }
+  // Everything planned that is now due: the real ones come; a false alarm
+  // just goes. One that finds the sky taken after all (something outside
+  // this schedule started an event, or a Dry Spell is holding off the rain)
+  // does not come.
+  function _fireDue() {
+    while (plan.length && plan[0].at <= gameElapsed) {
+      const q = plan.shift();
+      if (q.ghost) continue;
+      if (WeatherEventSystem.getActiveEvent()) continue;
+      if (/^(rain|snow|blizzard)/.test(q.id) && _rainHeld()) continue;
+      WeatherEventSystem.triggerEvent(q.id, undefined, q.dur);
     }
   }
 
@@ -1036,7 +1145,13 @@ const EventSystem = (() => {
     tick(dt, totalWs, totalGenerated) {
       gameElapsed += dt;
       WeatherEventSystem.tick(dt, totalWs);
-      if (totalGenerated < 2) return;
+      // A dead grid holds the weather where it is (the countdowns used to
+      // stop), so what is planned slides back with it.
+      if (totalGenerated < 2) {
+        fMain += dt; fRain += dt; fRainfall += dt; busyUntil += dt;
+        for (const q of plan) q.at += dt;
+        return;
+      }
 
       const hour = DayNight.hour();
       if (hour >= 16.5 && hour < 17 && !warnedPeak && lastHour < 16.5) {
@@ -1049,37 +1164,10 @@ const EventSystem = (() => {
       if (hour < 16) warnedPeak = false;
       lastHour = hour;
 
-      nextEvent -= dt;
-      // Below 1.5 kW only events with no power requirement (minWs 0) may
-      // roll. The countdown only restarts once one fires, so the rest still
-      // get their turn the moment the grid gets there, as before.
-      const early = totalWs <= 1500;
-      if (nextEvent <= 0) {
-        let fired = false;
-        // Never fire while another event is already running
-        if (!WeatherEventSystem.getActiveEvent()) {
-          const eligible = EVENTS.filter(ev => {
-            if (early && ev.minWs > 0) return false;
-            if (totalWs < ev.minWs) return false;
-            if (ev.when && !ev.when()) return false;
-            // Per-type cooldown
-            if ((_lastFired[ev.id] || 0) + ev.cooldown > gameElapsed) return false;
-            // Block if the opposing event fired recently (no heatwave right after coldsnap)
-            if (ev.opposes && (_lastFired[ev.opposes] || 0) + ev.cooldown > gameElapsed) return false;
-            return true;
-          });
-          if (eligible.length) {
-            const ev = eligible[Math.floor(Math.random() * eligible.length)];
-            _lastFired[ev.id] = gameElapsed;
-            WeatherEventSystem.triggerEvent(ev.id);
-            fired = true;
-          }
-        }
-        if (!early || fired) nextEvent = (480 + Math.random() * 480) * FREQ_SCALE;  // 8-16 min between attempts
-      }
-
-      tickRain(dt, totalWs);
-      tickRainfall(dt, totalWs);
+      // Plan as far ahead as the station sees (nothing ahead without one:
+      // each event is planned as it falls due), then bring what is due.
+      _planUntil(gameElapsed + forecastDays() * DAY_S(), totalWs);
+      _fireDue();
     },
 
     // The countdowns go in the save. They used to live only here, so every
@@ -1087,23 +1175,49 @@ const EventSystem = (() => {
     // rainstorm is deliberately early (12.5–25 min) where later ones are
     // 15–115 min apart, so a city played in sessions got a rainstorm, and
     // its lightning, about three times as often as intended.
+    // What the WEATHER panel's forecast shows: how many days ahead the
+    // station sees, and each event planned in that time, with when it starts
+    // (seconds from now), how long it lasts and the chance given it.
+    forecastDays,
+    forecast() {
+      const days = forecastDays();
+      if (!days) return { days, items: [] };
+      const lim = gameElapsed + days * DAY_S(), firm = FIRM_S(), items = [];
+      for (const q of plan) {
+        if (q.at > lim) break;
+        const ahead = q.at - gameElapsed;
+        const k = Math.max(0, Math.min(1, 1 - ahead / firm));
+        const chance = q.p + ((q.ghost ? 0 : 1) - q.p) * k;
+        if (chance < 0.05) continue;
+        const def = WeatherEventSystem.WEATHER_EVENTS.find(e => e.type === q.id);
+        items.push({ id: q.id, ahead, dur: q.dur, chance: Math.round(chance * 20) / 20,
+                     label: def ? def.label : q.id, color: def ? def.color : '#6a8aa0' });
+      }
+      return { days, items };
+    },
     serialise() {
-      return { nextEvent, nextRain, nextRainfall, gameElapsed, lastFired: { ..._lastFired } };
+      return { nextEvent: fMain - gameElapsed, nextRain: fRain - gameElapsed, nextRainfall: fRainfall - gameElapsed,
+               gameElapsed, lastFired: { ..._lastFired },
+               plan: plan.map(q => ({ ...q })), busyUntil };
     },
     loadState(s) {
       for (const k of Object.keys(_lastFired)) delete _lastFired[k];
       if (s && typeof s.nextRain === 'number') {
-        nextEvent = s.nextEvent; nextRain = s.nextRain; nextRainfall = s.nextRainfall;
         gameElapsed = s.gameElapsed || 0;
+        fMain = gameElapsed + s.nextEvent; fRain = gameElapsed + s.nextRain; fRainfall = gameElapsed + s.nextRainfall;
         Object.assign(_lastFired, s.lastFired || {});
+        // The forecast already made (saves from before it had one plan afresh).
+        plan = Array.isArray(s.plan) ? s.plan.filter(q => q && typeof q.at === 'number' && q.id).map(q => ({ ...q })) : [];
+        busyUntil = typeof s.busyUntil === 'number' ? s.busyUntil : 0;
       } else {
         // A save from before these were kept: it is a city already under
         // way, so roll ordinary between-storm gaps rather than the early
         // first-storm ones.
-        nextEvent = (480 + Math.random() * 480) * FREQ_SCALE;
-        nextRain = (720 + Math.random() * 4800) * FREQ_SCALE;
-        nextRainfall = (420 + Math.random() * 1200) * FREQ_SCALE;
         gameElapsed = 0;
+        fMain = _gapMain();
+        fRain = (720 + Math.random() * 4800) * FREQ_SCALE;
+        fRainfall = (420 + Math.random() * 1200) * FREQ_SCALE;
+        plan = []; busyUntil = 0;
       }
       warnedPeak = false; lastHour = -1;
     },
