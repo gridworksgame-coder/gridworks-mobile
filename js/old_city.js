@@ -451,6 +451,11 @@ const OldCity = (() => {
   // laid down as a repeating pattern under the city.
   const GRASS_TILES = 12;           // tile edge, in world tiles
   let grassPat = null;
+  // The same tile after a shock front has been through: scorched ground,
+  // each tree burnt to a stump in a ring of ash (the trunk itself is drawn
+  // live, felled away from the blast). grassTrees: the tile's trees, in
+  // tiles from its corner.
+  let scorchPat = null, grassTrees = [];
   function _grassPattern(g) {
     if (grassPat) return grassPat;
     const px = GRASS_TILES * TILE;
@@ -466,25 +471,129 @@ const OldCity = (() => {
       gc.beginPath(); gc.ellipse(rnd() * px, rnd() * px, r, r * (0.5 + rnd() * 0.5), rnd() * 3, 0, 6.283); gc.fill();
     }
     gc.globalAlpha = 1;
+    // the bare ground, before the trees go on, for the scorched tile
+    const bare = document.createElement('canvas'); bare.width = bare.height = px;
+    bare.getContext('2d').drawImage(c, 0, 0);
     // trees and bushes from the game's own sprites, kept off the edges so
     // the tile repeats without seams
+    grassTrees = [];
     const saved = ctx, oh = DayNight.hour, od = DayNight.darkness, oz = Camera.zoom;
     DayNight.hour = () => 20.4; DayNight.darkness = () => 0.72; Camera.setZoom(1);
     ctx = gc;
     try {
       for (let i = 0; i < 26; i++) {
         const tc = 1 + Math.floor(rnd() * (GRASS_TILES - 2)), tr = 1 + Math.floor(rnd() * (GRASS_TILES - 2));
-        const e = new Entity(rnd() < 0.7 ? T.TREE : T.BUSH, tc, tr);
+        const bush = !(rnd() < 0.7);
+        const e = new Entity(bush ? T.BUSH : T.TREE, tc, tr);
+        grassTrees.push({ x: tc + 0.5, y: tr + 0.5, bush, s: 0.8 + Math.random() * 0.5, ph: Math.random() * 6.283 });
         try { renderEntityAt(e, tc * TILE, tr * TILE, 12.3); } catch (_e) {}
       }
     } finally { ctx = saved; DayNight.hour = oh; DayNight.darkness = od; Camera.setZoom(oz); }
     // the same archive tint as the city
-    const t = document.createElement('canvas'); t.width = t.height = px;
-    const tg = t.getContext('2d');
-    tg.filter = 'sepia(0.55) saturate(1.25) contrast(1.12) brightness(0.8)';
-    tg.drawImage(c, 0, 0);
-    grassPat = g.createPattern(t, 'repeat');
+    const tint = (src) => {
+      const t = document.createElement('canvas'); t.width = t.height = px;
+      const tg = t.getContext('2d');
+      tg.filter = 'sepia(0.55) saturate(1.25) contrast(1.12) brightness(0.8)';
+      tg.drawImage(src, 0, 0);
+      return g.createPattern(t, 'repeat');
+    };
+    grassPat = tint(c);
+    // Scorched: the bare ground darkened, drifts of grey ash, and where each
+    // tree stood a black burn ring with its stump.
+    const sc = document.createElement('canvas'); sc.width = sc.height = px;
+    const sg = sc.getContext('2d');
+    sg.drawImage(bare, 0, 0);
+    sg.fillStyle = 'rgba(22,14,8,0.62)'; sg.fillRect(0, 0, px, px);
+    const M = Math.random;
+    for (let i = 0; i < 70; i++) {
+      const r = (0.4 + M() * 1.3) * TILE;
+      sg.fillStyle = M() < 0.5 ? 'rgba(92,84,76,0.22)' : 'rgba(8,6,4,0.35)';
+      sg.beginPath(); sg.ellipse(M() * px, M() * px, r, r * (0.4 + M() * 0.5), M() * 3, 0, 6.283); sg.fill();
+    }
+    for (const tr of grassTrees) {
+      const X = tr.x * TILE, Y = tr.y * TILE, r = TILE * (tr.bush ? 0.45 : 0.7) * tr.s;
+      const gr = sg.createRadialGradient(X, Y, 0, X, Y, r);
+      gr.addColorStop(0, 'rgba(6,4,3,0.9)'); gr.addColorStop(0.6, 'rgba(14,10,7,0.55)'); gr.addColorStop(1, 'rgba(14,10,7,0)');
+      sg.fillStyle = gr; sg.beginPath(); sg.arc(X, Y, r, 0, 6.283); sg.fill();
+      if (!tr.bush) {
+        sg.fillStyle = '#120c08'; sg.beginPath(); sg.arc(X, Y, TILE * 0.12 * tr.s, 0, 6.283); sg.fill();
+        sg.fillStyle = 'rgba(120,90,60,0.5)'; sg.beginPath(); sg.arc(X - TILE * 0.03, Y - TILE * 0.03, TILE * 0.05 * tr.s, 0, 6.283); sg.fill();
+      }
+    }
+    scorchPat = tint(sc);
     return grassPat;
+  }
+
+  // The countryside the fronts have been through: scorched inside each
+  // front's circle, every tree in it felled away from the blast that
+  // reached it first, and burning for a few seconds as the front passes.
+  // Drawn under the city bitmap, so trees under its lots stay hidden.
+  const TREE_BURN_S = 4.5;
+  function _drawBlastedCountryside(g, now, vw, vh) {
+    if (!scorchPat || !blastList.length) return;
+    const T_ = TILE, vx = Camera.x - 2 * T_, vy = Camera.y - 2 * T_, w = vw + 4 * T_, h = vh + 4 * T_;
+    let any = false;
+    for (const s of blastList) {
+      const f = _front(s, now);
+      if (f <= 0) continue;
+      any = true;
+      g.save();
+      g.beginPath(); g.arc(s.c * T_, s.r * T_, f * T_, 0, 6.283); g.clip();
+      g.fillStyle = scorchPat; g.fillRect(vx, vy, w, h);
+      g.restore();
+    }
+    if (!any) return;
+    const P = GRASS_TILES * T_;
+    const burning = [];
+    g.lineCap = 'round';
+    for (let ky = Math.floor(vy / P); ky * P < vy + h; ky++) {
+      for (let kx = Math.floor(vx / P); kx * P < vx + w; kx++) {
+        for (const t of grassTrees) {
+          const wx = kx * P + t.x * T_, wy = ky * P + t.y * T_;
+          if (wx < vx || wy < vy || wx > vx + w || wy > vy + h) continue;
+          const tx = wx / T_, ty = wy / T_;
+          let at = Infinity, ang = 0;
+          for (const s of blastList) {
+            const d = Math.hypot(tx - s.c, ty - s.r);
+            if (d > s.reach) continue;
+            const a = s.at + d / s.speed;
+            if (a < at) { at = a; ang = Math.atan2(ty - s.r, tx - s.c); }
+          }
+          if (!(now >= at)) continue;
+          if (!t.bush) {
+            // The trunk, blown flat away from the blast, its crown burnt
+            // to a black tangle at the far end.
+            const L = T_ * 1.15 * t.s, ex = wx + Math.cos(ang) * L, ey = wy + Math.sin(ang) * L;
+            g.strokeStyle = '#140d08'; g.lineWidth = T_ * 0.16 * t.s;
+            g.beginPath(); g.moveTo(wx, wy); g.lineTo(ex, ey); g.stroke();
+            g.fillStyle = 'rgba(10,7,5,0.85)';
+            g.beginPath(); g.ellipse(ex, ey, T_ * 0.42 * t.s, T_ * 0.3 * t.s, ang, 0, 6.283); g.fill();
+          }
+          if (now - at < TREE_BURN_S) burning.push(wx, wy, now - at, t.s, t.ph, t.bush ? 1 : 0, ang);
+        }
+      }
+    }
+    if (!burning.length) return;
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < burning.length; i += 7) {
+      const wx = burning[i], wy = burning[i + 1], age = burning[i + 2], s = burning[i + 3], ph = burning[i + 4], bush = burning[i + 5], ang = burning[i + 6];
+      const fade = 1 - age / TREE_BURN_S;
+      const fl = 0.6 + 0.4 * Math.sin(now * 12 + ph) * Math.sin(now * 7.7 + ph * 3);
+      // the fire sits on the fallen crown
+      const off = bush ? 0 : T_ * 1.15 * s;
+      const X = wx + Math.cos(ang) * off, Y = wy + Math.sin(ang) * off;
+      const r = T_ * (bush ? 0.7 : 1.1) * s * (0.7 + 0.3 * fl) * Math.min(1, 0.4 + age * 2);
+      g.globalAlpha = 0.85 * fl * fade;
+      g.drawImage(FIRE(), X - r, Y - r, r * 2, r * 2);
+      // the flash as the front takes it
+      if (age < 0.25) {
+        const k = 1 - age / 0.25, pr = T_ * 1.4 * s;
+        g.globalAlpha = 0.9 * k;
+        g.drawImage(FIRE(), wx - pr, wy - pr, pr * 2, pr * 2);
+      }
+    }
+    g.globalAlpha = 1;
+    g.restore();
   }
 
   // ── Traffic ─────────────────────────────────────────────────────
@@ -643,6 +752,7 @@ const OldCity = (() => {
     g.fillStyle = _grassPattern(g);
     const vw = innerWidth / z, vh = innerHeight / z;
     g.fillRect(Camera.x - 2 * TILE, Camera.y - 2 * TILE, vw + 4 * TILE, vh + 4 * TILE);
+    _drawBlastedCountryside(g, now, vw, vh);
     g.drawImage(bmp, wx, wy, (MX1 - MX0) * TILE, (MY1 - MY0) * TILE);
 
     // Ruins, as the fronts reach them.
@@ -894,7 +1004,7 @@ const OldCity = (() => {
   }
 
   function peopleAlive() { return people.reduce((n, p) => n + (p.alive ? 1 : 0), 0); }
-  function reset() { grassPat = null; bmp = null; bctx = null; buildings = []; portals = []; people = []; cars = []; planes = []; lamps = []; blastList = []; baked = false; }
+  function reset() { grassPat = null; scorchPat = null; grassTrees = []; bmp = null; bctx = null; buildings = []; portals = []; people = []; cars = []; planes = []; lamps = []; blastList = []; baked = false; }
 
   // Debug: buildings still standing (not ruined) — should only ever be City Hall.
   function survivors() { return buildings.filter(b => !b.burnt).map(b => ({ type: b.e.type, sub: b.e.commercialSubtype || null, x: b.x, y: b.y, hitAt: b.hitAt, survives: !!b.survives })); }
