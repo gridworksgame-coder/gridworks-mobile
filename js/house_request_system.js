@@ -168,6 +168,13 @@ const HouseRequestSystem = (() => {
   // while some residential zone has CORNER_STORE_MIN_HOMES homes and room
   // under the cap.
   const CORNER_STORE_MIN_HOMES = 6;
+  // At weight 24 among some 800 of ordinary families (and the rare types'
+  // pity on top) a store came about one home request in forty: a town well
+  // into the fuel era with two neighbourhoods of 9 and 17 homes had never
+  // been offered one (Pierce). Weighted up, and like the rare types it is
+  // also made due once it has been passed over this many requests in a row
+  // while wanted (the streak is kept in _rareMissStreak, which is saved).
+  const CORNER_STORE_PITY = 6;
   const cornerStoreWanted = () => {
     const rects = ZoneSystem.getZoneRects?.('residential') || [];
     return rects.some(rect => {
@@ -542,7 +549,7 @@ const HouseRequestSystem = (() => {
     // Used to arrive on its own as a park (park_request_system.js); now it
     // asks to be connected like any other customer. Not `rare`: a
     // neighbourhood takes two, and an accepted rare type drops to weight 1.
-    { name: 'Corner Store', upfront: 7000, fee: 9, demandMult: 1.0, subtype: 'cornerstore', width: 2, height: 2, weight: 24,
+    { name: 'Corner Store', upfront: 7000, fee: 9, demandMult: 1.0, subtype: 'cornerstore', width: 2, height: 2, weight: 60,
       unlock: cornerStoreWanted },
 
     // Post-geothermal civic. Big daytime load (see the `school` curve in
@@ -1402,8 +1409,10 @@ const HouseRequestSystem = (() => {
     // on it: the Progress panel's countdown ran out and nobody came (Pierce).
     // It falls back to an ordinary household instead.
     let fam = null, fp = null, locs = null;
+    const store = pool.find(f => f.subtype === 'cornerstore') || null;
+    const storeDue = !!store && (_rareMissStreak.cornerstore || 0) >= CORNER_STORE_PITY;
     for (let attempt = 0; attempt < 2 && !locs; attempt++) {
-      fam = _pickWithPity(attempt ? pool.filter(f => !CIVIC_PER_ZONE[f.subtype]) : pool);
+      fam = !attempt && storeDue ? store : _pickWithPity(attempt ? pool.filter(f => !CIVIC_PER_ZONE[f.subtype]) : pool);
       if (!fam) return;
       if (CIVIC_PER_ZONE[fam.subtype] && [...pending, ...backlog].some(r => r.subtype === fam.subtype)) continue;
       fp = _famFootprint(fam);
@@ -1414,6 +1423,9 @@ const HouseRequestSystem = (() => {
       if (CIVIC_PER_ZONE[fam.subtype]) { l = l.filter(x => _civicSiteAllowed(x, fp, fam.subtype)); if (!l.length) continue; }
       locs = l;
     }
+    // The store's streak: reset when it is offered, counted up while it is
+    // wanted and something else is.
+    if (store && locs) _rareMissStreak.cornerstore = fam === store ? 0 : (_rareMissStreak.cornerstore || 0) + 1;
     if (!locs) return;
 
     // The upfront is paid TO the player. It used to rise ~8% per property

@@ -1755,9 +1755,40 @@ function _wasteMsg(pct, wasteNoun, e) {
       ? `${wasteNoun} full: stopped. Its Spent Fuel Pool is not keeping up (full or unpowered). Click to jump there`
       : `${wasteNoun} ${Math.floor(pct)}% full: its Spent Fuel Pool is not keeping up (full or unpowered). Click to jump there`;
   }
+  // Every waste truck is on the far side of water from it: no truck sent
+  // there will arrive, so say what will fix it.
+  if (e && _wasteNeedsBridge(e)) {
+    return pct >= 100
+      ? `${wasteNoun} full: stopped. No waste truck can reach it: it is across water with no bridge. Build a Bridge so trucks can drive over. Click to jump there`
+      : `${wasteNoun} ${Math.floor(pct)}% full, and no waste truck can reach it: it is across water with no bridge. Build a Bridge so trucks can drive over. Click to jump there`;
+  }
   return pct >= 100
     ? `${wasteNoun} full: stopped until a truck hauls it away. Click to jump there`
     : `${wasteNoun} ${Math.floor(pct)}% full: send a truck before it stops. Click to jump there`;
+}
+
+// Whether water is all that keeps the waste trucks from e: none of them
+// (the first few, Haulers aside, which never carry waste) can drive to it,
+// and at least one could over a bridge. The card's text is refreshed every
+// tick, so the answer is kept on the building until something is built or
+// pulled down, and asked again at most every few seconds.
+const WASTE_BRIDGE_RECHECK_MS = 4000;
+function _wasteNeedsBridge(e) {
+  if (typeof TruckRouting === 'undefined' || !TruckRouting.landReachable || !TruckRouting.acrossWater) return false;
+  const topo = EntityRegistry.getDriveVersion ? EntityRegistry.getDriveVersion() : 0;
+  const c = e._bridgeHint, now = Date.now();
+  if (c && c.topo === topo && now - c.at < WASTE_BRIDGE_RECHECK_MS) return c.val;
+  let val = false, any = false, n = 0;
+  for (const t of EntityRegistry.getByType(T.TRUCK)) {
+    if (t._hauler) continue;
+    if (++n > 6) break;
+    TruckSystem.initWorldPos(t);
+    const fx = t._wx + TILE / 2, fy = t._wy + TILE * 1.5;
+    if (TruckRouting.landReachable(fx, fy, e)) { val = false; any = false; break; }
+    if (!any && TruckRouting.acrossWater(fx, fy, e)) { any = true; val = true; }
+  }
+  e._bridgeHint = { topo, at: now, val };
+  return val;
 }
 
 const BiofuelSystem = (() => {

@@ -1077,7 +1077,7 @@ const InspectionPanel = (() => {
         {
           type: T.AUTODISPATCH,
           name: 'Auto-Dispatch',
-          desc: "Give a truck a standing job; collect coal, oil or nuclear waste, or all of it, and it runs the round on its own: drives to whichever source is backing up past 85%, loads, delivers to the matching processing facility, and detours for fuel when the tank won't cover the trip. Several automated trucks split the map between them rather than chasing the same building. Unlocks with Research MK3 once 15 waste-producing buildings are standing.",
+          desc: "Give a truck a standing job; collect coal, oil or nuclear waste, or all of it, and it runs the round on its own: drives to whichever source is backing up past 85%, loads, delivers to the matching processing facility, and detours for fuel when the tank won't cover the trip. Several automated trucks split the map between them rather than chasing the same building. Unlocks with Research MK3 once 12 waste-producing buildings are standing.",
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 unlocked' };

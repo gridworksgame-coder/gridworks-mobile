@@ -94,7 +94,7 @@ const solarPanelCount = () => EntityRegistry.getByType(T.SOLAR).size + EntityReg
 // under a pipe crossing counts once) that unlock the Conveyor Splitter.
 const SPLITTER_BELT_TILES = 150;
 // Belt tiles on the map (same count) that unlock the Hauler.
-const HAULER_BELT_TILES = 500;
+const HAULER_BELT_TILES = 250;
 const beltTileCount = () => {
   let n = EntityRegistry.getByType(T.CONVEYOR).size;
   for (const t of [T.PIPE, T.UNDERGNDPIPE]) for (const p of EntityRegistry.getByType(t)) if (p._underConveyor) n++;
@@ -962,8 +962,8 @@ const Progression = (() => {
       // Gated on the scale of the problem it solves, not just on tech: hand
       // -dispatching trucks is fine for a handful of buildings and becomes
       // unmanageable at twenty, which is the point of automating it.
-      check: () => Progression.isUnlocked(T.RESEARCH3) && AutoHaulSystem.wasteBuildingCount() >= 15,
-      hint:  'Research MK3 unlocked · Have 15 waste-producing buildings standing',
+      check: () => Progression.isUnlocked(T.RESEARCH3) && AutoHaulSystem.wasteBuildingCount() >= 12,
+      hint:  'Research MK3 unlocked · Have 12 waste-producing buildings standing',
     },
     {
       // Unlocks with the Storage Container (500t mined): the same gate, so
@@ -2051,7 +2051,7 @@ const Progression = (() => {
       if (type === T.BLUEPRINT)      return EntityRegistry.getByType(T.RESEARCH3).size > 0 ? 1 : 0;
       if (type === T.AUTODISPATCH) {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
-        return Math.min(1, AutoHaulSystem.wasteBuildingCount() / 15);
+        return Math.min(1, AutoHaulSystem.wasteBuildingCount() / 12);
       }
       if (type === T.CONVEYOR)       return Math.min(1, CoalSystem.getTotalMined() / 500);
       if (type === T.UNDERGNDCONVEYOR) return Math.min(1, CoalSystem.getTotalMined() / 500);

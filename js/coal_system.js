@@ -77,6 +77,10 @@ const CoalSystem = (() => {
   // Coal-shortage card (syncShortageNotice): share of time starved, averaged
   // over STARVE_SMOOTH seconds, that raises it and that clears it.
   const STARVE_SMOOTH = 10, STARVE_ON = 0.2, STARVE_OFF = 0.05;
+  // And it has to stay short this long (seconds) before the card goes up:
+  // a generator just built, or waiting on its first belt of coal, or a mine
+  // that only hiccupped, raised it the moment the burst began.
+  const STARVE_HOLD = 60;
   let _starveAcc = 0;
 
   // Half of an MK2 mine's 6×6 footprint — enough that neither seam's mine
@@ -934,15 +938,20 @@ const CoalSystem = (() => {
       const k = Math.min(1, dt / STARVE_SMOOTH);
       for (const g of EntityRegistry.getByType(T.COALGENERATOR)) {
         const starved = g._cgState === 'starved' ? 1 : 0;
-        g._starveAvg = g._starveAvg === undefined ? starved : g._starveAvg + (starved - g._starveAvg) * k;
+        g._starveAvg = (g._starveAvg || 0) + (starved - (g._starveAvg || 0)) * k;
       }
       _starveAcc += dt;
       if (_starveAcc < 1 || typeof NotificationStack === 'undefined') return;
+      const step = _starveAcc;
       _starveAcc = 0;
       const short = [];
       for (const g of EntityRegistry.getByType(T.COALGENERATOR)) {
         const avg = g._starveAvg || 0;
-        g._coalShort = g._coalShort ? avg > STARVE_OFF : avg > STARVE_ON;
+        if (g._coalShort) g._coalShort = avg > STARVE_OFF;
+        else {
+          g._starveFor = avg > STARVE_ON ? (g._starveFor || 0) + step : 0;
+          g._coalShort = g._starveFor >= STARVE_HOLD;
+        }
         if (g._coalShort) short.push(g);
       }
       short.sort((a, b) => (b._starveAvg || 0) - (a._starveAvg || 0));

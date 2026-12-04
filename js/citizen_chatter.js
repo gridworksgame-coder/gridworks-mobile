@@ -916,6 +916,214 @@ const CitizenChatter = (() => {
     return (typeof EntityDefs !== 'undefined' && EntityDefs[e.type]?.label) || 'building';
   }
 
+  // ── The town's calendar events (SeasonalEvents) ────────────────────
+  // While one is on, everyone talks about it: the Spooky Night has the
+  // street on about costumes and fog, not the usual weather and small talk.
+  // By event id; 'res' for homes, 'work' for shops, works and civic
+  // buildings, 'gov' (optional) for the council and the national zone, which
+  // otherwise use 'work'. EVENT_DIALOGUES likewise, as two- or three-line
+  // exchanges. {city} and {co} as everywhere else.
+  const EVENT_LINES = {
+    springfair: {
+      res:  ["Off to the fair on the square!", "Kids want candyfloss for tea.", "I'll win you a goldfish, watch.", "Hook-a-duck, every year.", "Big wheel's lit up, look!", "The fair's in town!"],
+      work: ["Fair's brought the whole town out.", "Never sold so much lemonade.", "Busiest day since last year's fair.", "Stay open late, the fair's on."],
+      gov:  ["Fair licence signed off, finally.", "The Mayor's opening the fair at ten."],
+    },
+    exams: {
+      res:  ["Revision timetable's on the fridge.", "Shh, exams tomorrow.", "Library's open late, off you go.", "Flashcards everywhere in this house.", "No screens until after the exam!"],
+      work: ["Library's packed with students.", "Free coffee for anyone revising.", "Every desk's taken by a student."],
+      gov:  ["Exam halls booked till Friday.", "Results day's already on the calendar."],
+    },
+    planting: {
+      res:  ["Seed trays on every windowsill.", "Tractors out at dawn again.", "Veg patch is dug. Now we wait.", "The farms are going day and night."],
+      work: ["Planting season: all hands on deck.", "Greenhouse lights on round the clock.", "Seed order came in just in time.", "Get it in the ground before the rain."],
+    },
+    springclean: {
+      res:  ["Every cupboard's out on the lawn.", "Found my old roller skates!", "Washing machine hasn't stopped.", "Car boot sale pile is huge.", "Hoover's on its third bag.", "Windows have never been so clean."],
+      work: ["Sold out of bin bags.", "Cleaning aisle is empty.", "Everyone's after a skip."],
+    },
+    springfloods: {
+      res:  ["River's right up to the bridge.", "Sandbags at the back door.", "Moved everything upstairs, just in case.", "The park's a lake.", "Pumps running in the cellar."],
+      work: ["Water's lapping at the loading bay.", "Stock up off the floor, quick!", "Drains can't keep up with this."],
+      gov:  ["Flood wardens on every street.", "Sandbags at the depot, all free.", "River levels every hour, please."],
+    },
+    musicfest: {
+      res:  ["Can hear the bass from here!", "Headliner's on at nine.", "Wristband's on. Not taking it off.", "Kids won't be back till late.", "Every field in town's a campsite."],
+      work: ["Bars are three deep tonight.", "Festival crowd's cleaned us out.", "Sound check rattled the windows.", "Late licence tonight, everyone!"],
+      gov:  ["Noise complaints? It's the festival.", "Extra buses laid on for the festival."],
+    },
+    tourists: {
+      res:  ["Tourists everywhere, can't park.", "Holiday lets are all full.", "Asked for directions five times today.", "The beach is packed."],
+      work: ["No rooms left in {city}.", "Every table's booked tonight.", "Postcards sold out!", "Busiest summer we've had."],
+      gov:  ["Tourist office can't keep up.", "Visitors are up again this year."],
+    },
+    icecream: {
+      res:  ["Freezer's full of ice lollies.", "Fridge is running non-stop.", "Ice cream van's out again!", "Everything in the fridge is warm."],
+      work: ["Ice machine can't keep up.", "Freezers working flat out.", "Sold out of ice by lunch.", "Keep those cold doors shut!"],
+    },
+    midsummer: {
+      res:  ["Bonfire's going up on the green.", "Shortest night of the year!", "Street party's starting!", "Lights on till dawn tonight.", "Dancing round the bonfire later."],
+      work: ["Midsummer crowd's in!", "Open till sunrise tonight.", "Bonfire smoke's drifting in."],
+      gov:  ["Bonfire permits all signed.", "Fire crews standing by for the bonfires."],
+    },
+    dryspell: {
+      res:  ["Not a cloud all day.", "The lawn's gone brown.", "Water butt's bone dry.", "Hosepipe ban, I bet.", "Garden's crying out for rain.", "Ground's cracking in the heat."],
+      work: ["Water plant's running hot.", "Dust everywhere, it's so dry.", "Keep the hoses ready."],
+      gov:  ["Save water, please, residents.", "Fire risk is high, no barbecues."],
+    },
+    harvest: {
+      res:  ["Harvest supper at the hall tonight.", "Fresh bread from the bakery!", "Apples, apples, apples.", "Combine harvesters on the lanes."],
+      work: ["Harvest's in: all hands!", "Mill's running round the clock.", "Canning line hasn't stopped.", "Trucks of grain all day."],
+    },
+    backtoschool: {
+      res:  ["New shoes, new bag, new term.", "First day! Smile for the photo.", "Packed lunches are back.", "Uniform still too big. They'll grow."],
+      work: ["School shoes sold out.", "Every pencil case in town, gone.", "School run traffic, ugh."],
+      gov:  ["Every classroom's full this term.", "New term, new timetable."],
+    },
+    lanternnight: {
+      res:  ["Lanterns are going up!", "Make a wish on your lantern.", "Look at the sky, it's full of them!", "Lighting ours at dusk.", "Most beautiful night of the year."],
+      work: ["Lanterns sold out by noon.", "Everyone's outside watching the sky.", "Shutting early for the lanterns."],
+      gov:  ["Lantern launch from the square at dusk."],
+    },
+    spookynight: {
+      res:  ["Pumpkin's carved and on the step!", "Trick or treat!", "Who's that in the sheet?", "Kids are out in costume.", "Something's moving in that fog…", "Bowl of sweets by the door.", "Did you hear that?", "That house always does the best scares."],
+      work: ["Sold every pumpkin we had.", "Sweets aisle is empty!", "Fancy dress shop's cleaned out.", "Spooky night crowd's in."],
+      gov:  ["Spooky night: drive slowly, kids out.", "Council's haunted house opens at six."],
+    },
+    gales: {
+      res:  ["Bins are flying down the street!", "Fence panel's gone.", "Wind's howling in the chimney.", "Hold on to your hat!"],
+      work: ["Sign's swinging like mad.", "Tie everything down!", "Crane's grounded for the gales."],
+      gov:  ["Gale warning for the whole of {city}.", "Report fallen lines, don't touch them."],
+    },
+    blackfriday: {
+      res:  ["Queue's been there since six.", "Got the telly half price!", "Car parks are full already.", "I only went in for socks."],
+      work: ["Doors open, stand back!", "Tills haven't stopped all day.", "Stockroom's empty.", "Biggest sale day of the year."],
+    },
+    lights: {
+      res:  ["Our lights are better than next door's.", "Whole street's twinkling!", "Took three hours to put them up.", "One bulb out and the whole string goes.", "Kids love the lights."],
+      work: ["High street's glowing!", "Window display's all lit up.", "Fairy lights, sold out."],
+      gov:  ["Light switch-on at the square at six."],
+    },
+    shopping: {
+      res:  ["Still haven't bought a thing.", "Wrapping paper everywhere.", "Shops are mobbed.", "Last-minute presents, again."],
+      work: ["Queue's out the door!", "Gift wrap station's swamped.", "Late opening every night this week.", "Tills are on fire today."],
+    },
+    newyear: {
+      res:  ["Ten! Nine! Eight!", "Fireworks at midnight!", "Happy New Year!", "Party's on at ours.", "This year I'll go to the gym. Really."],
+      work: ["New Year crowd's in!", "Champagne's flying off the shelf.", "Open till dawn tonight."],
+      gov:  ["Fireworks from the town hall at midnight.", "Happy New Year, {city}!"],
+    },
+    icestorm: {
+      res:  ["Everything's coated in ice.", "Trees are cracking under the ice.", "Don't go out, it's glass.", "Hope the lines hold."],
+      work: ["Salt the steps, it's lethal.", "Ice on every power line.", "Shut early, too dangerous."],
+      gov:  ["Ice storm warning in force.", "Gritters out all night."],
+    },
+    skating: {
+      res:  ["Off to the rink!", "Fell over twice. Worth it.", "Hot chocolate at the carnival.", "Parade's coming down our street!"],
+      work: ["Skate hire's sold out.", "Carnival crowd's packed the place.", "Mulled cider by the gallon."],
+      gov:  ["Carnival parade route's closed to traffic."],
+    },
+  };
+  const EVENT_DIALOGUES = {
+    springfair: {
+      res:  [["Coming to the fair?", "Wouldn't miss it.", "Bags the dodgems."], ["Win anything?", "A goldfish.", "What do we feed it?"]],
+      work: [["Fair's packed!", "Stay open late, then."]],
+    },
+    exams: {
+      res:  [["Revised yet?", "Define revised.", "So no."], ["How did it go?", "Don't ask."]],
+      work: [["Library's full.", "Exam season. Every year."]],
+    },
+    planting: {
+      res:  [["Tractors at five a.m.?", "Planting season. Earplugs."]],
+      work: [["Seeds in yet?", "Half. Rain's coming.", "Go, go, go!"]],
+    },
+    springclean: {
+      res:  [["Is that your whole loft on the lawn?", "Spring clean. Want a lamp?"], ["Found my old diary.", "Read it?", "Burnt it."]],
+      work: [["Any bin bags left?", "Sold the last roll an hour ago."]],
+    },
+    springfloods: {
+      res:  [["Is the river still rising?", "Up to the second step.", "Sandbags, then."], ["Cellar's flooded.", "Ours too. Pumps are on."]],
+      work: [["Water's at the door!", "Lift the stock, now!"]],
+    },
+    musicfest: {
+      res:  [["Who's headlining?", "No idea. Going anyway."], ["Hear that bass?", "My teacups are dancing."]],
+      work: [["Bar's three deep!", "Pour faster!", "I am pouring faster!"]],
+    },
+    tourists: {
+      res:  [["Where's the beach?", "Follow everyone else."], ["Can't park anywhere.", "Tourist season. Walk."]],
+      work: [["Any rooms left?", "Not in the whole of {city}."]],
+    },
+    icecream: {
+      res:  [["Fridge is struggling.", "Mine's just humming at me."]],
+      work: [["Freezers holding?", "Just about.", "Keep the doors shut!"]],
+    },
+    midsummer: {
+      res:  [["Coming to the bonfire?", "Bringing marshmallows."], ["Shortest night of the year.", "So let's not waste it."]],
+      work: [["Open till dawn?", "Till the last one leaves."]],
+    },
+    dryspell: {
+      res:  [["Lawn's dead.", "Mine's crispy.", "Rain any day now."], ["Any rain today?", "Not a cloud.", "Again."]],
+      work: [["Water plant's running hot.", "Keep an eye on it."]],
+    },
+    harvest: {
+      res:  [["Harvest supper tonight?", "Bringing a pie."]],
+      work: [["How much is left in the fields?", "Last field today.", "Then a pint."]],
+    },
+    backtoschool: {
+      res:  [["First day?", "New shoes and everything."], ["Lunch packed?", "And the PE kit.", "Where's the PE kit?"]],
+      work: [["School shoes left?", "Only size thirteen."]],
+    },
+    lanternnight: {
+      res:  [["What did you wish for?", "Can't tell you.", "Go on."], ["Look at them all!", "The whole sky's glowing."]],
+      work: [["Any lanterns left?", "Sold the last one at noon."]],
+    },
+    spookynight: {
+      res:  [["Trick or treat!", "Here you go, little ghost."], ["What are you meant to be?", "A vampire.", "Terrifying."],
+             ["Did you hear that?", "Hear what?", "…Never mind."], ["Is that fog getting thicker?", "Let's walk faster."]],
+      work: [["Pumpkins left?", "Not one.", "Turnips?"], ["Sweets aisle?", "Empty. Every year."]],
+    },
+    gales: {
+      res:  [["Your bin's in my garden.", "Your fence is in mine."], ["Hear that wind?", "Lines'll be down by morning."]],
+      work: [["Sign's going to blow off.", "Tie it down!"]],
+    },
+    blackfriday: {
+      res:  [["What did you get?", "Things I didn't need.", "Half price, though."]],
+      work: [["How's the queue?", "Round the block.", "Open the doors!"]],
+    },
+    lights: {
+      res:  [["Your lights are on the blink.", "It's a feature."], ["Whole street's lit up.", "Except number nine.", "Every year."]],
+      work: [["Window looks great!", "Took me all night."]],
+    },
+    shopping: {
+      res:  [["Bought presents yet?", "Next week.", "It IS next week."]],
+      work: [["Gift wrap?", "Please.", "Join the queue."]],
+    },
+    newyear: {
+      res:  [["Any resolutions?", "Same as last year.", "So none."], ["Happy New Year!", "Not yet, two minutes!"]],
+      work: [["Busy night?", "Busiest of the year."]],
+    },
+    icestorm: {
+      res:  [["Careful, it's glass out there.", "Already fell. Twice."], ["Branch came down on the line.", "Lights are still on. So far."]],
+      work: [["Salt the steps?", "Done. Twice."]],
+    },
+    skating: {
+      res:  [["Coming skating?", "If you hold me up.", "Deal."]],
+      work: [["Skates left?", "Only size four.", "I'll squeeze."]],
+    },
+  };
+  // The calendar event on now (its id), or null.
+  function _eventNow() {
+    try { return typeof SeasonalEvents !== 'undefined' ? (SeasonalEvents.getLive()?.id || null) : null; } catch (_e) { return null; }
+  }
+  // An event's lines for this zone: homes say 'res', the rest 'work', the
+  // council and the national zone 'gov' where it has its own.
+  function _eventPool(set, zone) {
+    if (!set) return null;
+    if (zone === 'residential') return set.res;
+    if ((zone === 'government' || zone === 'national') && set.gov) return set.gov;
+    return set.work;
+  }
+
   // ── Short dialogues ────────────────────────────────────────────────
   // Now and then two people out in the zone talk to each other: a group
   // standing chatting (or a works crew on their break) takes turns, or two
@@ -1222,6 +1430,9 @@ const CitizenChatter = (() => {
     let ev = null;
     try { ev = typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getActiveEvent() : null; } catch (_e) {}
     if (ev && L.weather && L.weather[ev.type]) add(3.5, L.weather[ev.type]);
+    // A calendar event on today: the talk of the town.
+    const cal = _eventNow();
+    if (cal && !sombre) add(5, _eventPool(EVENT_LINES[cal], zone));
     try { if (typeof Seasons !== 'undefined' && L.season) add(1, L.season[Seasons.name()]); } catch (_e) {}
     const h = typeof DayNight !== 'undefined' ? DayNight.hour() : 12;
     if (h >= 6 && h < 9.5) add(1.2, L.morning);
@@ -1278,6 +1489,8 @@ const CitizenChatter = (() => {
     let ev = null;
     try { ev = typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getActiveEvent() : null; } catch (_e) {}
     if (ev && D.weather && DIALOGUE_WX[ev.type]) add(3.5, D.weather[DIALOGUE_WX[ev.type]]);
+    const cal = _eventNow();
+    if (cal && !near) add(5, _eventPool(EVENT_DIALOGUES[cal], zone));
     const h = typeof DayNight !== 'undefined' ? DayNight.hour() : 12;
     if (h >= 22 || h < 5) add(1.4, D.night);
     try {

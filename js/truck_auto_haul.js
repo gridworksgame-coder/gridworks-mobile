@@ -14,7 +14,7 @@
    the truck should go next; truck_dispatch.js remains the legs.
 
    Unlocking is Progression's job, not this module's: T.AUTODISPATCH is an
-   ordinary UNLOCK_DEFS entry (Research MK3 + 15 waste-producing buildings
+   ordinary UNLOCK_DEFS entry (Research MK3 + 12 waste-producing buildings
    standing), so it goes "ready" and waits for the player to confirm it at a
    Research Station like every other unlock. This file only ever READS
    Progression.isUnlocked — it must never flip the flag itself, which is what
