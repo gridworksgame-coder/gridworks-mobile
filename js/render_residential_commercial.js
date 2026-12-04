@@ -13901,6 +13901,9 @@ function renderIndustrial(e, px, py, t) {
     } else if (sub === 'machineshop') {
       // Precision Machine Shop — 8×5 contract machining works. Native size (see _renderMachineShop).
       _commNative(e, px, py, t, _renderMachineShop);
+    } else if (sub === 'cannery') {
+      // Saltwind Cannery — 6×4, industrial since 2026-12-04 (older ones stay commercial). Native size (see _renderCannery).
+      _commNative(e, px, py, t, _renderCannery);
     } else if (sub === 'fishhatchery') {
       // Fish Hatchery — 8×6 reservoir-shore hatchery. Native size (see _renderFishHatchery).
       _commNative(e, px, py, t, _renderFishHatchery);
@@ -28611,7 +28614,7 @@ function _renderHotSprings(e, px, py, W, H, t) {
   ctx.restore();
 }
 
-// ── Saltwind Cannery (6×4, commercial) ──
+// ── Saltwind Cannery (6×4, industrial; the older ones are commercial) ──
 // A teal tin shed under a sawtooth roof, a banded brick stack, and a water
 // tower built as a giant tin can. Every third day is a canning day
 // (DemandCurves.canneryRun): the bay door is up on a line of cans riding

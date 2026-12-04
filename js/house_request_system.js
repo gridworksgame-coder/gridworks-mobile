@@ -294,6 +294,9 @@ const HouseRequestSystem = (() => {
     // conveyors and fans add the daytime top end.
     { name: 'Tri-County Waste Disposal', subtype: 'wastefacility', upfront: 28000, fee: 36, minDraw: 25, peakDraw: 45, desc: '25–45 kW: compactors, pumps and the gas flare run around the clock', weight: 4, unlock: hasMk2PumpJack, rare: true },
     { name: 'Brick Works',            subtype: 'brickworks',   upfront: 30000, fee: 38,  minDraw: 45,  peakDraw: 60,  desc: '45–60 kW: kilns fire around the clock',  weight: 4, unlock: hasMk2CoalGen,  rare: true },
+    // Was a commercial property; offered as industrial from 2026-12-04 (the
+    // canneries already built stay commercial).
+    { name: 'Saltwind Cannery',       subtype: 'cannery',    upfront: 26000, fee: 30, minDraw: 10, peakDraw: 65, desc: '65 kW on canning days (every 3rd day, 06:00–18:00) · 10 kW cold store between runs', weight: 4, unlock: hasMk2, rare: true },
     { name: 'Plastics Plant',         subtype: 'plastics',     upfront: 36000, fee: 45,  minDraw: 55,  peakDraw: 75,  desc: '55–75 kW: polymer reactors and extruders', weight: 4, unlock: hasMk2FuelOil,  rare: true },
   ];
 
@@ -377,7 +380,6 @@ const HouseRequestSystem = (() => {
     // evening soak on geothermal ground, and a plant that runs one day in three.
     { name: 'Glasswing Nursery',       subtype: 'nursery',    upfront: 21000, fee: 26, minDraw: 4,  peakDraw: 30, desc: '30 kW of grow lamps all night · 4 kW on a clear day · up to 22 kW under heavy cloud', weight: 4, unlock: hasMk2, rare: true },
     { name: 'Emberstone Hot Springs',  subtype: 'hotsprings', upfront: 27000, fee: 32, minDraw: 8,  peakDraw: 34, desc: '34 kW evening peak 17:00–22:00 · 22 kW by day · 8 kW pumps overnight', weight: 4, unlock: () => hasMk2() && hasGeothermal(), rare: true },
-    { name: 'Saltwind Cannery',        subtype: 'cannery',    upfront: 26000, fee: 30, minDraw: 10, peakDraw: 65, desc: '65 kW on canning days (every 3rd day, 06:00–18:00) · 10 kW cold store between runs', weight: 4, unlock: hasMk2, rare: true },
     { name: 'Truck Stop Diner',        subtype: 'truckstop', upfront: 18000, fee: 22, peakDraw: 7, desc: '7 kW around the clock · rushes to 14 kW', weight: 4, unlock: hasMk2GasStation, rare: true },
   ];
 

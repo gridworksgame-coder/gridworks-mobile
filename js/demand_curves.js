@@ -525,6 +525,8 @@ const DemandCurves = (() => {
         const fn = CURVES[subtype] || CURVES.commercial_default;
         return fn(hour, steady);
       }
+      // The Saltwind Cannery is industrial now but keeps its canning-day curve.
+      if (entityType === T.INDUSTRIAL && subtype === 'cannery') return CURVES.cannery(hour, steady);
       // All other entities: use their static def value
       return null;
     },

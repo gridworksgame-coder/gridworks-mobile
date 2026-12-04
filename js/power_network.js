@@ -2185,6 +2185,7 @@ const PowerNetwork = (() => {
               // subtypes are exempt: their curve only covers closed hours and
               // the spike system deliberately drives them above base.
               if ((ty === T.UNIVERSITY || ty === T.TRANSPORTHUB || ty === T.NATIONALGOV || ty === T.FUSIONLAB || ty === T.AIRPORT || ty === T.MILITARYBASE || ty === T.LAUNCHCOMPLEX || ty === T.NATIONALGRID || ty === T.COMPANYHQ) ||
+                  ty === T.INDUSTRIAL ||   // a curve-driven industrial (the Saltwind Cannery)
                   ty === T.COMMERCIAL &&
                   !(typeof COMMERCIAL_SPIKES !== 'undefined' && COMMERCIAL_SPIKES[e.commercialSubtype])) {
                 _peakIsCeiling = true;

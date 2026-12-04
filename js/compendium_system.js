@@ -14,6 +14,9 @@ const CompendiumSystem = (() => {
   const _civicDiscovered    = new Set();
   const _parkDiscovered     = new Set();
   const _tierDiscovered     = new Set();   // 'budget' | 'mid' | 'premium' | 'luxury'
+  // The Saltwind Cannery moved to the industrial pool; the older commercial
+  // ones still count towards its (now industrial) compendium card.
+  const _subtypeKey = (bucket, sub) => sub === 'cannery' ? 'industrial:cannery' : `${bucket}:${sub}`;
   const _subtypeDiscovered  = new Set();   // `${bucket}:${subtype}` — bucket is 'house' | 'commercial' | 'industrial'
 
   function _scan() {
@@ -24,7 +27,7 @@ const CompendiumSystem = (() => {
       if (e.houseWealthTier) _tierDiscovered.add(e.houseWealthTier);
       if (e.commercialSubtype) _subtypeDiscovered.add(`house:${e.commercialSubtype}`);
     }
-    for (const e of EntityRegistry.getByType(T.COMMERCIAL))  if (e.fromRequest && e.commercialSubtype) _subtypeDiscovered.add(`commercial:${e.commercialSubtype}`);
+    for (const e of EntityRegistry.getByType(T.COMMERCIAL))  if (e.fromRequest && e.commercialSubtype) _subtypeDiscovered.add(_subtypeKey('commercial', e.commercialSubtype));
     for (const e of EntityRegistry.getByType(T.INDUSTRIAL))  if (e.fromRequest && e.commercialSubtype) _subtypeDiscovered.add(`industrial:${e.commercialSubtype}`);
   }
 
@@ -340,11 +343,11 @@ const CompendiumSystem = (() => {
     radio:         { label: 'WGRD 98.7 FM', icon: '📻', desc: 'A streamline-moderne radio studio under a red-and-white lattice mast.', use: 'Only 3–5 kW, around the clock. But the whole town listens: while the station is blacked out, every home and business loses 6 points of satisfaction until it is back on the air. Available from the start.', upfront: 6000, fee: 12 },
     nursery:       { label: 'Glasswing Nursery', icon: '🪴', desc: 'A palm-house dome between two glasshouse wings, with plant tables out front.', use: 'Its grow lamps light whenever there is not enough daylight: 30 kW all night, about 4 kW on a clear day, and up to 22 kW under heavy cloud, so it draws most exactly when solar makes least. Unlocked once Research Station MK2 is researched.', upfront: 21000, fee: 26 },
     hotsprings:    { label: 'Emberstone Hot Springs', icon: '♨️', desc: 'A timber bathhouse under a sweeping tiled roof, with rock pools, a waterfall and stone lanterns.', use: 'Pumps hold 8 kW overnight, about 22 kW through the day and a 34 kW evening peak from 17:00 to 22:00; open 07:00–23:00. Unlocked with Research MK2 once a Geothermal Turbine is built.', upfront: 27000, fee: 32 },
-    cannery:       { label: 'Saltwind Cannery', icon: '🥫', desc: 'A tin shed under a sawtooth roof, a brick stack and a water tower built as a giant can.', use: 'Every third day is a canning day: 65 kW from 06:00 to 18:00, with 30 kW of warm-up and clean-down either side. Between runs only the cold store draws, at 10 kW; the board on its wall counts down to the next run. Unlocked once Research Station MK2 is researched.', upfront: 26000, fee: 30 },
     bowling:       { label: 'Bowling Alley',    icon: '🎳', desc: 'A neon-lit bowling alley.', use: 'Afternoon leagues and a 24 kW evening peak, open 11:00–23:00. Unlocked once Research Station MK2 is researched.', upfront: 22000, fee: 26 },
     truckstop:     { label: 'Truck Stop Diner', icon: '🚛', desc: 'A chrome roadside diner with room for the rigs.', use: 'Open around the clock at 7 kW, with meal rushes spiking it to 14 kW. Unlocked with Research MK2 once a Gas Station is placed.', upfront: 18000, fee: 22 },
   };
   const INDUSTRIAL_DEFS = {
+    cannery:         { label: 'Saltwind Cannery', icon: '🥫', desc: 'A tin shed under a sawtooth roof, a brick stack and a water tower built as a giant can.', use: 'Every third day is a canning day: 65 kW from 06:00 to 18:00, with 30 kW of warm-up and clean-down either side. Between runs only the cold store draws, at 10 kW; the board on its wall counts down to the next run. Unlocked once Research Station MK2 is researched.', upfront: 26000, fee: 30 },
     steelfoundry: { label: 'Steel Foundry',        icon: '🏭', desc: 'A heavy industrial steel foundry.',            use: 'Draws power in heavy furnace cycles.', upfront: 25500, fee: 35 },
     coldstorage:  { label: 'Logistics Depot',      icon: '🧊', desc: 'A cross-dock distribution hub: chilled and dry halls, trucks backing into the docks, and a gantry working the container stacks.', use: 'Combines refrigeration with loading-dock activity; pays the largest connection fee of any mid-tier industrial customer.', upfront: 32250, fee: 27 },
     chemical:     { label: 'Solvent Works',        icon: '⚗️', desc: 'An industrial solvent and chemical processing plant.',      use: 'Draws power during the day and shuts down in the evening.', upfront: 29500, fee: 40 },
@@ -1145,7 +1148,7 @@ const CompendiumSystem = (() => {
       _civicDiscovered.clear();   (data.civic    || []).forEach(t => _civicDiscovered.add(t));
       _parkDiscovered.clear();    (data.parks    || []).forEach(t => _parkDiscovered.add(t));
       _tierDiscovered.clear();    (data.tiers    || []).forEach(t => _tierDiscovered.add(t));
-      _subtypeDiscovered.clear(); (data.subtypes || []).forEach(t => _subtypeDiscovered.add(t));
+      _subtypeDiscovered.clear(); (data.subtypes || []).forEach(t => _subtypeDiscovered.add(t === 'commercial:cannery' ? 'industrial:cannery' : t));
     },
   };
 })();
