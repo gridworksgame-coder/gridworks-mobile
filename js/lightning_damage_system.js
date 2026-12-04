@@ -4060,6 +4060,39 @@ const LightningDamageSystem = (() => {
     // billows read as glowing cotton rather than flame.
     if (L && fire > 0.02 && (detail || !crowd)) {
       const n = detail ? Math.max(crowd ? 3 : 4, Math.round((zoom > 0.8 ? 14 : 9) * q)) : 3;
+      // FireSim: the whole building's fire as one simulated flame (a fluid
+      // grid: fuel burning at the seats, hot gas rising, swirling and
+      // cooling), instead of a stack of sprite tongues. Falls back to the
+      // tongues below when the pool is full or the fire is tiny on screen.
+      let simDone = false;
+      if (_ffx && !crowd && detail && typeof FireSim !== 'undefined' && w * zoom >= 26) {
+        const spreadT = Math.min(1, 0.35 + age / 25);
+        const sim = FireSim.get(e, () => {
+          const src = [];
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+          const add = (sx, sy, r, wt, at, sd) => {
+            src.push({ x: sx, y: sy, r, w: wt, at, seed: sd });
+            x0 = Math.min(x0, sx - r); x1 = Math.max(x1, sx + r); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy + r * 0.6);
+          };
+          for (let i = 0; i < seats; i++) {
+            const scale = (0.75 + 0.5 * _h01(seed + i * 29)) * big;
+            const hr = burn ? _breachR(e, seed, i) : TILE * 0.28 * scale;
+            // Many seats side by side share the heat (one blaze, not a wall).
+            add(seatX(i), seatY(i) + hr * 0.3, Math.min(TILE * 0.6, Math.max(TILE * 0.3, hr * 1.1)), Math.min(1, 1.5 / Math.sqrt(seats)), 0, (seed + i * 2654435761) >>> 0);
+          }
+          if (burn && burn.sites) {
+            const sites = burn.sites.slice(0, 24), edges = (burn.edges || []).slice(0, 16);
+            edges.forEach((st, k) => add(st[0], st[1] + TILE * 0.08, TILE * 0.3 * st[2], 0.5, (k + 1) / edges.length, (seed + k * 69069 + 5) >>> 0));
+            sites.forEach((st, k) => add(st[0], st[1] + TILE * 0.05, TILE * 0.32 * st[2], 0.45 + 0.25 * st[2], (k + 1) / sites.length, (seed + k * 40503 + 17) >>> 0));
+          }
+          const padX = TILE * (0.7 + 0.3 * big), flameH = TILE * (1.9 + 0.8 * big);
+          return { sources: src, box: { x0: x0 - padX, x1: x1 + padX, y0: y0 - flameH, y1: y1 + TILE * 0.3 } };
+        });
+        if (sim) {
+          FireSim.draw(ctx, sim, t, { fire: Math.min(1, fire * 1.15), lean: wind.dx * (0.15 + wind.s) * 2, spread: spreadT, smoke });
+          simDone = true;
+        }
+      }
       for (let i = 0; i < seats; i++) {
         const sx    = seatX(i);
         const sy    = seatY(i);
@@ -4073,7 +4106,7 @@ const LightningDamageSystem = (() => {
         // variant, phase, speed, flicker and gust, over a bed of low flame,
         // leaning with the wind. More tongues on a bigger fire and closer
         // in; fewer at low graphics quality or with a crowd of fires.
-        const fxFlame = _ffx;
+        const fxFlame = _ffx && !simDone;
         if (fxFlame) {
           const nT = (crowd ? 2 : big > 1.2 ? 5 : zoom > 0.6 ? 4 : 3);
           const lean = wind.dx * (0.15 + wind.s) * 0.5;
@@ -4106,7 +4139,7 @@ const LightningDamageSystem = (() => {
                          t, sd, lean, 0, Math.min(1, fire * 1.1) * (0.7 + 0.3 * st[2]));
           }
         }
-        if (!fxFlame) for (let s = 0; s < n; s++) {
+        if (!_ffx) for (let s = 0; s < n; s++) {
           const k = (k0 - s + n) % n;
           const p = (base + k / n) % 1;              // 0 at the root, 1 at the tip
           const j = _h01(seed + i * 89 + k * 17);
@@ -4122,7 +4155,7 @@ const LightningDamageSystem = (() => {
           ctx.drawImage(_fireBillow(Math.min(1, 0.22 + p * 1.05)), bx - r, by - r * 1.3, r * 2, r * 2.6);
         }
         const rr = baseR * 1.05 * fl;
-        if (!fxFlame) {
+        if (!_ffx) {
           ctx.globalAlpha = Math.min(1, fire * 0.9);
           ctx.drawImage(_fireBillow(0.18), sx - rr * 1.2, sy - rr * 1.1, rr * 2.4, rr * 1.8);
         }
@@ -4130,7 +4163,7 @@ const LightningDamageSystem = (() => {
         // by night, flaring and dipping with the fire.
         ctx.globalCompositeOperation = 'lighter';
         const gr = TILE * 0.75 * scale * fl;
-        ctx.globalAlpha = (0.42 + 0.3 * _dark) * fire * (fxFlame ? 0.6 + 0.6 * FireFx.flicker(t * 4.3, seed + i * 31) : 1);
+        ctx.globalAlpha = (0.42 + 0.3 * _dark) * fire * (_ffx ? 0.6 + 0.6 * FireFx.flicker(t * 4.3, seed + i * 31) : 1);
         ctx.drawImage(_seatGlow(), sx - gr, sy - maxH * 0.3 - gr, gr * 2, gr * 2);
         ctx.globalCompositeOperation = 'source-over';
       }
@@ -4519,6 +4552,41 @@ const LightningDamageSystem = (() => {
     ctx.globalAlpha = 1;
   }
 
+  // ── Keeping people clear of a fire ────────────────────────────────
+  // How dangerous a spot (world px) is to be standing on, 0..1: 1 on a
+  // building that is alight and the tile round it, fading to 0 a tile
+  // further out. The street's people (ZoneLife), the moments at doors and
+  // yards (ZoneMoments) and a building's own figures use it, so nobody
+  // strolls past, or out of, a building in flames. Put out, it is safe
+  // again. A tile map, rebuilt at most twice a second (a burning city has
+  // hundreds of fires and a thousand figures a frame).
+  const DANGER_IN = 1, DANGER_OUT = 2;          // tiles round the footprint
+  let _dangerMap = null, _dangerAt = -1e9;
+  function _burning(e) { return e._lightningDamaged && !e._fireOut && !e._ashCold; }
+  function _buildDanger() {
+    const m = new Map();
+    for (const e of _damaged) {
+      if (!_burning(e)) continue;
+      const c0 = e.col, r0 = e.row, c1 = c0 + (e.width || 1) - 1, r1 = r0 + (e.height || 1) - 1;
+      for (let r = r0 - DANGER_OUT; r <= r1 + DANGER_OUT; r++) for (let c = c0 - DANGER_OUT; c <= c1 + DANGER_OUT; c++) {
+        const d = Math.max(c0 - c, c - c1, r0 - r, r - r1, 0);   // tiles out from the footprint
+        const v = d <= DANGER_IN ? 1 : 1 - (d - DANGER_IN) / (DANGER_OUT - DANGER_IN + 1);
+        const k = r * 100003 + c;
+        if (!(m.get(k) >= v)) m.set(k, v);
+      }
+    }
+    return m;
+  }
+  function fireDanger(wx, wy) {
+    if (!_damaged.length) return 0;
+    const now = performance.now();
+    if (!_dangerMap || now - _dangerAt > 500) { _dangerMap = _buildDanger(); _dangerAt = now; }
+    if (!_dangerMap.size) return 0;
+    return _dangerMap.get(Math.floor(wy / TILE) * 100003 + Math.floor(wx / TILE)) || 0;
+  }
+  // Is this building on fire right now (its own people stay out of sight)?
+  function isBurning(e) { return !!(e && _burning(e)); }
+
   function renderAllFires(ctx, t, cStart, cEnd, rStart, rEnd, pass = 0) {
     // Burning cable is drawn first, so building flames sit over it where
     // a line runs under a wreck.
@@ -4605,7 +4673,7 @@ const LightningDamageSystem = (() => {
   }
 
   return {
-    tick, renderStrikes, renderDamage, renderAllFires, isIrreparable, renderScars,
+    tick, renderStrikes, renderDamage, renderAllFires, isIrreparable, renderScars, fireDanger, isBurning,
     renderRuin, wreckClearCost,
     contaminationAt, checkPlacement, getContaminationZones, falloutLevel, falloutZoneCount,
     getDamaged: () => _damaged,

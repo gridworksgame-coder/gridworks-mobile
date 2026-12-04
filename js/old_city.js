@@ -897,7 +897,31 @@ const OldCity = (() => {
       }
     }
 
-    // Fires in the ruins.
+    // Fires in the ruins: the game's own simulated fire (FireSim, as on a
+    // burning building in play) on the ruins nearest the middle of the
+    // shot, each catching from nothing as the front takes it; any past
+    // the budget burn as a glow.
+    const simmed = _simNow; simmed.clear();
+    if (typeof FireSim !== 'undefined' && typeof FireFx !== 'undefined' && FireFx.ramp) {
+      const mx = (vx0 + vx1) / 2, my = (vy0 + vy1) / 2;
+      const cand = [];
+      for (const b of buildings) if (b.burnt && b.burns && inView(b.x + b.w / 2, b.y + b.h / 2)) cand.push(b);
+      const d2 = b => (b.x + b.w / 2 - mx) ** 2 + (b.y + b.h / 2 - my) ** 2;
+      cand.sort((p, q) => d2(p) - d2(q));
+      const lv = typeof GfxQuality !== 'undefined' && GfxQuality.level ? GfxQuality.level() : 2;
+      const cap = lv >= 2 ? 90 : lv === 1 ? 45 : 18;
+      for (const b of cand) {
+        const sim = FireSim.get(b, () => _ruinFireSim(b, px, py), { cap, perFrame: 12, cold: true });
+        if (!sim) continue;
+        simmed.add(b);
+        const age = Math.max(0, now - b.hitAt);
+        FireSim.draw(g, sim, now, { fire: Math.min(1, 0.4 + age * 0.5), lean: 0.5, bloom: 0.3 });
+      }
+    }
+    // Grids for ruins that have left the shot go back to the pool at once,
+    // so the next camera's fires get them.
+    for (const b of _simPrev) if (!simmed.has(b)) FireSim.release(b);
+    _simPrev.clear(); for (const b of simmed) _simPrev.add(b);
     g.save(); g.globalCompositeOperation = 'lighter';
     // A reactor caught by a neighbour's blast: still whole, but burning,
     // with the fire spreading across it until its own turn comes.
@@ -922,7 +946,8 @@ const OldCity = (() => {
       const X = px(b.x + b.w / 2), Y = py(b.y + b.h / 2);
       const fl = 0.6 + 0.4 * Math.sin(now * 11 + b.x) * Math.sin(now * 7.3 + b.y);
       const r = Math.max(b.w, b.h) * T_ * (0.7 + fl * 0.35) * Math.min(1, 0.4 + age);
-      g.globalAlpha = 0.8 * fl;
+      // (under simulated flames, only a little of it: the light they cast)
+      g.globalAlpha = (simmed.has(b) ? 0.3 : 0.8) * fl;
       g.drawImage(FIRE(), X - r, Y - r, r * 2, r * 2);
       // The moment it goes up: a hard pop as the front takes the building,
       // so the wave reads as a line of detonations crossing the city.
@@ -935,6 +960,27 @@ const OldCity = (() => {
     g.globalAlpha = 1;
     g.restore();
     g.restore();
+  }
+
+  // A ruin's fire grid for FireSim: two to four seats in the rubble, the
+  // grid reaching a couple of tiles above it. World px.
+  const _simNow = new Set(), _simPrev = new Set();
+  function _ruinFireSim(b, px, py) {
+    const T_ = TILE, n = Math.max(2, Math.min(4, Math.round(Math.sqrt(b.w * b.h) * 0.9)));
+    const h = (i, k) => { const v = Math.sin((b.x * 12.9898 + b.y * 78.233 + i * 37.719 + k * 11.13)) * 43758.5453; return v - Math.floor(v); };
+    const sources = [];
+    for (let i = 0; i < n; i++) {
+      sources.push({ x: px(b.x + b.w * (0.15 + 0.7 * (i + h(i, 1)) / n)), y: py(b.y + b.h * (0.45 + 0.45 * h(i, 2))),
+                     r: T_ * Math.min(1.1, Math.max(0.35, Math.min(b.w, b.h) * 0.24)), w: Math.min(1, 1.6 / Math.sqrt(n)),
+                     at: 0, seed: (Math.floor(h(i, 3) * 1e9)) >>> 0 });
+    }
+    const big = Math.max(b.w, b.h);
+    // About four screen pixels a cell at the shot's zoom: a ruin across the
+    // city in the wide shot is a small grid, a near one a fine one.
+    const scr = (b.w + 1.2) * T_ * Camera.zoom;
+    const mw = Math.max(10, Math.min(30, Math.round(scr / 4)));
+    return { sources, maxW: mw, maxH: Math.round(mw * 1.45),
+             box: { x0: px(b.x) - T_ * 0.6, x1: px(b.x + b.w) + T_ * 0.6, y0: py(b.y) - T_ * (1.6 + 0.35 * big), y1: py(b.y + b.h) + T_ * 0.3 } };
   }
 
   function _planeShape(g, x, y, s) {
@@ -1004,7 +1050,7 @@ const OldCity = (() => {
   }
 
   function peopleAlive() { return people.reduce((n, p) => n + (p.alive ? 1 : 0), 0); }
-  function reset() { grassPat = null; scorchPat = null; grassTrees = []; bmp = null; bctx = null; buildings = []; portals = []; people = []; cars = []; planes = []; lamps = []; blastList = []; baked = false; }
+  function reset() { if (typeof FireSim !== 'undefined') for (const b of _simPrev) FireSim.release(b); _simPrev.clear(); grassPat = null; scorchPat = null; grassTrees = []; bmp = null; bctx = null; buildings = []; portals = []; people = []; cars = []; planes = []; lamps = []; blastList = []; baked = false; }
 
   // Debug: buildings still standing (not ruined) — should only ever be City Hall.
   function survivors() { return buildings.filter(b => !b.burnt).map(b => ({ type: b.e.type, sub: b.e.commercialSubtype || null, x: b.x, y: b.y, hitAt: b.hitAt, survives: !!b.survives })); }

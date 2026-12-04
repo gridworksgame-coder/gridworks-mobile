@@ -1614,7 +1614,12 @@ function renderEntityAt(e, x, y, t) {
   // drawn inside another's draw doesn't leave its type behind.
   const _prevDrawType = _metalDrawType;
   _metalDrawType = et;
-  try { _renderEntityAtInner(e, x, y, t, et); } finally { _metalDrawType = _prevDrawType; }
+  // A building on fire has emptied: the figures its sprite would put in its
+  // yard and at its doors aren't drawn (ZoneLife.suppressFigures).
+  const _hideFig = e._lightningDamaged && typeof ZoneLife !== 'undefined' && ZoneLife.suppressFigures
+    && typeof LightningDamageSystem !== 'undefined' && LightningDamageSystem.isBurning && LightningDamageSystem.isBurning(e);
+  const _prevHide = _hideFig ? ZoneLife.suppressFigures(true) : false;
+  try { _renderEntityAtInner(e, x, y, t, et); } finally { _metalDrawType = _prevDrawType; if (_hideFig) ZoneLife.suppressFigures(_prevHide); }
 }
 // The sprite renderEntityAt is drawing, for dimPainted's redraw (above).
 let _redrawE = null, _redrawX = 0, _redrawY = 0, _redrawT = 0;

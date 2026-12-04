@@ -117,7 +117,12 @@ const ZoneMoments = (() => {
   // A person (front view), with the zone_life palette.
   // Walkers (st 0) take their heading and step from how they actually move
   // (ZoneLife.track); standing still, they stand.
+  // (world px) How close to a fire this spot is: nobody stands in one.
+  const _fd = (x, y) => typeof LightningDamageSystem !== 'undefined' && LightningDamageSystem.fireDanger ? LightningDamageSystem.fireDanger(x, y) : 0;
   const P = (ctx, x, y, kind, k, a, st, dir = 0) => {
+    const fd = _fd(x, y);
+    if (fd >= 1) return;
+    a *= 1 - fd;
     if (--_budget < 0) return;
     const m = st === 0 && L.track ? L.track('m' + k, x, y) : null;
     if (m && !m.moving) L.drawPerson(ctx, x, y, kind, dir, dir !== 0, _t, k, a, _dark, _detail, 1);
@@ -125,6 +130,9 @@ const ZoneMoments = (() => {
     else L.drawPerson(ctx, x, y, kind, dir, dir !== 0, _t, k, a, _dark, _detail, st);
   };
   const Kid = (ctx, base, x, y, k, a, st, dir = 0, kind = 'walker') => {
+    const fd = _fd(x, y);
+    if (fd >= 1) return;
+    a *= 1 - fd;
     if (--_budget < 0) return;
     const m = st === 0 && L.track ? L.track('k' + k, x, y) : null;
     if (m && !m.moving) L.drawSmallPerson(ctx, base, x, y, 0.72, kind, dir, dir !== 0, _t, k, a, _dark, _detail, 1);
@@ -708,7 +716,12 @@ const ZoneMoments = (() => {
     const tl = Camera.screenToWorld(0, 0), br = Camera.screenToWorld(window.innerWidth, window.innerHeight);
     _vx0 = tl.x; _vy0 = tl.y; _vx1 = br.x; _vy1 = br.y;
     const base = ctx.getTransform();
+    // A building on fire, or one beside it, has no comings and goings: its
+    // people have got out and nobody goes near (LightningDamageSystem.fireDanger).
+    const LDS = typeof LightningDamageSystem !== 'undefined' && LightningDamageSystem.fireDanger ? LightningDamageSystem : null;
+    const nearFire = (e) => LDS && LDS.fireDanger((e.col + (e.width || 1) / 2) * TS, (e.row + (e.height || 1) / 2) * TS) > 0;
     const onScreen = (e) => {
+      if (nearFire(e)) return false;
       const w = (e.width || 1) * TS, h = (e.height || 1) * TS;
       return e.col * TS + w > _vx0 - 3 * TS && e.col * TS < _vx1 + 3 * TS && e.row * TS - 3 * TS < _vy1 && e.row * TS + h + 2 * TS > _vy0;
     };

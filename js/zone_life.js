@@ -382,7 +382,13 @@ const ZoneLife = (() => {
   }
   // dist (optional): ground covered so far in the caller's units (walkers'
   // steps follow it).
+  // Set by renderEntityAt while a building on fire is being drawn: the
+  // figures its own sprite puts in its yard, at its doors and on its
+  // steps aren't drawn (they've got out).
+  let _suppress = false;
+  function suppressFigures(on) { const was = _suppress; _suppress = !!on; return was; }
   function drawPerson(ctx, x, y, kind, dir, horiz, t, k, alpha, dark, detail, still = 0, dist = null) {
+    if (_suppress) return;
     ctx.globalAlpha = alpha;
     const skin = SKIN[Math.floor(_hash(k, 1) * SKIN.length)];
     if (!detail) {
@@ -1826,7 +1832,14 @@ const ZoneLife = (() => {
   const _q = [];
   let _qn = 0;
   // type: 0 person, 1 small person (sc = scale), 2 standing group (kind = group kind)
+  // Nobody walks past, or stands about by, a building in flames: within a
+  // tile of one they're gone, and they thin out over the tile beyond
+  // (LightningDamageSystem.fireDanger).
+  const _danger = (x, y) => typeof LightningDamageSystem !== 'undefined' && LightningDamageSystem.fireDanger ? LightningDamageSystem.fireDanger(x, y) : 0;
   function _enq(type, x, y, kind, dir, horiz, k, a, sc) {
+    const fd = _danger(x, y - 3);
+    if (fd >= 1) return;
+    if (fd > 0) a *= 1 - fd;
     let r = _q[_qn];
     if (!r) r = _q[_qn] = {};
     _qn++;
@@ -1999,7 +2012,7 @@ const ZoneLife = (() => {
               if (_excl.length && _inExcl(gx, gy)) continue;
               _budget -= 3;
               _enq(2, gx, gy + 3, gkind, 0, run.horiz, gk, ga, Z);
-              if (_peopleNext.length < PEOPLE_MAX && ga > 0.9) _peopleNext.push({ id: 'g' + gk, x: gx, y: gy, zone: key, standing: true, group: gkind, horiz: run.horiz });
+              if (_peopleNext.length < PEOPLE_MAX && ga > 0.9 && !_danger(gx, gy)) _peopleNext.push({ id: 'g' + gk, x: gx, y: gy, zone: key, standing: true, group: gkind, horiz: run.horiz });
             }
           }
 
@@ -2058,7 +2071,7 @@ const ZoneLife = (() => {
             }
             if (_snowy && typeof Wildlife !== 'undefined' && kind !== 'scooter') _print(pk, kind, x, y + 3, run.horiz, dir, t);
             _enq(0, x, y + 3, kind, dir, run.horiz, pid, a, t * speed);
-            if (_peopleNext.length < PEOPLE_MAX && a > 0.9 && kind !== 'bike' && kind !== 'jogger') _peopleNext.push({ id: 'p' + pid, x, y, zone: key, standing: false });
+            if (_peopleNext.length < PEOPLE_MAX && a > 0.9 && kind !== 'bike' && kind !== 'jogger' && !_danger(x, y)) _peopleNext.push({ id: 'p' + pid, x, y, zone: key, standing: false });
           }
         }
       }
@@ -2226,7 +2239,7 @@ const ZoneLife = (() => {
     return Z.activity(DayNight.hour()) * (_hardy(key) ? 0.5 + 0.5 * _wx : _wx);
   }
 
-  return { render, renderRoads, drawVehicle, drawPerson, drawSmallPerson, drawGroup: _drawGroup, VEH, peopleActivity, track, holdFigures, drawHeldUpTo,
+  return { render, renderRoads, drawVehicle, drawPerson, suppressFigures, drawSmallPerson, drawGroup: _drawGroup, VEH, peopleActivity, track, holdFigures, drawHeldUpTo,
     // The people drawn on the latest frame (empty once a frame or two goes by
     // without the zones being drawn: zoomed out, or nothing on screen).
     people: () => (performance.now() - _peopleT < 250 ? _people : []),
