@@ -1765,7 +1765,7 @@ const ApocalypseSystem = (() => {
       // Permadeath has no save to go back to, so that's just the menu.
       if (t.id === 'go-load') {
         if (!_permadeath()) { try { sessionStorage.setItem('gw_open_load', '1'); } catch (_e) {} }
-        location.reload();
+        (typeof LoadScreen !== 'undefined' ? LoadScreen.reload() : location.reload());
       }
       else if (t.id === 'go-walk') walkTheAshes();
       else recall();

@@ -179,6 +179,16 @@ const SeasonalEvents = (() => {
     NotificationStack.push(opts);
   }
   const now    = () => DayNight.getElapsed();
+  // The look (seasonal_ui.js): a card in the season's colours with the
+  // event's own badge, a kicker line and, for a pledge, the string of bulbs.
+  const UI = () => typeof SeasonalUI !== 'undefined' ? SeasonalUI : null;
+  function look(ev, extra) {
+    const ui = UI();
+    if (!ui) return {};
+    return { kind: 'season', iconHtml: ui.eventBadge(ev, 34), accent: ui.colourOf(ev), ...extra };
+  }
+  const hrsLeft = (end) => Math.max(1, Math.ceil(Math.max(0, end - now()) / DayNight.secondsPerGameHour()));
+  const cap = s => s[0].toUpperCase() + s.slice(1);
   const on     = () => typeof Seasons !== 'undefined' && Seasons.enabled();
 
   // The schedule is redrawn when the season turns. The index alone is
@@ -215,8 +225,20 @@ const SeasonalEvents = (() => {
     const listed = schedule.filter(sc => relevant(byId(sc.id)));
     if (listed.length && typeof NotificationStack !== 'undefined') {
       const lines = listed.map(s => `${byId(s.id).icon} ${byId(s.id).name}: day ${Math.floor(s.at / dayLen()) - startDay + 1}`).join(' · ');
-      card({ icon: '📅', title: `This ${Seasons.name().toLowerCase()} in town`, message: lines,
-                               color: Seasons.color(), border: '#304050', tag: 'season-calendar' });
+      const ui = UI();
+      if (ui) {
+        const chips = listed.map(s => { const ev = byId(s.id);
+          return `<span class="sui-day" style="color:${ui.colourOf(ev)}">${ui.icon(ev.id, 14)}<span style="color:#d6e4ee">${ev.name}</span><i>D${Math.floor(s.at / dayLen()) - startDay + 1}</i></span>`; }).join('');
+        const sk = ui.seasonKey(idx);
+        card({ icon: '📅', title: `This ${Seasons.name().toLowerCase()} in town`, message: '',
+               kind: 'season', accent: ui.SEASON_COL[idx], iconHtml: ui.badge(sk, ui.SEASON_COL[idx], 34),
+               kicker: 'Town calendar', extra: `<div class="sui-days">${chips}</div><div class="sui-sub">Click the clock for the full calendar.</div>`,
+               color: ui.SEASON_COL[idx], border: '#304050', tag: 'season-calendar' });
+        MessageLog.add(`📅 This ${Seasons.name().toLowerCase()} in town: ${lines}`, Seasons.color());
+      } else {
+        card({ icon: '📅', title: `This ${Seasons.name().toLowerCase()} in town`, message: lines,
+                                 color: Seasons.color(), border: '#304050', tag: 'season-calendar' });
+      }
     }
   }
 
@@ -272,11 +294,24 @@ const SeasonalEvents = (() => {
     if (typeof NotificationStack === 'undefined') return;
     NotificationStack.dismissTag?.('season-event-ahead');
     card({
-      icon: ev.icon, title: `${ev.name} is on`,
-      message: liveMessage(ev),
+      icon: ev.icon, title: UI() ? ev.name : `${ev.name} is on`,
+      message: UI() ? ev.blurb : liveMessage(ev),
       color: ev.hazard ? '#ff9060' : '#ffd070', border: ev.hazard ? '#703018' : '#6a5010',
       tag: 'season-event-live', glow: true,
+      ...look(ev, liveLook(ev)),
     });
+  }
+  // The live card's kicker and pledge meter.
+  function liveLook(ev) {
+    const ui = UI();
+    if (!ui || !live) return {};
+    const kicker = `${ev.hazard ? 'Hazard' : 'Now on'} · ${hrsLeft(live.end)}h left`;
+    if (!live.targets) return { kicker, extra: '' };
+    const share = live.total > 0 ? live.lit / live.total : 1;
+    const pct = Math.round(100 * share);
+    const ok = share >= PLEDGE_PASS;
+    return { kicker, extra: ui.meter(share, ev.hazard ? 'hazard' : 'live', `<span style="color:${ok ? '#5fdc8a' : '#f0c040'}">${pct}%</span> lit`) +
+      `<div class="sui-sub">Pledge: keep <b>${ev.pledge.what}</b> (${live.targets.size}) lit, ${Math.round(PLEDGE_PASS * 100)}% of the time.</div>` };
   }
   function liveMessage(ev) {
     const left = Math.max(0, (live ? live.end : 0) - now());
@@ -297,15 +332,17 @@ const SeasonalEvents = (() => {
         let bonus = Math.max(BONUS_FLOOR, Math.round(live.fees * BONUS_SHARE));
         if (typeof Difficulty !== 'undefined' && Difficulty.incomeMult) bonus = Math.round(bonus * Difficulty.incomeMult());
         Economy.setBalance(Economy.balance + bonus);
-        card({ icon: ev.icon, title: `${ev.name}: pledge kept`,
-          message: `${ev.pledge.what[0].toUpperCase() + ev.pledge.what.slice(1)} stayed lit. The town sends ${formatMoney(bonus)} by way of thanks.`,
-          color: '#40d090', border: '#1f6b4a', tag: 'season-event-result' });
+        card({ icon: ev.icon, title: UI() ? ev.name : `${ev.name}: pledge kept`,
+          message: `${cap(ev.pledge.what)} stayed lit. The town sends ${formatMoney(bonus)} by way of thanks.`,
+          color: '#40d090', border: '#1f6b4a', tag: 'season-event-result',
+          ...look(ev, UI() ? { kicker: 'Pledge kept', extra: UI().meter(1, 'kept', `${Math.round(share * 100)}%`) + `<div class="sui-pay">+${formatMoney(bonus)}</div>` } : {}) });
         MessageLog.add(`${ev.name}: pledge kept, ${formatMoney(bonus)} bonus`, '#40d090');
         try { SFX.cash?.(); } catch (_e) {}
       } else {
-        card({ icon: ev.icon, title: `${ev.name}: pledge missed`,
+        card({ icon: ev.icon, title: UI() ? ev.name : `${ev.name}: pledge missed`,
           message: `Only ${Math.round(share * 100)}% of the time with ${ev.pledge.what} lit (${Math.round(PLEDGE_PASS * 100)}% needed). No bonus this time.`,
-          color: '#c08060', border: '#603020', tag: 'season-event-result' });
+          color: '#c08060', border: '#603020', tag: 'season-event-result',
+          ...look(ev, UI() ? { kicker: 'Pledge missed', extra: UI().meter(share, 'missed', `${Math.round(share * 100)}%`) } : {}) });
         MessageLog.add(`${ev.name}: pledge missed (${Math.round(share * 100)}% lit)`, '#c08060');
       }
     } else {
@@ -328,9 +365,14 @@ const SeasonalEvents = (() => {
         s.phase = 'warned';
         const ev = byId(s.id);
         const hh = String(Math.floor(ev.start)).padStart(2, '0');
-        card({ icon: ev.icon, title: `${ev.name} at ${hh}:00`,
-          message: `${ev.blurb}${ev.weather ? ' Expect rough weather.' : ''} Keep ${ev.pledge.what} lit for the whole ${ev.hours} hours for a bonus.`,
-          color: '#c0d0e0', border: '#304050', tag: 'season-event-ahead' });
+        const ui = UI();
+        const when = Math.floor(s.at / dayLen()) > Math.floor(t / dayLen()) ? 'Tomorrow' : 'Today';
+        card({ icon: ev.icon, title: ui ? ev.name : `${ev.name} at ${hh}:00`,
+          message: ui ? `${ev.blurb}${ev.weather ? ' Expect rough weather.' : ''}`
+                      : `${ev.blurb}${ev.weather ? ' Expect rough weather.' : ''} Keep ${ev.pledge.what} lit for the whole ${ev.hours} hours for a bonus.`,
+          color: '#c0d0e0', border: '#304050', tag: 'season-event-ahead',
+          ...look(ev, ui ? { kicker: `${when} · ${hh}:00 · ${ev.hours}h`,
+            extra: ui.meter(0, 'ahead', 'unlit') + `<div class="sui-sub">Pledge: keep <b>${ev.pledge.what}</b> lit the whole ${ev.hours} hours for a bonus.</div>` } : {}) });
       }
       if ((s.phase === 'pending' || s.phase === 'warned') && !live && t >= s.at && t < s.end) begin(s);
       // Slept straight past it (a long fast-forward or a trip away): it just didn't happen.
@@ -349,7 +391,9 @@ const SeasonalEvents = (() => {
         live.lit += frac * dt; live.total += dt; live.fees += fees * dt;
       }
       _cardAcc += dt;
-      if (_cardAcc >= 2) { _cardAcc = 0; NotificationStack.updateTag?.('season-event-live', { message: liveMessage(byId(live.id)) }); }
+      if (_cardAcc >= 2) { _cardAcc = 0;
+        const ev = byId(live.id);
+        NotificationStack.updateTag?.('season-event-live', UI() ? liveLook(ev) : { message: liveMessage(ev) }); }
       if (t >= live.end) finish();
     }
   }

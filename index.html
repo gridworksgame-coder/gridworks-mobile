@@ -5774,6 +5774,8 @@
 <link rel="stylesheet" href="css/theme-dashboard.css">
 </head>
 <body>
+<!-- Up before the rest of the page parses: covers any load (js/load_screen.js). -->
+<script src="js/load_screen.js"></script>
 
 <!-- ── Main Menu Overlay ──────────────────────────────────────────── -->
 <div id="main-menu" class="intro-hold title-hold">
@@ -7454,6 +7456,7 @@ window.addEventListener('pointerdown', e => {
 <script src="js/lightning_system.js"></script>
 <script src="js/lightning_damage_system.js"></script>
 <script src="js/weather_events.js"></script>
+<script src="js/seasonal_ui.js"></script>
 <script src="js/seasonal_events.js"></script>
 <script src="js/seasonal_event_fx.js"></script>
 <script src="js/launch_system.js"></script>

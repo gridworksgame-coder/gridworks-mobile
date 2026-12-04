@@ -736,7 +736,7 @@ const ScenarioSystem = (() => {
     const slot = slotsFor(id)[0];
     if (!slot) return launch(id);
     try { sessionStorage.setItem('autostart_loadslot', slot.id); sessionStorage.setItem('menu_return', '1'); } catch (_e) { return; }
-    location.reload();
+    (typeof LoadScreen !== 'undefined' ? LoadScreen.reload() : location.reload());
   }
 
   // ── Starting one ─────────────────────────────────────────────────
@@ -758,7 +758,7 @@ const ScenarioSystem = (() => {
       sessionStorage.setItem('gw_world_size', 'small');
     } catch (_e) { return; }
     try { SaveSystem.pause(); } catch (_e) {}
-    location.reload();
+    (typeof LoadScreen !== 'undefined' ? LoadScreen.reload() : location.reload());
   }
 
   // A scenario is on its way in (this boot): cover the menu until its intro
@@ -1022,7 +1022,7 @@ const ScenarioSystem = (() => {
       sessionStorage.setItem('menu_return', '1');
     } catch (_e) {}
     try { SaveSystem.pause(); } catch (_e) {}
-    location.reload();
+    (typeof LoadScreen !== 'undefined' ? LoadScreen.reload() : location.reload());
   }
 
   // What the player has standing at sign-off, for the result screen: the

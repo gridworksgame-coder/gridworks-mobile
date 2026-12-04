@@ -120,12 +120,36 @@ const HqArt = (() => {
   return { get };
 })();
 let _hqVeilCv = null;
-function _hqVeil(base) {                                   // the base sprite as a black silhouette (no read-back)
+// The base sprite blacked out, for the plot under wraps (no read-back). The
+// art has its grounds painted in, so a flat silhouette of it was one black
+// rectangle, with old box outlines on it (2026-12-04). Instead the real model
+// is dimmed nearly to black and cooled, so its towers, crown and spire read
+// as dark shapes and the reveal shows the same building lit.
+function _hqVeil(base) {
   if (_hqVeilCv) return _hqVeilCv;
   const c = document.createElement('canvas'); c.width = base.naturalWidth; c.height = base.naturalHeight;
-  const g = c.getContext('2d'); g.drawImage(base, 0, 0);
-  g.globalCompositeOperation = 'source-in'; g.fillStyle = '#020306'; g.fillRect(0, 0, c.width, c.height);
+  const g = c.getContext('2d');
+  g.filter = 'grayscale(1) brightness(0.32) contrast(1.35)';
+  g.drawImage(base, 0, 0);
+  g.filter = 'none';
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(6,12,24,0.55)'; g.fillRect(0, 0, c.width, c.height);
   return (_hqVeilCv = c);
+}
+// Where the drawn building stands, in world pixels: the 3D art reaches well
+// above its plot (the towers rise up the sprite), so the reveal scene frames
+// and lights this rather than the plot. Null when the flat fallback draws it
+// (art not loaded, or image fills off): that one fills its plot.
+function hqVisualBox(e) {
+  const L = typeof HQ_LAYOUT !== 'undefined' ? HQ_LAYOUT : null;
+  if (!L || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return null;
+  if ((e.width || 40) !== 40 || (e.height || 32) !== 32 || typeof HqArt === 'undefined' || !HqArt.get('hq_base')) return null;
+  const W = 40 * TILE, H = 32 * TILE, cx = e.col * TILE + W / 2, cy = e.row * TILE + H / 2;
+  const M = 20 * (TILE / 40), TN = Math.tan(Math.PI / 6);
+  const P = (x, y, z = 0) => ({ x: cx + x * M, y: cy - (y + z * TN) * M });
+  const top = P(...L.beaconM), foot = P(0, L.podium[2], 0), r = L.rect;
+  return { x0: cx + r[0] * M, x1: cx + r[1] * M, y0: cy - r[3] * M, y1: cy - r[2] * M,
+           crown: top, mid: { x: cx, y: (top.y + foot.y) / 2 } };
 }
 const _HQ_FLAGCOL = ['#f0c040', '#1e6a9a'];
 function _hqArt(e, px, py, t, v) {
@@ -141,15 +165,26 @@ function _hqArt(e, px, py, t, v) {
   const S = SplitPhase.wantStatic(), A = SplitPhase.wantOver();
   const zoom = Camera.zoom, detail = zoom > 0.3, fine = zoom > 0.55;
 
-  // ── Under wraps: the massing in black behind a hoarding ──
+  // ── Under wraps: the real model, blacked out, behind a hoarding ──
   if (v.veiled) {
     if (S) {
-      ctx.fillStyle = '#06080e'; ctx.fillRect(px, py, W, H);
       img(_hqVeil(base), L.rect);
-      ctx.strokeStyle = 'rgba(110,160,220,0.3)'; ctx.lineWidth = 1.5;
-      for (const [x0, x1, v0, v1] of L.masses) ctx.strokeRect(cx + x0 * M, cy - v1 * M, (x1 - x0) * M, (v1 - v0) * M);
-      ctx.strokeStyle = 'rgba(255,190,60,0.4)'; ctx.lineWidth = 5; ctx.setLineDash([26, 22]);
+      // the hoarding round the plot: dark boards with a dashed amber safety band
+      ctx.strokeStyle = 'rgba(8,10,14,0.9)'; ctx.lineWidth = 12;
+      ctx.strokeRect(px + 6, py + 6, W - 12, H - 12);
+      ctx.strokeStyle = 'rgba(255,190,60,0.55)'; ctx.lineWidth = 4; ctx.setLineDash([26, 22]);
       ctx.strokeRect(px + 6, py + 6, W - 12, H - 12); ctx.setLineDash([]);
+    }
+    // a few warning lamps on the hoarding, blinking (the moving pass, not baked)
+    if (A) {
+      {
+        const on = Math.floor(t * 1.6) % 2 === 0;
+        for (const [fx, fy] of [[0, 0], [0.5, 0], [1, 0], [0, 1], [0.5, 1], [1, 1], [0, 0.5], [1, 0.5]]) {
+          const x = px + 6 + fx * (W - 12), y = py + 6 + fy * (H - 12);
+          ctx.fillStyle = on ? 'rgba(255,170,60,0.95)' : 'rgba(110,60,20,0.8)';
+          ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
     }
     return true;
   }

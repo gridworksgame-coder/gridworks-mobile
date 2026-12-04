@@ -495,7 +495,7 @@ const MenuSystem = (() => {
             return;
           }
           showToast(openMsg, '#ffd060', '#1a1400', '#5a4400');
-          setTimeout(() => location.reload(), 600);
+          setTimeout(() => { if (LS()) LS().reload('Opening the imported save'); else location.reload(); }, 600);
           return;
         }
         showToast(openMsg, '#ffd060', '#1a1400', '#5a4400');
@@ -887,13 +887,17 @@ const MenuSystem = (() => {
   // Reads a slot only after the folder is ready, then starts the game.
   // useLatestIfMissing: Continue may hold a stale browser-storage id from
   // before the folder listing arrived — swap to the newest real slot.
+  const LS = () => (typeof LoadScreen !== 'undefined' ? LoadScreen : null);
+  // A load that stops short (no file, unreadable): lift the load screen so
+  // the menu and its message can be seen.
+  const loadStopped = () => LS()?.hide(true);
   async function readAndStartLoad(slotId, { useLatestIfMissing = false } = {}) {
     if (gameStarted) return;
     // Mobile keeps save files in IndexedDB, loaded into memory as the page
     // starts (js/mobile.js). Loading from the pause menu reloads the page and
     // reads the save at once, before that copy has filled: wait for it.
     if (window.GWM_SAVES_READY) { try { await window.GWM_SAVES_READY; } catch (_e) {} }
-    if (!(await ensureFolderReadyForLoad())) return;
+    if (!(await ensureFolderReadyForLoad())) { loadStopped(); return; }
 
     let sid = slotId || null;
     const slots = SaveSystem.listSlots();
@@ -901,6 +905,7 @@ const MenuSystem = (() => {
       if (useLatestIfMissing && slots[0]) {
         sid = slots[0].id;
       } else {
+        loadStopped();
         showToast('That save is no longer available', '#ff8040', '#180800', '#602010');
         updateLoadButtonVisibility();
         renderLoadGameList();
@@ -909,15 +914,22 @@ const MenuSystem = (() => {
     }
     if (!sid) {
       if (!slots[0]) {
+        loadStopped();
         showToast('No save to continue', '#ff8040', '#180800', '#602010');
         return;
       }
       sid = slots[0].id;
     }
+    {
+      const meta = slots.find(s => s.id === sid);
+      LS()?.show(meta && meta.cityName ? `Loading ${meta.cityName}` : 'Loading your city', 1);
+      await LS()?.painted();
+    }
 
     const text = await SaveSystem.readSlotText(sid);
     if (text == null || text === '') {
       console.warn('[menu] could not read save text for', sid);
+      loadStopped();
       showToast('Could not read that save; try again', '#ff8040', '#180800', '#602010');
       return;
     }
@@ -936,9 +948,11 @@ const MenuSystem = (() => {
       } catch (_e) {}
       // No sessionStorage, no hand-off: load at this size (the save gets
       // recentred) rather than reloading forever.
-      if (handedOff) { location.reload(); return; }
+      if (handedOff) { if (LS()) LS().reload(); else location.reload(); return; }
     }
     pendingLoadText = text;
+    LS()?.setStage(2);
+    await LS()?.painted();
     startGame(true, sid);
   }
 
@@ -958,6 +972,7 @@ const MenuSystem = (() => {
       pendingLoadText = undefined;
       if (text == null || text === '') {
         console.warn('[menu] startGame missing save text for', slotId);
+        loadStopped();
         showMainMenu();
         setTimeout(() => showToast(
           '⚠ Save failed to load; could not read the file. Your save is untouched.',
@@ -970,6 +985,7 @@ const MenuSystem = (() => {
         // frozen writes so this state can't overwrite the file — say so
         // loudly, since silently dropping the player into an empty map is
         // exactly what made it look like the save had been wiped.
+        loadStopped();
         showMainMenu();
         setTimeout(() => showToast(
           '⚠ Save failed to load; your file is untouched and saving is disabled. Reload the page.',
@@ -1061,6 +1077,8 @@ const MenuSystem = (() => {
     if (_scenarioBoot) ScenarioSystem.begin(_scenarioBoot);
     // ...or pick it back up, when the save just loaded is a scenario's.
     else if (loadSave && typeof ScenarioSystem !== 'undefined') ScenarioSystem.resumeLoaded();
+    // In: the load screen lifts once the first frames have drawn.
+    LS()?.done();
   }
 
   // ── Pause Menu ─────────────────────────────────────────────────────
@@ -1655,7 +1673,7 @@ const MenuSystem = (() => {
     try { localStorage.setItem(CN_SETUP_KEY, JSON.stringify({ size: cnSize, diff: { preset: cnDiff.preset, values: cnDiff.values }, nukeTimer: cnNuke })); } catch (_e) {}
     hideCityNamingModal();
     sessionStorage.setItem('autostart_newgame', '1');
-    location.reload();
+    if (LS()) LS().reload(city ? `Founding ${city}` : 'Founding a new city'); else location.reload();
   }
 
   // ── Wire up events ─────────────────────────────────────────────────
@@ -1775,7 +1793,8 @@ const MenuSystem = (() => {
             // this confirmation promises will not happen.
             SaveSystem.pause();
             sessionStorage.setItem('autostart_loadslot', id);
-            location.reload();
+            { const m = SaveSystem.listSlots().find(s => s.id === id);
+              if (LS()) LS().reload(m && m.cityName ? `Loading ${m.cityName}` : null); else location.reload(); }
           }, { confirmLabel: 'Yes, Load' });
         } else {
           // Wait for folder attach + flush, then read — startGame/load are
@@ -2098,7 +2117,7 @@ const MenuSystem = (() => {
       try { hidePauseMenu(); } catch (_e) {}
       // Back to the menu's title animation, not the studio card again
       try { sessionStorage.setItem('menu_return', '1'); } catch (_e) {}
-      location.reload();
+      if (LS()) LS().reload('Back to the main menu'); else location.reload();
     }
 
     // Shared file import input
@@ -2296,6 +2315,8 @@ const MenuSystem = (() => {
         startGame(false);
       } else {
         CityInfo.render();
+        // Booted onto the menu (or back to it): nothing more to load.
+        loadStopped();
       }
     });
   }

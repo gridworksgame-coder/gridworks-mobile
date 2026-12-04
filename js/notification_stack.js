@@ -196,7 +196,8 @@ const NotificationStack = (() => {
     const visible = expanded ? notes : notes.slice(0, COLLAPSED_VISIBLE);
     for (const n of visible) {
       const card = document.createElement('div');
-      card.className = 'notif-card' + (n.emergency ? ' notif-emergency' : n.glow ? ' notif-glow' : '');
+      card.className = 'notif-card' + (n.emergency ? ' notif-emergency' : n.glow ? ' notif-glow' : '') + (n.kind ? ' notif-' + n.kind : '');
+      if (n.accent) card.style.setProperty('--sc', n.accent);
       // Lets updateTag() find this card again and rewrite its text without
       // going through render() — see the note there.
       card.dataset.notifId = n.id;
@@ -215,10 +216,17 @@ const NotificationStack = (() => {
 
       const icon = document.createElement('div');
       icon.className = 'notif-icon';
-      icon.textContent = n.icon;
+      // iconHtml: drawn art from the game's own code (SeasonalUI), never player text.
+      if (n.iconHtml) icon.innerHTML = n.iconHtml; else icon.textContent = n.icon;
 
       const body = document.createElement('div');
       body.className = 'notif-body';
+      if (n.kicker) {
+        const k = document.createElement('div');
+        k.className = 'notif-kicker';
+        k.textContent = n.kicker;
+        body.appendChild(k);
+      }
       const title = document.createElement('div');
       title.className = 'notif-title';
       title.style.color = n.color;
@@ -229,6 +237,12 @@ const NotificationStack = (() => {
         msg.className = 'notif-msg';
         msg.textContent = n.message;
         body.appendChild(msg);
+      }
+      if (n.extra != null) {
+        const ex = document.createElement('div');
+        ex.className = 'notif-extra';
+        ex._src = n.extra; ex.innerHTML = n.extra;   // game-built markup (SeasonalUI), like iconHtml
+        body.appendChild(ex);
       }
       if (n.details) {
         const caret = document.createElement('div');
@@ -287,7 +301,7 @@ const NotificationStack = (() => {
     // cards for the same ongoing event/request.
     // `important` marks a note worth the player's attention without a glow:
     // it flashes the Show button yellow while the stack is hidden.
-    push({ icon = '❗', title, message = '', color = '#f0c040', border = '#604010', tag = null, onClick = null, glow = false, emergency = false, important = false, details = null, contract = false }) {
+    push({ icon = '❗', title, message = '', color = '#f0c040', border = '#604010', tag = null, onClick = null, glow = false, emergency = false, important = false, details = null, contract = false, kind = null, iconHtml = null, kicker = null, extra = null, accent = null }) {
       // See the same guard in showToast: once the map is exploding there is
       // nothing left to notify anybody about.
       if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.hasEnded()) return 0;
@@ -301,7 +315,7 @@ const NotificationStack = (() => {
       const site = _atSite() && _homeDepth === 0;
       const home = !site && !contract;
       // A note that turns up while the list is open has been seen as it arrived.
-      const note = { id, icon, title, message, color, border, tag, onClick, glow, emergency, important, details, open: false, site, home, seen: !hidden };
+      const note = { id, icon, title, message, color, border, tag, onClick, glow, emergency, important, details, open: false, site, home, seen: !hidden, kind, iconHtml, kicker, extra, accent };
       if (hidden) unseen++;
       if (emergency) {
         // After any emergencies already up, ahead of everything else.
@@ -333,7 +347,7 @@ const NotificationStack = (() => {
     //
     // Returns false when no card with that tag exists — never pushed, or the
     // player dismissed it — so a caller can tell that apart from a success.
-    updateTag(tag, { title, message, details } = {}) {
+    updateTag(tag, { title, message, details, kicker, extra } = {}) {
       const note = notes.find(n => n.tag === tag);
       if (!note) return false;
       if (details) {
@@ -344,6 +358,8 @@ const NotificationStack = (() => {
       let changed = false;
       if (title   !== undefined && title   !== note.title)   { note.title   = title;   changed = true; }
       if (message !== undefined && message !== note.message) { note.message = message; changed = true; }
+      if (kicker  !== undefined && kicker  !== note.kicker)  { note.kicker  = kicker;  changed = true; }
+      if (extra   !== undefined && extra   !== note.extra)   { note.extra   = extra;   changed = true; }
       if (!changed) return true;
       const stack = document.getElementById('notif-stack');
       const card  = stack && stack.querySelector(`[data-notif-id="${note.id}"]`);
@@ -356,6 +372,11 @@ const NotificationStack = (() => {
       // A card pushed with no message has no .notif-msg element to patch;
       // a full render() is the only way to grow one, and no caller needs it.
       if (msgEl)   msgEl.textContent   = note.message;
+      const kEl = card.querySelector('.notif-kicker'), exEl = card.querySelector('.notif-extra');
+      if (kEl && kEl.textContent !== (note.kicker || '')) kEl.textContent = note.kicker || '';
+      // Compared with what was last written, not innerHTML: SVG reads back
+      // reformatted, and rewriting every tick would restart its animations.
+      if (exEl && exEl._src !== (note.extra || '')) { exEl._src = note.extra || ''; exEl.innerHTML = exEl._src; }
       return true;
     },
 

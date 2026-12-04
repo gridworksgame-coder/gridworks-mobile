@@ -87,11 +87,24 @@ const CompanyHQ = (() => {
     return Math.max(Camera.ZOOM_MIN || 0.3, Math.min(1.4, z));
   }
 
+  // The building as drawn: the 3D art rises well above its plot, so the
+  // shot frames that (hqVisualBox, render_company_hq.js) and not just the
+  // plot, or the towers' tops and the spire end up off the top of the screen.
+  const _box = e => (typeof hqVisualBox === 'function' ? hqVisualBox(e) : null);
+  function _fitHQ(e, kw, kh) {
+    const b = _box(e);
+    if (!b) return _fit(e, kw, kh);
+    const z = Math.min(innerWidth * kw / (b.x1 - b.x0), innerHeight * kh / (b.y1 - b.y0));
+    return Math.max(Camera.ZOOM_MIN || 0.3, Math.min(1.4, z));
+  }
+  const _midHQ = e => { const b = _box(e); return b ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } : _mid(e); };
+
   function _startScene(e) {
     const z0 = Camera.zoom;
     const from = { x: Camera.x + innerWidth / z0 / 2, y: Camera.y + innerHeight / z0 / 2 };
     const rx = _reactor();
-    const zH = _fit(e, 0.8, 0.64), m = _mid(e);
+    try { HqArt.get('hq_base'); HqArt.get('hq_lit'); } catch (_e) {}    // start loading the art for the cut
+    const zH = _fitHQ(e, 0.8, 0.64), m = _midHQ(e);
     let pop = 0;
     for (const t of [T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL]) for (const b of EntityRegistry.getByType(t)) if (b.fromRequest) pop += (b._population || 0);
     const day = DayNight.day(), gen = Math.round(PowerNetwork.stats.totalGenerated || 0);
@@ -189,6 +202,13 @@ const CompanyHQ = (() => {
   // main tower is at 800, 150 of the 1600×1280 art in renderCompanyHQ).
   function _hqScreen() {
     const e = scene.e, z = Camera.zoom;
+    const b = _box(e);
+    if (b) {
+      // the 3D art: its own crown (the spire's beacon) and middle
+      const sc = p => ({ x: (p.x - Camera.x) * z, y: (p.y - Camera.y) * z });
+      return { mid: sc(b.mid), crown: sc(b.crown), base: sc({ x: b.mid.x, y: (e.row + e.height * 0.75) * TILE }),
+               w: (b.x1 - b.x0) * z, h: (b.y1 - b.y0) * z };
+    }
     const at = (ax, ay) => ({ x: ((e.col + e.width * ax / 1600) * TILE - Camera.x) * z, y: ((e.row + e.height * ay / 1280) * TILE - Camera.y) * z });
     return { mid: at(800, 640), crown: at(800, 150), base: at(800, 960), w: e.width * TILE * z, h: e.height * TILE * z };
   }
@@ -431,7 +451,7 @@ const CompanyHQ = (() => {
     document.body.classList.remove('gw-hq');
     setTimeout(() => r.remove(), 800);
     // Leave the player looking at it, whole.
-    Camera.setZoom(_fit(s.e, 0.8, 0.8)); Camera.jumpTo(_mid(s.e).x, _mid(s.e).y);
+    Camera.setZoom(_fitHQ(s.e, 0.8, 0.8)); Camera.jumpTo(_midHQ(s.e).x, _midHQ(s.e).y);
     if (typeof DevMode !== 'undefined') DevMode.setTimeScale(s.speed || 1);
     fwUntil = DayNight.getElapsed() + FW_HOURS * DayNight.secondsPerGameHour();   // the city goes on celebrating
     const e = s.e, def = EntityDefs[T.COMPANYHQ];
