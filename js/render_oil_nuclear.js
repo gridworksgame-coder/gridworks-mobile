@@ -7504,18 +7504,26 @@ function _renderPumpJackMK2Painted(e, px, py, t) {
 /* ── Pump Jacks, rendered ────────────────────────────────────────────────
    Built and rendered in Blender (scripts/render_pump_jack.py, Poly Haven
    scans), seen from the south with the camera tilted 30°, like the
-   geothermal well. Per tier (1 = MK1, 2 = MK2), four sprites in one frame
+   geothermal well. Per tier (1 = MK1, 2 = MK2), seven sprites in one frame
    centred on the middle of the old sprite's 120/160-unit box:
-     img/pumpjack<N>_base    the skid, samson post, gearbox, motor, wellhead,
-                             panel / VFD cabinet (MK2: flare stack, mast),
-                             with their shadows
-     img/pumpjack<N>_beam    walking beam + horsehead + equalizer at rest
+     img/pumpjack<N>_base    base rails, samson post, gear reducer, motor,
+                             belt guard, wellhead, guard rail, panel / VFD
+                             cabinet (MK2: flare stack, mast), with shadows
+     img/pumpjack<N>_gear    the reducer, motor and belt guard again, no
+                             shadow: drawn over the back crank
+     img/pumpjack<N>_fence   the guard rail again, drawn over the front crank
+     img/pumpjack<N>_beam    walking beam + horsehead + equalizer bearing at rest
      img/pumpjack<N>_beamsh  the beam's shadow alone
-     img/pumpjack<N>_crank   the front crank and counterweight, pin due east
-   The beam and the crank only turn about a north-south axis, which the
+     img/pumpjack<N>_crank   the front (south) crank and counterweights, pin due east
+     img/pumpjack<N>_crankb  the back (north) crank, the same
+   Draw order: base | beam shadow, back crank, back pitman, gear, front
+   crank, front pitman, fence, equalizer, beam, bridle and rod.
+   The beam and the cranks only turn about a north-south axis, which the
    tilted camera shows as one affine map of the sprite (rotation in the x-z
-   plane, z squashed by tan 30°): _pjTurn. Pitman arm, bridle, carrier bar
-   and polished rod are drawn in code from PUMPJACK_LAYOUT (metres, printed
+   plane, z squashed by tan 30°): _pjTurn. It only holds near the sprite's
+   own plane, so what spans the jack's width is drawn in code: the pitman
+   arms, the equalizer bar (L.eqy either side of the axis), bridle, carrier
+   bar and polished rod, from PUMPJACK_LAYOUT (metres, printed
    by the script as LAYOUT; re-paste after a re-render), as are the stain,
    flowline, OUT stub, status light, gauge / VFD screen, flare and tag.
    Static/animated split below (RenderSplit.register): everything that
@@ -7524,13 +7532,13 @@ function _renderPumpJackMK2Painted(e, px, py, t) {
    renderers above are drawn. */
 const PUMPJACK_LAYOUT = {
   sun: [0.3818, -0.4727],
-  1: { flow: [-1.5, -0.3], led: [2.0, -1.94, 1.12], gauge: [2.35, -1.94, 0.95], f: 1.0, axis: -0.3,
-       pivot: [-0.05, 3.0], rh: 1.85, well: [-1.9, 1.11], crank: [1.6, -0.78, 1.05], rc: 0.38,
-       tail: [1.6, -0.05], eqy: 0.31, frame: 7.0, res: 560 },
-  2: { flow: [-2.0, -0.4], screen: [2.0, -3.56, 1.16, 1.3333, 0.6667], led: [3.2, -3.56, 1.4267],
-       flare: [-3.5333, 1.3333, 4.9867], lamp: [3.3333, 1.2, 4.9867], f: 1.3333, axis: -0.4,
-       pivot: [-0.0667, 4.0], rh: 2.4667, well: [-2.5333, 1.48], crank: [2.1333, -1.04, 1.4], rc: 0.5067,
-       tail: [2.1333, -0.0667], eqy: 0.4133, frame: 9.3333, res: 746 },
+  1: { flow: [-1.45, -0.3], led: [2.0, -1.99, 1.12], gauge: [2.35, -1.99, 0.95], f: 1.0, axis: -0.3,
+       pivot: [-0.05, 3.2], rh: 1.85, well: [-1.9, 1.22], crank: [1.5, -0.96, 1.3], cb: 0.36, rc: 0.5,
+       tail: [1.55, -0.05], eqy: 0.76, frame: 7.0, res: 560 },
+  2: { flow: [-1.9333, -0.4], screen: [2.0, -3.56, 1.16, 1.3333, 0.6667], led: [3.2, -3.56, 1.4267],
+       flare: [-3.5333, 1.3333, 4.9867], lamp: [3.3333, 1.0667, 4.9867], f: 1.3333, axis: -0.4,
+       pivot: [-0.0667, 4.2667], rh: 2.4667, well: [-2.5333, 1.6267], crank: [2.0, -1.28, 1.7333], cb: 0.48, rc: 0.6667,
+       tail: [2.0667, -0.0667], eqy: 1.0133, frame: 9.3333, res: 746 },
 };
 const _PJ_TAN = Math.tan(Math.PI / 6);
 const PumpJackArt = (() => {
@@ -7552,7 +7560,7 @@ const PumpJackArt = (() => {
     ready(tier) {
       if (_imageFillsOff) return false;
       let ok = true;
-      for (const p of ['base', 'beam', 'beamsh', 'crank']) if (!get(tier + '_' + p)) ok = false;   // ask for all four
+      for (const p of ['base', 'gear', 'fence', 'beam', 'beamsh', 'crank', 'crankb']) if (!get(tier + '_' + p)) ok = false;   // ask for all of them
       return ok;
     },
     // The MK2's floodlight and both tiers' status lights, over the night
@@ -7704,18 +7712,36 @@ function _renderPumpJackArt(e, px, py, t, tier) {
       ctx.drawImage(PumpJackArt.get(tier + '_beamsh'), P.cx - half - qx, P.cy - half - qy, half * 2, half * 2);
       ctx.restore();
     }
-    // ── Crank and counterweight ──
-    const [gx, gy] = proj(L.crank[0], L.crank[1], L.crank[2]);
-    _pjTurn(P, PumpJackArt.get(tier + '_crank'), th, gx, gy);
-    // ── Pitman arm: front crank pin up to the equalizer ──
-    const pin = proj(L.crank[0] + L.rc * Math.cos(th), L.crank[1] - 0.1 * L.f, L.crank[2] + L.rc * Math.sin(th));
+    // Where the equalizer is: the beam's tail, turned with it.
     const tx = L.pivot[0] + L.tail[0] * Math.cos(a) - L.tail[1] * Math.sin(a);
     const tz = L.pivot[1] + L.tail[0] * Math.sin(a) + L.tail[1] * Math.cos(a);
-    const tp = proj(tx, L.axis - L.eqy, tz);
     const rod = (p, q, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); };
-    rod(pin, tp, 2.6 * S * L.f, mk2 ? '#2c3034' : '#505860');
-    rod([pin[0] - 0.6 * S, pin[1]], [tp[0] - 0.6 * S, tp[1]], 0.8 * S, 'rgba(255,255,255,0.28)');
-    ctx.fillStyle = '#c8ccce'; ctx.beginPath(); ctx.arc(pin[0], pin[1], 1.2 * S * L.f, 0, Math.PI * 2); ctx.fill();
+    // A pitman arm: the wrist pin of the crank in plane cy (outboard side
+    // `side`) up to that end of the equalizer. Both cranks turn together.
+    const pitman = (cy, side, col) => {
+      const pin = proj(L.crank[0] + L.rc * Math.cos(th), cy + side * 0.1 * L.f, L.crank[2] + L.rc * Math.sin(th));
+      const tp = proj(tx, L.axis + side * L.eqy, tz);
+      rod(pin, tp, 2.6 * S * L.f, col);
+      rod([pin[0] - 0.6 * S, pin[1]], [tp[0] - 0.6 * S, tp[1]], 0.8 * S, 'rgba(255,255,255,0.28)');
+      ctx.fillStyle = '#c8ccce'; ctx.beginPath(); ctx.arc(pin[0], pin[1], 1.2 * S * L.f, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(tp[0], tp[1], 1.0 * S * L.f, 0, Math.PI * 2); ctx.fill();
+    };
+    // ── Back crank and pitman, behind the reducer (drawn again over them) ──
+    let [gx, gy] = proj(L.crank[0], L.cb, L.crank[2]);
+    _pjTurn(P, PumpJackArt.get(tier + '_crankb'), th, gx, gy);
+    pitman(L.cb, 1, mk2 ? '#24282c' : '#40474e');
+    const half = L.res / 2 * P.k;
+    ctx.drawImage(PumpJackArt.get(tier + '_gear'), P.cx - half, P.cy - half, half * 2, half * 2);
+    // ── Front crank and pitman ──
+    [gx, gy] = proj(L.crank[0], L.crank[1], L.crank[2]);
+    _pjTurn(P, PumpJackArt.get(tier + '_crank'), th, gx, gy);
+    pitman(L.crank[1], -1, mk2 ? '#2c3034' : '#505860');
+    // ── Guard rail in front of the cranks ──
+    ctx.drawImage(PumpJackArt.get(tier + '_fence'), P.cx - half, P.cy - half, half * 2, half * 2);
+    // ── Equalizer bar across the beam's tail, over both pitman arms ──
+    const e0 = proj(tx, L.axis - L.eqy - 0.07 * L.f, tz), e1 = proj(tx, L.axis + L.eqy + 0.07 * L.f, tz);
+    rod(e0, e1, 3.4 * S * L.f, mk2 ? '#3c4044' : '#62686e');
+    rod([e0[0] - 0.9 * S * L.f, e0[1]], [e1[0] - 0.9 * S * L.f, e1[1]], 0.8 * S, 'rgba(255,255,255,0.3)');
     // ── Walking beam and horsehead ──
     _pjTurn(P, PumpJackArt.get(tier + '_beam'), a, ox, oy);
     // ── Bridle cables, carrier bar, polished rod ──
