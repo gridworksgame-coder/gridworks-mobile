@@ -9389,7 +9389,6 @@ function _indBpArt(e, px, py, t, L, base) {
   // clerestory chase, vents, sign, logo drop, beacon
   L.clere.forEach((w, i) => _indWin(P, w, on ? `rgba(150,225,245,${(0.3 + 0.35 * (0.5 + 0.5 * Math.sin(lt * 3 - i * 0.9))).toFixed(3)})` : 'rgba(20,30,34,0.6)'));
   if (on) L.vents.forEach(([x, y, z], i) => { for (let k = 0; k < 4; k++) { const p = (t * 0.5 + k / 4 + i * 0.4) % 1; dot(x + Math.sin(p * 4 + i) * 0.1, y, z + p * 1.2, 0.12 + p * 0.25, `rgba(230,240,245,${((1 - p) * (0.2 + 0.25 * speed)).toFixed(3)})`); } });
-  _civText(F, L.sign, 'SPRINGWELL BOTTLING', on ? (night ? '#a8ecff' : '#e8f6fa') : '#4a5458');
   { const [x, y, z, r] = L.logo, [cx, cy] = P(x, y, z), R = r * 0.62 * M; ctx.fillStyle = on ? aqua(0.95) : 'rgba(80,110,120,0.5)';
     ctx.beginPath(); ctx.moveTo(cx, cy - R); ctx.bezierCurveTo(cx + R * 0.9, cy, cx + R * 0.65, cy + R * 0.9, cx, cy + R * 0.9); ctx.bezierCurveTo(cx - R * 0.65, cy + R * 0.9, cx - R * 0.9, cy, cx, cy - R); ctx.fill(); }
   { const [bx, by] = P(...L.beacon); ctx.fillStyle = on ? '#ffb030' : '#3a2e18'; ctx.beginPath(); ctx.arc(bx, by, 0.1 * M, 0, Math.PI * 2); ctx.fill();
@@ -9403,7 +9402,13 @@ function _indBpArt(e, px, py, t, L, base) {
   { const pts = L.belt, seg = [], tot = (() => { let s = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); s += l; } return s; })();
     const at = d => { for (let i = 0; i < seg.length; i++) { if (d <= seg[i]) { const k = d / seg[i]; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; } d -= seg[i]; } return pts[pts.length - 1]; };
     const N = 14, labelAt = seg[0] + seg[1] * 0.5;
-    for (let i = 0; i < N; i++) { const d = ((i * tot / N + lt * 0.9) % tot + tot) % tot, [bx, by] = at(d), a = Math.min(1, Math.min(d, tot - d) / 0.45), z = pts[0][2];
+    // The belt runs through the capper/QC hall and the labeller's hood:
+    // bottles are hidden under those roofs, fading at the doorways.
+    const HOODS = [[-1.1, 2.35, -2.4, -1.5], [4.2, 5.9, -4.1, -2.0]];
+    const shown = (x, y) => { let v = 1; for (const [x0, x1, y0, y1] of HOODS) if (x > x0 && x < x1 && y > y0 && y < y1) v = Math.min(v, Math.max(0, 1 - Math.min(x - x0, x1 - x, y - y0, y1 - y) / 0.2)); return v; };
+    for (let i = 0; i < N; i++) { const d = ((i * tot / N + lt * 0.9) % tot + tot) % tot, [bx, by] = at(d), z = pts[0][2];
+      const a = Math.min(1, Math.min(d, tot - d) / 0.45) * shown(bx, by);
+      if (a <= 0.01) continue;
       const [sx, sy] = P(bx, by, z), [, ty] = P(bx, by, z + 0.42);
       ctx.fillStyle = on ? (i % 3 === 2 ? `rgba(110,190,90,${0.9 * a})` : aqua(0.9 * a)) : `rgba(60,75,80,${0.7 * a})`;
       ctx.beginPath(); ctx.roundRect(sx - 0.08 * M, ty + 0.1 * M, 0.16 * M, sy - ty - 0.1 * M, 0.04 * M); ctx.fill(); ctx.fillRect(sx - 0.035 * M, ty, 0.07 * M, 0.12 * M);
@@ -9650,9 +9655,10 @@ function _indAlArt(e, px, py, t, L, base) {
     ctx.fillStyle = '#22262b'; ctx.fillRect(hx - 0.13 * M, hy, 0.26 * M, 0.2 * M);
     if (on) { const [lx, ly] = P(cx, y, z + 0.1); ctx.fillStyle = Math.sin(t * 6) > 0 ? '#ffb020' : '#6a4a10'; ctx.beginPath(); ctx.arc(lx, ly, 0.07 * M, 0, Math.PI * 2); ctx.fill(); } }
   // a worker on the walkway
-  if (on) { const [w0, w1, wy] = L.walk, [sx, sy] = P(w0 + ((t * 2.2 + seed * 40) % 100) / 100 * (w1 - w0), wy, 0.1); ctx.fillStyle = '#c9d0d6'; ctx.fillRect(sx - 0.1 * M, sy - 0.45 * M, 0.2 * M, 0.45 * M); ctx.fillStyle = '#d8b090'; ctx.beginPath(); ctx.arc(sx, sy - 0.55 * M, 0.09 * M, 0, Math.PI * 2); ctx.fill(); }
+  const CAST = -1.5;   // east wall of the casthouse: west of it, x < CAST, is its roof
+  if (on) { const [, , wy] = L.walk, w0 = CAST + 0.3, w1 = 4, [sx, sy] = P(w0 + ((t * 2.2 + seed * 40) % 100) / 100 * (w1 - w0), wy, 0.1); ctx.fillStyle = '#c9d0d6'; ctx.fillRect(sx - 0.1 * M, sy - 0.45 * M, 0.2 * M, 0.45 * M); ctx.fillStyle = '#d8b090'; ctx.beginPath(); ctx.arc(sx, sy - 0.55 * M, 0.09 * M, 0, Math.PI * 2); ctx.fill(); }
   // hot-metal carrier on the haul road
-  { const [x0, x1, y] = L.carrier, kk = 0.5 + 0.5 * Math.sin(tt * 0.3 + seed * 3), cx = x0 + kk * (x1 - x0), east = Math.cos(tt * 0.3 + seed * 3) >= 0;
+  { const [, x1, y] = L.carrier, x0 = CAST + 1.3, kk = 0.5 + 0.5 * Math.sin(tt * 0.3 + seed * 3), cx = x0 + kk * (x1 - x0), east = Math.cos(tt * 0.3 + seed * 3) >= 0;
     if (!on) ctx.filter = 'brightness(0.55)';
     F.draw(IndArt.get(east ? 'ind_al_car_e' : 'ind_al_car_w'), L.carRect, cx, y); ctx.filter = 'none';
     const [ux, uy, uz] = east ? L.crucE : L.crucW, [gx, gy] = P(cx + ux, y + uy, uz); ctx.fillStyle = on ? hot(0.6 + 0.3 * Math.sin(t * 5)) : '#3a3c3e'; ctx.beginPath(); ctx.ellipse(gx, gy, 0.2 * M, 0.2 * M, 0, 0, Math.PI * 2); ctx.fill();
@@ -9662,7 +9668,9 @@ function _indAlArt(e, px, py, t, L, base) {
     _indWin(P, [x0 + 0.2, x1 - 0.2, y, z0 + 0.3, z1 - 0.5], hot(f)); _indWin(P, [x0 + 0.5, x1 - 0.5, y - 0.01, z0 + 0.5, z1 - 0.8], `rgba(255,240,190,${(0.55 + 0.3 * f).toFixed(3)})`);
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; const [gx, gy] = P((x0 + x1) / 2, y, (z0 + z1) / 2); _anGlow(gx, gy, (night ? 2.4 : 1.7) * M, '255,150,60', night ? 0.5 : 0.3); ctx.restore();
     const [lx0, lx1, ly, lz] = L.launder, [ax, ay] = P(lx0, ly, lz), [bx] = P(lx1, ly, lz); ctx.fillStyle = hot(0.8); ctx.fillRect(ax, ay - 0.05 * M, bx - ax, 0.1 * M); }
-  { const [x0, x1, y, z] = L.conv; for (let i = 0; i < 9; i++) { const ph = (tt * 0.05 + i / 9) % 1, x = x0 + ph * (x1 - x0), cool = Math.min(1, ph * 1.5), [ax, ay] = P(x, y + 0.2, z + 0.12), [bx, by] = P(x + 0.56, y - 0.2, z);
+  { const [x0, x1, y, z] = L.conv; for (let i = 0; i < 9; i++) { const ph = (tt * 0.05 + i / 9) % 1, x = x0 + ph * (x1 - x0), cool = Math.min(1, ph * 1.5);
+    if (x + 0.56 <= CAST) continue;   // still inside the casthouse
+    const [ax, ay] = P(Math.max(x, CAST), y + 0.2, z + 0.12), [bx, by] = P(x + 0.56, y - 0.2, z);
     ctx.fillStyle = on ? `rgb(${Math.round(255 - 44 * cool)},${Math.round(150 + 68 * cool)},${Math.round(70 + 152 * cool)})` : '#55585c'; ctx.fillRect(ax, ay, bx - ax, by - ay);
     ctx.fillStyle = `rgba(255,255,255,${(0.1 + 0.25 * cool).toFixed(3)})`; ctx.fillRect(ax, ay, bx - ax, 0.06 * M); } }
   if (on) { const [x, y, z] = L.quench; _indSmoke(F, x, y, z, t, '238,242,246', 0.36, 0.7); }
@@ -9676,7 +9684,6 @@ function _indAlArt(e, px, py, t, L, base) {
     if (on && night && Math.sin(t * 2.6) > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; _anGlow(sx, sy - 0.1 * M, 0.5 * M, '255,64,48', 0.8); ctx.restore(); } }
   L.bush.forEach(([x, y, z], b) => { const [bx, by] = P(x, y, z); ctx.fillStyle = on ? `rgba(190,228,255,${(0.75 + 0.2 * Math.sin(t * 2 + b)).toFixed(3)})` : '#24272b'; ctx.beginPath(); ctx.arc(bx, by, 0.1 * M, 0, Math.PI * 2); ctx.fill(); });
   if (on) { const [wx, wy] = P(...L.warn); ctx.save(); ctx.globalCompositeOperation = 'lighter'; _anGlow(wx, wy, 0.3 * M, '255,80,50', 0.35 + 0.65 * Math.abs(Math.sin(t * 1.6))); ctx.restore(); }
-  _civText(F, L.sign, 'ALUMINUM SMELTER', on ? (night ? '#ffd9a8' : '#f2f0ea') : 'rgba(110,104,96,0.8)');
   if (on && night) { ctx.globalCompositeOperation = 'lighter'; L.lamps.forEach(([x, y, z]) => { const [gx, gy] = P(x, y, z), [fx, fy] = P(x, y, 0); _anGlow(fx, fy, 2.9 * M, '255,226,170', 0.2); _anGlow(gx, gy, 0.2 * M, '255,242,200', 0.9); }); ctx.globalCompositeOperation = 'source-over'; }
   L.cfans.forEach(([x, y, z, r], i) => _indFan(F, x, y, z, r, tt * 8 + i, on));
   ctx.restore();
@@ -12177,10 +12184,6 @@ function renderIndustrial(e, px, py, t) {
         // Name board along the foot of the hall wall
         ctx.fillStyle = on ? '#0d3a4a' : '#10181c';
         ctx.fillRect(hx + hw*0.04, hy + hh*0.82, hw*0.92, hh*0.13);
-        ctx.fillStyle = on ? (nightYard ? '#a8ecff' : '#e8f6fa') : '#4a5458';
-        ctx.font = 'bold 1.3px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('SPRINGWELL BOTTLING', hx + hw/2, hy + hh*0.888);
-        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
         // Pipe bridge carrying syrup across to the hall
         ctx.strokeStyle = on ? '#8aa2ae' : '#30383d'; ctx.lineWidth = 0.4;
         ctx.beginPath();
@@ -17783,7 +17786,6 @@ function _renderAluminumSmelter(e, px, py, W, H, t) {
   R(hX, wY, hW, wH, L('#1b2028', '#12161c', '#0e1012'));                                  // the interior, in shadow
   R(hX, wY, hW, 6.4, L('#2c3642', '#1f2630', '#16181a'));
   R(hX, wY, hW, 0.8, L('#e8862a', '#b05e1e', '#3a2412'));
-  text('ALUMINUM SMELTER', hX + hW / 2, wY + 3.7, 4.3, on ? (night ? '#ffd9a8' : '#f2f0ea') : 'rgba(110,104,96,0.8)');
   // the potline
   const POTS = 9, potW = 12.6, pitch = (hW - 8) / POTS, potY = wY + 13;
   if (on) R(hX, potY - 1, hW, 9, `rgba(255,120,40,${(0.07 + 0.03 * pulse).toFixed(3)})`);
