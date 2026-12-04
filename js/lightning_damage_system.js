@@ -3476,6 +3476,13 @@ const LightningDamageSystem = (() => {
     return c;
   }
 
+  let _burnErr = null;
+  // Radius (world px) of the hole the fire has burnt at seat i.
+  function _breachR(e, seed, i) {
+    const big = e._fireCause === 'blast' ? 1.5 : 1;
+    const span = Math.min(e.width || 1, e.height || 1);
+    return TILE * (0.36 + 0.22 * _h01(seed + i * 19)) * big * Math.min(1.6, 0.8 + 0.12 * span);
+  }
   function _bakeBurn(e, seats) {
     const w = e.width || 1, h = e.height || 1;
     const ext = typeof BuildingSpriteCache !== 'undefined' && BuildingSpriteCache.extent ? BuildingSpriteCache.extent(e) : null;
@@ -3599,7 +3606,155 @@ const LightningDamageSystem = (() => {
     kg.globalCompositeOperation = 'destination-in'; kg.drawImage(mask, 0, 0);
     vg.globalCompositeOperation = 'destination-in'; vg.drawImage(core, 0, 0);
 
-    return { key: _burnKey(e), char, lit, veins, ml: ML, mt: MT, W, H, sc: SC, at: performance.now() };
+    // breach: where the fire has burnt through — a ragged hole in the roof
+    // or wall at each seat, charred black at its lip (holeDark), the fire
+    // inside showing through it (holeGlow: yellow-white deep in, orange,
+    // then red at the edge). The flames rise out of these, so the fire
+    // reads as burning in the building rather than stood on top of it.
+    const holeShape = _cv(W, H), hs = holeShape.getContext('2d');
+    seats.forEach(([sx, sy], i) => {
+      const R = _breachR(e, seed, i) * SC;
+      blob(hs, bx(sx), by(sy), R, 1, 0.72);
+      for (let k = 0; k < 3; k++) {
+        const a = _h01(seed + i * 37 + k * 5) * Math.PI * 2;
+        blob(hs, bx(sx) + Math.cos(a) * R * 0.55, by(sy) + Math.sin(a) * R * 0.35, R * (0.45 + 0.3 * _h01(seed + i * 41 + k)), 1, 0.8);
+      }
+    });
+    hs.save(); hs.globalCompositeOperation = 'destination-out';
+    hs.fillStyle = hs.createPattern(_noiseMask('breach', [0, 0, 0], v => (0.58 - v) * 5), 'repeat');
+    hs.translate(seed % 83, seed % 47); hs.scale(SC * 0.7, SC * 0.7); hs.fillRect(-200, -200, W / SC * 1.5 + 400, H / SC * 1.5 + 400); hs.restore();
+    hs.globalCompositeOperation = 'destination-in'; hs.drawImage(fuel, 0, 0);
+    const holeDark = _cv(W, H), hd = holeDark.getContext('2d');
+    hd.drawImage(holeShape, 0, 0);
+    hd.globalCompositeOperation = 'source-in'; hd.fillStyle = 'rgb(16,9,6)'; hd.fillRect(0, 0, W, H);
+    const holeGlow = _cv(W, H), hg = holeGlow.getContext('2d');
+    seats.forEach(([sx, sy], i) => {
+      const R = _breachR(e, seed, i) * SC, cx = bx(sx), cy = by(sy);
+      const gr = hg.createRadialGradient(cx, cy, 0, cx, cy, R * 1.1);
+      gr.addColorStop(0,    'rgba(255,246,200,1)');
+      gr.addColorStop(0.3,  'rgba(255,190,70,1)');
+      gr.addColorStop(0.62, 'rgba(236,92,18,0.95)');
+      gr.addColorStop(0.9,  'rgba(140,30,6,0.6)');
+      gr.addColorStop(1,    'rgba(80,14,4,0)');
+      hg.fillStyle = gr; hg.fillRect(cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4);
+    });
+    // (inside the hole, less a charred lip round it)
+    hg.globalCompositeOperation = 'destination-in'; hg.drawImage(holeShape, 0, 0);
+    hg.globalCompositeOperation = 'destination-out';
+    hg.save(); hg.fillStyle = hg.createPattern(_noiseMask('lip', [0, 0, 0], v => (v - 0.62) * 4), 'repeat');
+    hg.translate(seed % 29, seed % 31); hg.scale(SC * 0.5, SC * 0.5); hg.fillRect(-200, -200, W / SC * 2 + 400, H / SC * 2 + 400); hg.restore();
+
+    // engulf: the building itself burning — its own picture recoloured as
+    // fire (its bright faces burn yellow, its shaded ones deep orange and
+    // red), so the windows, ridges and walls still read through the fire
+    // the way a burning house's frame does. Strongest round the seats
+    // (the burn mask), weaker over the rest of the building. Three
+    // versions, each torn by different noise, cross-faded as it burns so
+    // the fire crawls over the building instead of sitting still.
+    const engulf = [];
+    try {
+      if (typeof FireFx === 'undefined' || !FireFx.ramp) throw 0;
+      const sp = sg.getImageData(0, 0, W, H).data;
+      const fa = fuel === spr ? sp : fuel.getContext('2d').getImageData(0, 0, W, H).data;
+      const ma = mg.getImageData(0, 0, W, H).data;
+      // nearness to the seats, for the weaker reach over the rest
+      const near = _cv(W, H), ng = near.getContext('2d');
+      seats.forEach(([sx, sy]) => blob(ng, bx(sx), by(sy) - tl * 0.4, tl * (blast ? 6 : 4.2), 1, 1.2));
+      const na = ng.getImageData(0, 0, W, H).data;
+      const { R, n } = _noise();
+      // The picture's local brightness (averaged down a sixth), to find its
+      // openings: pixels much darker than what's round them.
+      const LW = Math.max(1, Math.ceil(W / 6)), LH = Math.max(1, Math.ceil(H / 6));
+      const lc = _cv(LW, LH), lcg = lc.getContext('2d', { willReadFrequently: true });
+      lcg.imageSmoothingQuality = 'high'; lcg.drawImage(spr, 0, 0, LW, LH);
+      const la = lcg.getImageData(0, 0, LW, LH).data;
+      for (let v = 0; v < 3; v++) {
+        const c = _cv(W, H), g = c.getContext('2d'), id = g.createImageData(W, H), d = id.data;
+        const o1 = (seed >>> (v * 3)) % R, o2 = (seed >>> (v * 5 + 2)) % R;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const j = (y * W + x) * 4;
+          // (not the building's cast shadow: see-through, it isn't fabric)
+          if (fa[j + 3] < 170) continue;
+          const nr = na[j + 3] / 255;
+          const reach = Math.max(ma[j + 3] / 255, 0.45 * nr);
+          if (reach < 0.04) continue;
+          const nz  = n[((((y / SC) * 0.9 + o2) | 0) % R) * R + ((((x / SC) * 0.9 + o1) | 0) % R)];
+          const nz2 = n[((((y / SC) * 2.3 + o1) | 0) % R) * R + ((((x / SC) * 2.3 + o2) | 0) % R)];
+          const L = (0.3 * sp[j] + 0.59 * sp[j + 1] + 0.11 * sp[j + 2]) / 255;
+          let heat = Math.min(1, (0.22 + 0.72 * L) * (0.55 + 0.75 * nz) + (nz2 - 0.5) * 0.25);
+          // Burning in patches (torn by the noise), solid only near the
+          // seats: between them the building keeps its own colours.
+          const N = Math.max(0, Math.min(1, (nz - 0.36) * 2.8));
+          let al = (ma[j + 3] / 255) * (0.15 + 0.75 * N) + 0.4 * nr * N * N;
+          // Its windows and doorways (the dark openings in the picture):
+          // the fire inside shows through them, bright orange, across all
+          // of the building near the fire — the way a burning house's
+          // windows light up before its walls go.
+          const li = (Math.min(LH - 1, (y / 6) | 0) * LW + Math.min(LW - 1, (x / 6) | 0)) * 4;
+          const lm = la[li + 3] ? (0.3 * la[li] + 0.59 * la[li + 1] + 0.11 * la[li + 2]) / 255 : 1;
+          const open = fa[j + 3] < 235 ? 0
+            : Math.max(0, Math.min(1, (lm * 0.84 - L) / (lm * 0.3 + 0.02))) * Math.max(0, Math.min(1, (nr - 0.15) * 1.6));
+          if (open > 0) { heat = Math.max(heat, 0.5 + 0.35 * nz2); al = Math.max(al, open * (0.6 + 0.4 * nz)); }
+          const [r, gg, b] = FireFx.ramp(heat);
+          d[j] = r; d[j + 1] = gg; d[j + 2] = b;
+          d[j + 3] = 255 * al * (fa[j + 3] / 255);
+        }
+        g.putImageData(id, 0, 0);
+        engulf.push(c);
+      }
+    } catch (_err) { engulf.length = 0; _burnErr = _err; }
+
+    // edges: flames along the building's own top edges (roof ridges,
+    // eaves, parapets), so the fire follows the shape it is burning.
+    const edges = [];
+    try {
+      const fa = fuel.getContext('2d').getImageData(0, 0, W, H).data;
+      const ma = mg.getImageData(0, 0, W, H).data;
+      const step = Math.max(3, Math.round(tl * 0.36)), up = Math.max(2, Math.round(tl * 0.12));
+      for (let x = step >> 1; x < W; x += step) {
+        for (let y = up; y < H - 1; y++) {
+          const j = (y * W + x) * 4;
+          if (fa[j + 3] < 200 || fa[((y - up) * W + x) * 4 + 3] > 40) continue;
+          // an outline pixel with the burn under it
+          const m = ma[Math.min(H - 1, y + up) * W * 4 + x * 4 + 3] / 255;
+          if (m > 0.35) edges.push([ox + x / SC, oy + y / SC, Math.min(1, m)]);
+          y += step;   // next edge down this column, not the same one
+        }
+      }
+      // the strongest-burning first (they're lit first as the fire spreads),
+      // and a cap on how many a big building gets
+      edges.sort((a, b) => b[2] - a[2] + (_h01(a[0] * 7 + a[1]) - _h01(b[0] * 7 + b[1])) * 0.3);
+      edges.length = Math.min(edges.length, blast ? 26 : 16);
+    } catch (_err) { /* unreadable: no edge flames */ }
+
+    // sites: where flames lick up out of the burning fabric itself — spots
+    // sampled from inside the burn (the building's own shape, where the
+    // char is solid), nearest the seats first. A building on fire burns
+    // across its roof and walls, not only in a stack at each seat.
+    const sites = [];
+    try {
+      const md = mg.getImageData(0, 0, W, H).data, step = Math.max(3, Math.round(tl * 0.32));
+      const cand = [];
+      for (let y = step >> 1; y < H; y += step) for (let x = step >> 1; x < W; x += step) {
+        const jx = Math.min(W - 1, x + ((_h01(seed + x * 7 + y * 13) - 0.5) * step) | 0);
+        const jy = Math.min(H - 1, y + ((_h01(seed + x * 11 + y * 5) - 0.5) * step) | 0);
+        if (md[(jy * W + jx) * 4 + 3] < 170) continue;
+        let dmin = 1e9;
+        for (const [sx, sy] of seats) { const dx = bx(sx) - jx, dy = (by(sy) - jy) * 1.3; dmin = Math.min(dmin, Math.hypot(dx, dy)); }
+        const reach = tl * (blast ? 3.2 : 2.1);
+        if (dmin > reach) continue;
+        cand.push([jx, jy, 1 - dmin / reach + 0.35 * _h01(seed + jx * 3 + jy)]);
+      }
+      cand.sort((a, b) => b[2] - a[2]);
+      const max = Math.min(blast ? 22 : 14, 4 + seats.length * 4);
+      for (let k = 0; k < cand.length && sites.length < max; k++) {
+        const [x, y, sc] = cand[k];
+        if (sites.some(q => Math.hypot(q[0] - (ox + x / SC), (q[1] - (oy + y / SC)) * 1.3) < TILE * 0.42)) continue;
+        sites.push([ox + x / SC, oy + y / SC, Math.min(1, 0.45 + sc * 0.6)]);
+      }
+    } catch (_err) { /* unreadable: the seats alone */ }
+
+    return { key: _burnKey(e), char, lit, veins, holeDark, holeGlow, sites, edges, engulf, ml: ML, mt: MT, W, H, sc: SC, at: performance.now() };
   }
   // Bakes waiting their turn, one per pass between frames. Each is baked a
   // second time a few seconds on, once its sprite has surely loaded (most
@@ -3640,7 +3795,13 @@ const LightningDamageSystem = (() => {
   // Drawn in a deferred pass after the whole entity loop (see
   // renderAllFires), so smoke columns rise over neighbouring buildings
   // instead of being painted out by whatever is drawn below-right of them.
-  function renderDamage(ctx, e, x, y, t, quality) {
+  // pass: 0 everything (the default); 1 the body only (char, breaches,
+  // soot, smoke, crew bar and badge), drawn with the world; 2 the light only
+  // (the building alight, flames, firelight, glow, embers, arcing), drawn
+  // after the night overlay: fire is a light source, so night doesn't dim
+  // it, and its light falls on the darkened street round it.
+  function renderDamage(ctx, e, x, y, t, quality, pass = 0) {
+    const B = pass !== 2, L = pass !== 1;
     // `quality` (0.4-1) is handed down by renderAllFires so a city with a
     // dozen simultaneous fires sheds flame detail rather than the frame
     // rate. A lone fire always renders at full quality.
@@ -3669,6 +3830,8 @@ const LightningDamageSystem = (() => {
     const wind = _smokeWind();
     const zoom = Camera.zoom;
     const detail = zoom > 0.35;
+    const _ffx = typeof FireFx !== 'undefined' && FireFx.ready();
+    const _dark = typeof DayNight !== 'undefined' && DayNight.darkness ? DayNight.darkness() : 0;
 
     const seed = ((e.col * 73856093) ^ (e.row * 19349663)) >>> 0;
     const area = (e.width || 1) * (e.height || 1);
@@ -3708,9 +3871,55 @@ const LightningDamageSystem = (() => {
 
     ctx.save();
 
-    if (burn && charA > 0.01) {
+    if (B && burn && charA > 0.01) {
       ctx.globalAlpha = charA;
       ctx.drawImage(burn.char, bX, bY, bW, bH);
+    }
+    // The building itself alight (_bakeBurn's engulf): its own picture as
+    // fire, coming up over the first twenty seconds or so, crawling as the
+    // three torn versions trade places. Held well short of solid so the
+    // building stays readable, and gone as the flames die.
+    if (L && burn && burn.engulf && burn.engulf.length === 3 && fire > 0.02) {
+      const grow = Math.min(1, (performance.now() - burn.born) / 1500) * (blast ? 1 : Math.min(1, 0.3 + age / 20));
+      const amt = fire * grow * (blast ? 0.95 : 0.85);
+      if (amt > 0.02) {
+        const ph = t * 1.3 + _h01(seed + 7) * 3;
+        for (let v = 0; v < 3; v++) {
+          // three bumps a third of a cycle apart, summing to ~1
+          const w = Math.max(0, Math.cos((ph - v / 3) * Math.PI * 2) * 0.5 + 0.5) * 0.67;
+          const fk = _ffxOn() ? 0.75 + 0.4 * FireFx.flicker(t * 2.4 + v * 5, seed + v * 13) : 1;
+          if (w * fk * amt < 0.01) continue;
+          ctx.globalAlpha = Math.min(1, amt * w * fk);
+          ctx.drawImage(burn.engulf[v], bX, bY, bW, bH);
+        }
+        if (_dark > 0.15) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = Math.min(1, amt * 0.35 * _dark);
+          ctx.drawImage(burn.engulf[(Math.floor(ph * 3) % 3 + 3) % 3], bX, bY, bW, bH);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+      }
+    }
+    // The breaches the fire burnt (_bakeBurn): black-lipped holes with the
+    // fire inside showing through, brightening and dimming with it, and
+    // left glowing like coals once the flames are out.
+    if (burn && burn.holeDark) {
+      const op = Math.min(1, (performance.now() - burn.born) / 900) * Math.max(0, 1 - prog);
+      if (op > 0.01) {
+        ctx.globalAlpha = op;
+        if (B) ctx.drawImage(burn.holeDark, bX, bY, bW, bH);
+        const coal = e._fireOut ? 0.55 * Math.max(0, (smoulder - 0.35) / 0.65) : 0.3 * smoke;
+        const heat = Math.max(fire, coal);
+        if (L && heat > 0.02) {
+          const fk = _ffxOn() ? 0.6 + 0.5 * FireFx.flicker(t * 3.6, seed + 71) : 0.85;
+          ctx.globalAlpha = Math.min(1, op * heat * fk);
+          ctx.drawImage(burn.holeGlow, bX, bY, bW, bH);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = Math.min(1, op * heat * fk * (0.25 + 0.35 * _dark));
+          ctx.drawImage(burn.holeGlow, bX, bY, bW, bH);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+      }
     }
 
     // ── Soot ────────────────────────────────────────────────────────
@@ -3724,7 +3933,7 @@ const LightningDamageSystem = (() => {
     // draws per fire.
     // A building with its own char (above) has none of these: over it they
     // read as dark discs stuck on.
-    if (!(crowd && e._irreparable) && !burn) {
+    if (B && !(crowd && e._irreparable) && !burn) {
       const soot = _sootPatch(), n = seats + 2, span = Math.min(w, h);
       ctx.globalAlpha = e._irreparable ? 0.12 * fire : 0.4 + 0.16 * fire;
       for (let i = 0; i < n; i++) {
@@ -3739,37 +3948,50 @@ const LightningDamageSystem = (() => {
 
     // ── Ground glow under each seat — this is what makes it read as a
     //    real fire rather than a decal, since it lights the wreck.
-    if (fire > 0.02) {
+    if (L && fire > 0.02) {
+      // (added, after dark: the fire lights the street round it)
+      if (pass === 2 && _dark > 0.05) ctx.globalCompositeOperation = 'lighter';
       for (let i = 0; i < seats; i++) {
         const sx = seatX(i);
         const sy = seatY(i);
-        const ph = _h01(seed + i * 53) * 10;
-        const fl = 0.75 + 0.15 * Math.sin(t * 9.1 + ph) + 0.10 * Math.sin(t * 14.7 + ph * 2.3);
-        const r  = TILE * 1.6 * big * fl * fire;
-        // A cached full-strength glow scaled to r and faded by fire*fl —
-        // the same image the per-seat gradient used to build every frame
-        // (its stops were just these alphas times fire*fl), without
-        // allocating one gradient per seat per building per frame.
+        // An irregular flicker (FireFx: value noise, not a sine), and the
+        // light's centre wanders with the flames that cast it.
+        const sd = (seed + i * 53) >>> 0;
+        const fl = _ffx ? 0.62 + 0.5 * FireFx.flicker(t * 3.1, sd) : 0.75 + 0.15 * Math.sin(t * 9.1 + i);
+        const r  = TILE * 1.6 * big * (0.8 + 0.25 * fl) * fire;
+        const jx = _ffx ? (FireFx.flicker(t * 1.7, sd + 5) - 0.5) * TILE * 0.3 * big : 0;
+        // A cached full-strength glow scaled to r and faded by fire*fl,
+        // rather than a gradient per seat per building per frame.
         ctx.globalAlpha = Math.min(1, fire * fl * (burn ? 0.55 : 1));
-        ctx.drawImage(_seatGlow(), sx - r, sy - r, r * 2, r * 2);
+        ctx.drawImage(_seatGlow(), sx + jx - r, sy - r, r * 2, r * 2);
+        if (pass === 2 && _dark > 0.05) {
+          // ...and a wide, faint pool of its light over the block.
+          const r2 = r * 2.6;
+          ctx.globalAlpha = Math.min(1, 0.45 * _dark * fire * fl);
+          ctx.drawImage(_seatGlow(), sx + jx - r2, sy - r2 * 0.8, r2 * 2, r2 * 1.6);
+        }
       }
+      ctx.globalCompositeOperation = 'source-over';
     }
 
     // ── Firelight and embers on the building ────────────────────────
     // Its own fire lights its walls, flickering with the flames, and the
     // char glows through its cracks: they breathe slowly, and outlast the
     // flames a while once rain or a crew has knocked them down.
-    if (burn) {
+    if (L && burn) {
       const ph = _h01(seed + 3) * 10;
       ctx.globalCompositeOperation = 'lighter';
       if (fire > 0.02) {
-        const fl = 0.7 + 0.18 * Math.sin(t * 7.3 + ph) + 0.12 * Math.sin(t * 13.1 + ph * 1.7);
-        ctx.globalAlpha = Math.min(1, 0.4 * fire * fl);
+        const fl = _ffx ? 0.55 + 0.6 * FireFx.flicker(t * 2.8, seed + 17) : 0.7 + 0.18 * Math.sin(t * 7.3 + ph);
+        // Firelight on the building round the fire: stronger now, and more
+        // so at night, so the walls and roof round the blaze take its colour.
+        ctx.globalAlpha = Math.min(1, (0.36 + 0.34 * _dark) * fire * fl);
         ctx.drawImage(burn.lit, bX, bY, bW, bH);
       }
       const ember = Math.max(fire, e._fireOut ? 0.6 * Math.max(0, (smoulder - 0.35) / 0.65) : 0.25 * smoke);
       if (ember > 0.02 && charA > 0.02) {
-        const br = 0.62 + 0.25 * Math.sin(t * 2.1 + ph) + 0.13 * Math.sin(t * 5.7 + ph * 2.3);
+        // Embers in the char glow and dim slowly, the way coals do.
+        const br = _ffx ? 0.45 + 0.6 * FireFx.flicker(t * 0.7, seed + 29) : 0.62 + 0.25 * Math.sin(t * 2.1 + ph);
         ctx.globalAlpha = Math.min(1, 0.8 * ember * br * charA);
         ctx.drawImage(burn.veins, bX, bY, bW, bH);
       }
@@ -3783,8 +4005,8 @@ const LightningDamageSystem = (() => {
     // flames so the fire stands in front of its own smoke, and each seat's
     // billows are walked highest first, so the young ones low down sit
     // over the column they are pushing up.
-    if (smoke > 0.02) {
-      const puffs = Math.max(3, Math.round((detail ? 11 : 4) * q));
+    if (B && smoke > 0.02) {
+      const puffs = Math.max(3, Math.round((detail ? 12 : 4) * q));
       const dens  = smoke * (crowd ? 0.65 : 0.88);
       // A blaze's column is wider and climbs higher, from every other seat:
       // its billows are big enough to merge into one column anyway.
@@ -3792,6 +4014,16 @@ const LightningDamageSystem = (() => {
       for (let i = 0; i < seats; i += blast ? 2 : 1) {
         const sx = seatX(i);
         const sy = seatY(i) - TILE * 0.35 * big;
+        if (_ffx) {
+          // FireFx's column: thin over the flames, thick dark soot above,
+          // spreading and greying as it climbs, every billow different
+          // each time round.
+          _smokeOpt.puffs = puffs; _smokeOpt.climb = climb * (0.85 + 0.3 * _h01(seed + i * 61));
+          _smokeOpt.grow = grow * (0.85 + 0.3 * _h01(seed + i * 67)); _smokeOpt.dens = dens;
+          _smokeOpt.heat = fire; _smokeOpt.steam = steam; _smokeOpt.wind = wind;
+          FireFx.smokeColumn(ctx, sx, sy, t, (seed + i * 53) >>> 0, _smokeFn, _smokeOpt);
+          continue;
+        }
         const ph = _h01(seed + i * 53) * 10;
         // Continuous 0..1 lifetime, offset per billow so the column streams
         // rather than pulsing all at once; k0 is the one furthest up.
@@ -3826,20 +4058,55 @@ const LightningDamageSystem = (() => {
     // the root never gaps, and a little of the fire's light goes on
     // additively so the body glows. Stretched taller than wide: round
     // billows read as glowing cotton rather than flame.
-    if (fire > 0.02 && (detail || !crowd)) {
+    if (L && fire > 0.02 && (detail || !crowd)) {
       const n = detail ? Math.max(crowd ? 3 : 4, Math.round((zoom > 0.8 ? 14 : 9) * q)) : 3;
       for (let i = 0; i < seats; i++) {
         const sx    = seatX(i);
         const sy    = seatY(i);
         const scale = (0.75 + 0.5 * _h01(seed + i * 29)) * big;
         const ph    = _h01(seed + i * 53) * 10;
-        // Summed sines, not a per-frame random: a flicker, not static.
-        const fl = 0.8 + 0.12 * Math.sin(t * 8.6 + ph) + 0.08 * Math.sin(t * 15.3 + ph * 2.1);
+        // (FireFx tongues breathe on their own; this sizes the seat.)
+        const fl = _ffx ? 0.9 : 0.8 + 0.12 * Math.sin(t * 8.6 + ph) + 0.08 * Math.sin(t * 15.3 + ph * 2.1);
         const maxH  = TILE * 1.3 * scale * fire * fl;
         const baseR = TILE * 0.24 * scale * (0.5 + 0.5 * fire);
+        // FireFx: a blaze of turbulent tongues per seat, each its own
+        // variant, phase, speed, flicker and gust, over a bed of low flame,
+        // leaning with the wind. More tongues on a bigger fire and closer
+        // in; fewer at low graphics quality or with a crowd of fires.
+        const fxFlame = _ffx;
+        if (fxFlame) {
+          const nT = (crowd ? 2 : big > 1.2 ? 5 : zoom > 0.6 ? 4 : 3);
+          const lean = wind.dx * (0.15 + wind.s) * 0.5;
+          // Out of the breach it burnt (a building's own), as wide as the hole.
+          const hr = burn ? _breachR(e, seed, i) : baseR * 1.15;
+          FireFx.blaze(ctx, sx, sy + hr * 0.3, hr * 1.7, Math.max(maxH * 1.55, hr * 3.4),
+                       t, (seed + i * 2654435761) >>> 0, nT + (burn ? 1 : 0), lean, Math.min(1, fire * 1.15));
+        }
         const base = ((t * 1.5 + ph) % 1 + 1) % 1;
         const k0 = Math.ceil((1 - base) * n) - 1;
-        for (let s = 0; s < n; s++) {
+        // (the flames across the burning fabric go once, with seat 0)
+        if (fxFlame && i === 0 && burn && burn.sites && burn.sites.length && !crowd) {
+          const lean = wind.dx * (0.15 + wind.s) * 0.5;
+          // The fire spreads out from the seats over the first half-minute.
+          const spreadT = Math.min(1, 0.35 + age / 25);
+          const sitesN = Math.round(burn.sites.length * spreadT * (q >= 0.7 ? 1 : 0.6));
+          // Along the roof edges and ridges first (behind), then across it.
+          const edges = burn.edges || [];
+          const edgeN = Math.round(edges.length * spreadT * (q >= 0.7 ? 1 : 0.5));
+          for (let k = 0; k < edgeN; k++) {
+            const st = edges[k], sd = (seed + k * 69069 + 5) >>> 0;
+            const sz = st[2] * (0.7 + 0.6 * _h01(sd));
+            FireFx.flame(ctx, st[0], st[1] + TILE * 0.08, TILE * 0.55 * sz, TILE * (0.55 + 0.55 * _h01(sd + 2)) * sz * big,
+                         t, sd, lean, 0, Math.min(1, fire * 1.1));
+          }
+          for (let k = 0; k < sitesN; k++) {
+            const st = burn.sites[k], sd = (seed + k * 40503 + 17) >>> 0;
+            const sz = st[2] * (0.75 + 0.5 * _h01(sd));
+            FireFx.flame(ctx, st[0], st[1] + TILE * 0.05, TILE * 0.62 * sz, TILE * (0.7 + 0.6 * _h01(sd + 1)) * sz * big,
+                         t, sd, lean, 0, Math.min(1, fire * 1.1) * (0.7 + 0.3 * st[2]));
+          }
+        }
+        if (!fxFlame) for (let s = 0; s < n; s++) {
           const k = (k0 - s + n) % n;
           const p = (base + k / n) % 1;              // 0 at the root, 1 at the tip
           const j = _h01(seed + i * 89 + k * 17);
@@ -3855,11 +4122,15 @@ const LightningDamageSystem = (() => {
           ctx.drawImage(_fireBillow(Math.min(1, 0.22 + p * 1.05)), bx - r, by - r * 1.3, r * 2, r * 2.6);
         }
         const rr = baseR * 1.05 * fl;
-        ctx.globalAlpha = Math.min(1, fire * 0.9);
-        ctx.drawImage(_fireBillow(0.18), sx - rr * 1.2, sy - rr * 1.1, rr * 2.4, rr * 1.8);
+        if (!fxFlame) {
+          ctx.globalAlpha = Math.min(1, fire * 0.9);
+          ctx.drawImage(_fireBillow(0.18), sx - rr * 1.2, sy - rr * 1.1, rr * 2.4, rr * 1.8);
+        }
+        // The flames' own light, over them and what's round them: brighter
+        // by night, flaring and dipping with the fire.
         ctx.globalCompositeOperation = 'lighter';
         const gr = TILE * 0.75 * scale * fl;
-        ctx.globalAlpha = 0.55 * fire;
+        ctx.globalAlpha = (0.42 + 0.3 * _dark) * fire * (fxFlame ? 0.6 + 0.6 * FireFx.flicker(t * 4.3, seed + i * 31) : 1);
         ctx.drawImage(_seatGlow(), sx - gr, sy - maxH * 0.3 - gr, gr * 2, gr * 2);
         ctx.globalCompositeOperation = 'source-over';
       }
@@ -3868,10 +4139,19 @@ const LightningDamageSystem = (() => {
     // ── Embers riding the column ────────────────────────────────────
     // (Not with a crowd of fires on screen: a pixel or two each at that
     // zoom, and a path and a colour string apiece.)
-    if (fire > 0.05 && detail && !crowd) {
+    if (L && fire > 0.05 && detail && !crowd) {
       for (let i = 0; i < seats; i++) {
         const sx = seatX(i);
         const sy = seatY(i);
+        if (_ffx) {
+          // Embers lifted off the blaze on its heat, carried downwind,
+          // wandering, cooling from yellow to red and going out; a spark
+          // now and then shoots out of it.
+          const ne = Math.round((q >= 0.7 ? 14 : 7) * (0.7 + 0.5 * big) * fire);
+          FireFx.embers(ctx, sx, sy - TILE * 0.3 * big, t, (seed + i * 97) >>> 0, ne,
+                        TILE * 2.6 * big, TILE * 0.55 * big, wind.dx * (0.25 + wind.s) * 0.9, fire, 1.7);
+          continue;
+        }
         const ph = _h01(seed + i * 53) * 10;
         const embers = q >= 0.7 ? 4 : 2;
         for (let k = 0; k < embers; k++) {
@@ -3893,7 +4173,7 @@ const LightningDamageSystem = (() => {
     // Now and then a short, jagged spark crackles out of one of the fires
     // (shorted wiring), a new shape each flicker. (It was three straight
     // lines drawn right across the footprint.)
-    if (fire > 0.35 && detail) {
+    if (L && fire > 0.35 && detail) {
       const slot = Math.floor(t * 12), win = Math.floor(slot / 9);
       const hit = _h01(seed + win * 977);
       if (hit > 0.55 && slot % 9 < 3) {
@@ -3918,6 +4198,7 @@ const LightningDamageSystem = (() => {
 
     // Crew progress bar across the footprint while a repair is running —
     // makes "I already paid for this one" readable without opening a panel.
+    if (pass === 2) { ctx.restore(); return; }
     if (isRepairing(e)) {
       const p  = repairProgress(e);
       const bw = w * 0.7, bx = x + (w - bw) / 2, by = y + h * 0.52;
@@ -3966,6 +4247,11 @@ const LightningDamageSystem = (() => {
   // indistinguishable.
   let _seatGlowSprite = null;
   let _sootSprite = null;
+  // FireFx.smokeColumn's options and billow source, shared (no per-frame
+  // allocation).
+  const _smokeOpt = { puffs: 0, climb: 0, grow: 1, dens: 0, heat: 0, steam: 0, wind: null };
+  const _smokeFn = (heat, tint, v) => _smokeBillow(heat, tint, false, v);
+  const _ffxOn = () => typeof FireFx !== 'undefined' && FireFx.ready();
   function _sootPatch() {
     if (_sootSprite) return _sootSprite;
     const R = 48;
@@ -4161,10 +4447,21 @@ const LightningDamageSystem = (() => {
     // Dies down as the span burns out, so a line visibly goes quiet behind
     // the advancing front instead of the whole run blazing forever.
     const left = Math.max(0, Math.min(1, (w._wireBurnLeft ?? 0) / WIRE_BURN_SECONDS));
-    const fl   = (0.7 + 0.2 * Math.sin(t * 9 + ph) + 0.1 * Math.sin(t * 15 + ph * 2))
+    const ffx  = typeof FireFx !== 'undefined' && FireFx.ready();
+    // Burning insulation sputters: an irregular flicker, quick and deep.
+    const fl   = (ffx ? 0.5 + 0.6 * FireFx.flicker(t * 4.2, seed) : 0.7 + 0.2 * Math.sin(t * 9 + ph) + 0.1 * Math.sin(t * 15 + ph * 2))
                * (0.35 + 0.65 * left);
 
     ctx.save();
+    // Scorch: the ground under the cable blackens as the span burns down.
+    if (!lite) {
+      const ch = 1 - left;
+      if (ch > 0.05) {
+        const sr = TILE * (0.28 + 0.2 * ch);
+        ctx.globalAlpha = 0.5 * ch;
+        ctx.drawImage(_sootPatch(), cx - sr * 1.3, cy - sr * 0.8, sr * 2.6, sr * 1.6);
+      }
+    }
     // Ground glow
     const gr = TILE * 0.62 * fl;
     ctx.globalAlpha = Math.min(1, fl);
@@ -4179,7 +4476,17 @@ const LightningDamageSystem = (() => {
     // A short tongue of flame, same cooling ramp as the building fires so
     // the two read as the same substance at different scales.
     const wind = (typeof WindState !== 'undefined' ? (WindState.speed || 0) : 0.3);
-    const blobs = 4;
+    if (ffx) {
+      // Two small tongues along the span, quick-flickering (a thin fuel
+      // burns fast and ragged), shrinking as it burns out, and a few
+      // sparks of molten insulation spitting off it.
+      const sz = 0.45 + 0.55 * left;
+      const wl = wind * (0.25 + 0.2 * _h01(seed + 3));
+      FireFx.flame(ctx, cx - TILE * 0.1, cy + TILE * 0.06, TILE * 0.5 * sz, TILE * 0.78 * sz, t, seed, wl, 30);
+      FireFx.flame(ctx, cx + TILE * 0.14, cy + TILE * 0.08, TILE * 0.38 * sz, TILE * 0.52 * sz, t, (seed ^ 0x9e3779b9) >>> 0, wl, 34);
+      if (Camera.zoom > 0.6) FireFx.embers(ctx, cx, cy - TILE * 0.1, t, seed, 3, TILE * 0.9, TILE * 0.3, wind * 0.6, left, 1.2);
+    }
+    const blobs = ffx ? 0 : 4;
     for (let k = 0; k < blobs; k++) {
       const u  = k / (blobs - 1);
       const by = cy - u * TILE * 0.5 * fl;
@@ -4212,7 +4519,7 @@ const LightningDamageSystem = (() => {
     ctx.globalAlpha = 1;
   }
 
-  function renderAllFires(ctx, t, cStart, cEnd, rStart, rEnd) {
+  function renderAllFires(ctx, t, cStart, cEnd, rStart, rEnd, pass = 0) {
     // Burning cable is drawn first, so building flames sit over it where
     // a line runs under a wreck.
     // Visible spans first, so the detail level can be set by how much fire
@@ -4228,7 +4535,8 @@ const LightningDamageSystem = (() => {
       _vw.push(w);
     }
     const _lite = _vw.length > 300;
-    for (const w of _vw) _renderWireFire(ctx, w, t, _lite);
+    // (a burning cable is all light: drawn in the light pass)
+    if (pass !== 1) for (const w of _vw) _renderWireFire(ctx, w, t, _lite);
     if (_damaged.length === 0) return;
     // A single wreck is the common case and gets everything; a map-wide
     // disaster trades flame fidelity for frame time. Counting the visible
@@ -4256,7 +4564,7 @@ const LightningDamageSystem = (() => {
       if (e.col + ew < cStart - 2 || e.col > cEnd + 2) continue;
       if (e.row + eh < rStart - 10 || e.row > rEnd + 2) continue;
       const { x, y } = GridManager.tileToWorld(e.col, e.row);
-      renderDamage(ctx, e, x, y, t, q);
+      renderDamage(ctx, e, x, y, t, q, pass);
     }
   }
 
@@ -4390,6 +4698,8 @@ const LightningDamageSystem = (() => {
     // The fire and smoke sprites, for other explosions to draw with
     // (ApocalypseSystem's cook-offs) so every blast in the game reads as
     // the same fire.
+    // (dev: a building's baked burn layers, to look at from the console)
+    burnBake: e => _burnRecs.get(e) || null, burnErr: () => _burnErr,
     fireBillow: _fireBillow, smokeBillow: _smokeBillow, fireGlow: _seatGlow, firePop: _firePop,
   };
 })();

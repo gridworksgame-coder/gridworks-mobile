@@ -2703,7 +2703,9 @@ RenderSystem.render = function (t, inputState) {
       // rendered next: a smoke column rising four tiles is painted over by
       // the buildings below and right of the fire. Deferring puts the whole
       // plume on top of the finished scene.
-      LightningDamageSystem.renderAllFires(ctx, t, cStart, cEnd, rStart, rEnd);
+      // (the fires' smoke, char and soot; their flames and light come
+      // after the night overlay, below)
+      LightningDamageSystem.renderAllFires(ctx, t, cStart, cEnd, rStart, rEnd, 1);
       // Cooling tower steam, deferred for the same reason (render_oil_nuclear.js).
       CoolingTowerPlume.renderAll(ctx, t, cStart, cEnd, rStart, rEnd);
       // Hot-spring steam, the same way (render_geothermal.js).
@@ -3113,6 +3115,7 @@ RenderSystem.render = function (t, inputState) {
       // above the night overlay.
       Camera.applyTransform(ctx);
       ZoneLights.render(ctx, dark, cStart, cEnd, rStart, rEnd);   // zone street, porch, shop and yard lights
+      LightningDamageSystem.renderAllFires(ctx, t, cStart, cEnd, rStart, rEnd, 2);   // fires: flames and their light, undimmed by night
       if (typeof IndNightLights !== 'undefined') IndNightLights.flush(ctx);   // rendered buildings' lights queued while they drew (Hyperion Spire's light show)
       if (typeof renderUnpoweredPolesNight === 'function') renderUnpoweredPolesNight(ctx, dark, cStart, cEnd, rStart, rEnd);   // dead poles outlined over the dark
       SiteYard.renderNight(ctx, dark, cStart, cEnd, rStart, rEnd);   // plant yard floodlights (render_site_yard.js)

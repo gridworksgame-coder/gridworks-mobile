@@ -997,10 +997,17 @@ const ApocalypseSystem = (() => {
       const flare = age < 1.2 ? 1 + 0.5 * (1 - age / 1.2) : 1;
       const scale = (0.75 + 0.35 * h2) * flare * (0.35 + 0.65 * kOut);
       const sx = (c + 0.3 + 0.4 * h) * TILE, sy = (r + 0.55 + 0.3 * h2) * TILE;
-      const fl = 0.8 + 0.12 * Math.sin(t * 8.6 + ph) + 0.08 * Math.sin(t * 15.3 + ph * 2.1);
+      const fl = typeof FireFx !== 'undefined' ? 0.72 + 0.32 * FireFx.flicker(t * 3, (c * 977 + r * 131) | 0)
+                                               : 0.8 + 0.12 * Math.sin(t * 8.6 + ph) + 0.08 * Math.sin(t * 15.3 + ph * 2.1);
       const maxH = TILE * 0.95 * scale * fl;
       const baseR = TILE * 0.2 * scale;
-      if (!lite) {
+      if (!lite && typeof FireFx !== 'undefined' && FireFx.ready()) {
+        // FireFx: a tongue or two of its own on each tile, its own variant,
+        // phase and flicker, leaning downwind.
+        const sd = (((c * 2654435761) ^ (r * 40503)) >>> 0);
+        FireFx.flame(ctx, sx, sy, baseR * 3.2, maxH * 1.5, t, sd, wind * 0.3, 0, kOut);
+        if (h2 > 0.45) FireFx.flame(ctx, sx + baseR * 1.2, sy + baseR * 0.3, baseR * 2.2, maxH * 0.95, t, (sd ^ 0x5bd1e995) >>> 0, wind * 0.3, 0, kOut);
+      } else if (!lite) {
         const n = 3;
         const base = ((t * 1.5 + ph) % 1 + 1) % 1;
         const k0 = Math.ceil((1 - base) * n) - 1;
@@ -1629,6 +1636,12 @@ const ApocalypseSystem = (() => {
         const fr = TILE * (row ? 2.2 + 1.6 * h : 1.1 + 1.9 * h * h2 + 0.6 * h) * flick;
         const x = pts[p + 2] + ca * radial - sa * along + Math.sin(t * 2.3 + i) * TILE * 0.35;
         const y = pts[p + 3] + sa * radial + ca * along - fr * 0.45;
+        if (typeof FireFx !== 'undefined' && FireFx.ready()) {
+          // Turbulent tongues (FireFx), the back row darker and taller.
+          ctx.globalAlpha = row ? 0.8 : 1;
+          FireFx.flame(ctx, x, y + fr * 1.1, fr * 2.4, fr * 3.4, t, ((i * 2654435761) ^ (row * 977)) >>> 0, 0.12, 0, 1);
+          continue;
+        }
         const T = row ? 0.38 + 0.35 * h2 : (h2 < 0.22 ? 0.02 : 0.12 + 0.4 * h);
         ctx.globalAlpha = row ? 0.7 : 0.9;
         ctx.drawImage(L.fireBillow(T), x - fr, y - fr * 1.3, fr * 2, fr * 2.6);
