@@ -52,7 +52,7 @@ const IntroCinematic = (() => {
   ];
   const VENT_LEAD  = 10;               // seconds before the first blast that the relief valves open
   const ALARM_LEAD = 7;                // … and that the beacons start turning
-  const DAWN_DARK  = 0.42;             // DayNight.darkness the present-day shot is lit at
+  const DAWN_DARK  = 0.27;             // DayNight.darkness the present-day shot is lit at (first light)
   const WIDE_AT    = FB_AT + 45.0;
   const BOOM_AT    = WIDE_AT + 2.8;    // first reactor goes — a calm look at the whole city first
   const CUT_AT     = BOOM_AT + 16.5;   // signal lost → black
@@ -433,11 +433,25 @@ const IntroCinematic = (() => {
 
   // A hard cut to another camera.
   function _cutTo(shot, i) {
-    const from = OldCity.shotCentre(shot.where);
-    const to = shot.to ? OldCity.shotCentre(shot.to) : { x: from.x + 2.5 * TILE, y: from.y + 0.8 * TILE };
-    camAnim = { at: clock, dur: shot.dur, fromC: from, toC: to, fromZ: shot.z[0], toZ: shot.z[1] };
+    let from = OldCity.shotCentre(shot.where);
+    let to = shot.to ? OldCity.shotCentre(shot.to) : { x: from.x + 2.5 * TILE, y: from.y + 0.8 * TILE };
+    let z0 = shot.z[0], z1 = shot.z[1];
+    // A shot with something it must show whole (the stadium, masts and all)
+    // drifts across that box's middle, and pulls out as far as it takes for
+    // the box and the drift to fit between the letterbox bars (11vh each).
+    const box = OldCity.shotBox && OldCity.shotBox(shot.where);
+    if (box) {
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2;
+      from = { x: mx - dx / 2, y: my - dy / 2 }; to = { x: mx + dx / 2, y: my + dy / 2 };
+      const zFit = Math.min(window.innerWidth * 0.96 / (box.x1 - box.x0 + Math.abs(dx)),
+                            window.innerHeight * 0.78 * 0.96 / (box.y1 - box.y0 + Math.abs(dy)));
+      const k = Math.min(1, zFit / (Math.max(z0, z1) * _zk()));
+      z0 *= k; z1 *= k;
+    }
+    camAnim = { at: clock, dur: shot.dur, fromC: from, toC: to, fromZ: z0, toZ: z1 };
     _fitReactors = shot.where === 'power' || shot.where === 'wide';
-    _setCam(from, shot.z[0]);
+    _setCam(from, z0);
     const cam = shot.cam.replace('INTERNATIONAL AIRPORT', `${CityInfo.getCityName().toUpperCase()} INTERNATIONAL AIRPORT`);
     _bars(`● REC   ${OLD_COMPANY.toUpperCase()}: ${cam}`, '', `PLAYBACK ▶   ${cam.split('·')[1].trim()}`);
     _camLook(shot);
@@ -1082,12 +1096,14 @@ const IntroCinematic = (() => {
     step();
   }
 
-  // The old city's traces, drawn once into a bitmap in world space and then
-  // just placed and scaled every frame. Stroking every street and footing
-  // with dash patterns each frame cost ~15ms on a desktop at the drift's
-  // wide opening shot, about half the frame. Baked at gk = 1; the fade is
-  // the globalAlpha it is drawn with. Resolution follows the overlay's own
-  // (the traces are gone by 0.92x zoom), capped at 4096 px a side.
+  // ── What is left of the old city ────────────────────────────────────
+  // Drawn once (under the black, at the cut) into a bitmap in world space,
+  // then placed and scaled every frame. It is what the city really left:
+  // every building's own rubble from the ruin kit (OldCity keeps a daylight
+  // copy of each), greened over with moss and weeds; the streets as broken
+  // slabs of asphalt with grass up through the cracks and scraps of lane
+  // paint; the four reactor sites as flooded craters ringed with reeds.
+  // Capped at 4096 px a side; the drift starts at 0.42x, where that is sharp.
   let _ghostBmp = null, _ghostFor = null;
   function _ghostBitmap() {
     if (_ghostFor === ghost) return _ghostBmp;
@@ -1097,66 +1113,284 @@ const IntroCinematic = (() => {
     const ext = (x, y, w, h) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); };
     for (const p of ghost.plots || []) ext(p.x, p.y, p.w, p.h);
     for (const rd of ghost.roads || []) ext(rd.x, rd.y, rd.w, rd.h);
-    for (const R of ghost.reactors || []) ext(R.c - 10, R.r - 10, 20, 20);
+    for (const R of ghost.reactors || []) ext(R.c - 12, R.r - 12, 24, 24);
     if (!isFinite(x0)) return null;
-    x0 = (x0 - 2) * TILE; y0 = (y0 - 2) * TILE; x1 = (x1 + 2) * TILE; y1 = (y1 + 2) * TILE;
+    x0 = (x0 - 6) * TILE; y0 = (y0 - 6) * TILE; x1 = (x1 + 6) * TILE; y1 = (y1 + 6) * TILE;
     const dpr = fx && window.innerWidth ? fx.width / window.innerWidth : (window.devicePixelRatio || 1);
     const s = Math.min(0.92 * dpr, 4096 / (x1 - x0), 4096 / (y1 - y0));
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.ceil((x1 - x0) * s)); c.height = Math.max(1, Math.ceil((y1 - y0) * s));
     const g = c.getContext('2d');
     const sx = wx => (wx - x0) * s, sy = wy => (wy - y0) * s, T = TILE * s;
-    const W = c.width, H = c.height;
-    g.lineCap = 'butt';
-    // Foundations first, so the streets lie over their edges.
-    for (const p of ghost.plots || []) {
-      const x = sx(p.x * TILE), y = sy(p.y * TILE), w = p.w * T, h = p.h * T;
-      if (x > W || y > H || x + w < 0 || y + h < 0) continue;
-      const i = 0.16 * T;
-      g.fillStyle = `rgba(14,20,10,0.16)`; g.fillRect(x + i, y + i, w - i * 2, h - i * 2);
-      g.strokeStyle = `rgba(214,208,184,0.26)`; g.lineWidth = Math.max(1, T * 0.2);
-      // Walls stand in stretches; the breaks differ plot to plot.
-      g.setLineDash([T * 1.9, T * 0.5, T * 0.8, T * 0.35, T * 2.6, T * 0.7]);
-      g.lineDashOffset = (p.x * 3 + p.y * 5) * T * 0.37;
-      g.strokeRect(x + i, y + i, w - i * 2, h - i * 2);
-    }
-    // The roadbed: thin soil over hardcore, so the grass on it is pale.
-    // Unbroken, which is what lets the grid read as a grid, and filled as
-    // one shape so crossings are no brighter than the streets.
-    g.beginPath();
-    for (const rd of ghost.roads) g.rect(sx(rd.x * TILE), sy(rd.y * TILE), rd.w * T, rd.h * T);
-    g.fillStyle = `rgba(198,190,150,0.17)`; g.fill();
+    // The same every time for the same city.
+    let seed = 0x9e3779b1 ^ Math.round(x0 * 7 + y0 * 13);
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const GREENS = ['58,82,40', '70,96,46', '50,72,36', '82,104,52', '64,88,38'];
+    const tuft = (x, y, r, a) => {                      // a clump of grass / weeds: a few blades' worth of blobs
+      const n = 3 + Math.floor(rnd() * 3);
+      for (let i = 0; i < n; i++) {
+        g.fillStyle = `rgba(${GREENS[Math.floor(rnd() * GREENS.length)]},${a * (0.5 + rnd() * 0.4)})`;
+        const rr = r * (0.3 + rnd() * 0.4);
+        g.beginPath(); g.ellipse(x + (rnd() - 0.5) * r * 1.4, y + (rnd() - 0.5) * r, rr, rr * (0.5 + rnd() * 0.4), rnd() * 3, 0, 6.2832); g.fill();
+      }
+    };
+
+    // Streets: slabs of asphalt that held, the rest gone to grass.
     for (const rd of ghost.roads) {
-      const rx = sx(rd.x * TILE), ry = sy(rd.y * TILE), rw = rd.w * T, rh = rd.h * T;
-      if (rx > W || ry > H || rx + rw < 0 || ry + rh < 0) continue;
-      const wide = rd.horiz ? rh : rw;
-      const line = () => {
-        g.beginPath();
-        if (rd.horiz) { g.moveTo(rx, ry + rh / 2); g.lineTo(rx + rw, ry + rh / 2); }
-        else { g.moveTo(rx + rw / 2, ry); g.lineTo(rx + rw / 2, ry + rh); }
-        g.stroke();
-      };
-      g.lineDashOffset = (rd.x * 7 + rd.y * 13) * T;
-      // Asphalt that has not been swallowed yet, in slabs.
-      g.strokeStyle = `rgba(52,56,54,0.42)`; g.lineWidth = wide * 0.7;
-      g.setLineDash([T * 2.6, T * 3.2, T * 1.3, T * 4.6, T * 3.8, T * 2.4]);
-      line();
-      // …and the paint still on it.
-      g.strokeStyle = `rgba(240,226,170,0.5)`; g.lineWidth = Math.max(1, T * 0.12);
-      g.setLineDash([T * 0.55, T * 0.75, T * 0.55, T * 0.75, T * 0.55, T * 3.8, T * 0.55, T * 5.2, T * 0.55, T * 0.75, T * 0.55, T * 2.6]);
-      line();
+      const len = rd.horiz ? rd.w : rd.h;
+      for (let u = 0; u < len;) {
+        const sl = 0.8 + rnd() * 2.2;
+        for (const half of [0, 1]) {
+          if (rnd() < 0.3) continue;                      // swallowed
+          const a0 = u + rnd() * 0.25, a1 = Math.min(len, u + sl - rnd() * 0.25);
+          const b0 = half + rnd() * 0.15, b1 = half + 1 - rnd() * 0.15;
+          const P = (a, b) => rd.horiz ? [sx((rd.x + a) * TILE), sy((rd.y + b) * TILE)] : [sx((rd.x + b) * TILE), sy((rd.y + a) * TILE)];
+          const j = () => (rnd() - 0.5) * 0.18 * T;
+          const pts = [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)].map(([x, y]) => [x + j(), y + j()]);
+          const v = 38 + Math.floor(rnd() * 16);
+          g.fillStyle = `rgba(${v},${v + 2},${v + 1},${0.62 + rnd() * 0.2})`;
+          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < 4; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); g.fill();
+          // a crack across it
+          if (rnd() < 0.55) {
+            const t = rnd(), [cx0, cy0] = P(a0 + (a1 - a0) * t, b0), [cx1, cy1] = P(a0 + (a1 - a0) * (t + (rnd() - 0.5) * 0.4), b1);
+            g.strokeStyle = 'rgba(18,20,16,0.55)'; g.lineWidth = Math.max(0.6, T * 0.04);
+            g.beginPath(); g.moveTo(cx0, cy0); g.lineTo((cx0 + cx1) / 2 + j(), (cy0 + cy1) / 2 + j()); g.lineTo(cx1, cy1); g.stroke();
+          }
+          // what's left of the centre line
+          if (rnd() < 0.6) {
+            const m = half ? b0 : b1, [lx0, ly0] = P(a0 + 0.2, m), [lx1, ly1] = P(Math.min(a1, a0 + 0.9), m);
+            g.strokeStyle = `rgba(214,190,110,${0.28 + rnd() * 0.25})`; g.lineWidth = Math.max(0.7, T * 0.09);
+            g.beginPath(); g.moveTo(lx0, ly0); g.lineTo(lx1, ly1); g.stroke();
+          }
+        }
+        // grass up through the joints
+        for (let k = 0; k < 2; k++) {
+          const [gx, gy] = rd.horiz ? [sx((rd.x + u + rnd() * sl) * TILE), sy((rd.y + rnd() * 2) * TILE)] : [sx((rd.x + rnd() * 2) * TILE), sy((rd.y + u + rnd() * sl) * TILE)];
+          tuft(gx, gy, T * (0.12 + rnd() * 0.22), 0.55 + rnd() * 0.3);
+        }
+        u += sl;
+      }
+      // kerbstones along the edges, here and there
+      g.strokeStyle = 'rgba(176,170,150,0.32)'; g.lineWidth = Math.max(0.8, T * 0.1);
+      g.setLineDash([T * 1.6, T * 0.9, T * 0.6, T * 1.4]); g.lineDashOffset = (rd.x * 7 + rd.y * 13) * T;
+      g.beginPath();
+      if (rd.horiz) { g.moveTo(sx(rd.x * TILE), sy(rd.y * TILE)); g.lineTo(sx((rd.x + rd.w) * TILE), sy(rd.y * TILE)); g.moveTo(sx(rd.x * TILE), sy((rd.y + rd.h) * TILE)); g.lineTo(sx((rd.x + rd.w) * TILE), sy((rd.y + rd.h) * TILE)); }
+      else { g.moveTo(sx(rd.x * TILE), sy(rd.y * TILE)); g.lineTo(sx(rd.x * TILE), sy((rd.y + rd.h) * TILE)); g.moveTo(sx((rd.x + rd.w) * TILE), sy(rd.y * TILE)); g.lineTo(sx((rd.x + rd.w) * TILE), sy((rd.y + rd.h) * TILE)); }
+      g.stroke(); g.setLineDash([]);
     }
-    g.setLineDash([]); g.lineDashOffset = 0;
-    // The reactor sites: a dark hollow ringed with thicker growth.
+
+    // The buildings: their rubble, in daylight colour, mossed over. Each is
+    // greened on its own little canvas (moss only on its own pixels), then
+    // laid down. Without a rubble sprite, a broken foundation outline.
+    const tmp = document.createElement('canvas'), tg = tmp.getContext('2d');
+    for (const p of ghost.plots || []) {
+      const R = p.ruin;
+      if (R && R.cv) {
+        const w = Math.max(1, Math.ceil(R.w * s)), h = Math.max(1, Math.ceil(R.h * s));
+        tmp.width = w; tmp.height = h;
+        tg.filter = 'saturate(0.8) brightness(1.08) contrast(1.08)';
+        tg.drawImage(R.cv, 0, 0, w, h);
+        tg.filter = 'none';
+        tg.globalCompositeOperation = 'source-atop';
+        tg.fillStyle = 'rgba(70,96,44,0.1)'; tg.fillRect(0, 0, w, h);           // a faint green cast
+        const n = Math.max(2, Math.round(p.w * p.h * 0.35));
+        for (let i = 0; i < n; i++) {                                           // moss and creepers in patches
+          tg.fillStyle = `rgba(${GREENS[Math.floor(rnd() * GREENS.length)]},${0.3 + rnd() * 0.3})`;
+          const r = (0.1 + rnd() * 0.28) * T;
+          tg.beginPath(); tg.ellipse(rnd() * w, rnd() * h, r, r * (0.5 + rnd() * 0.5), rnd() * 3, 0, 6.2832); tg.fill();
+        }
+        tg.globalCompositeOperation = 'source-over';
+        g.drawImage(tmp, sx(R.x), sy(R.y), w, h);
+      } else {
+        const x = sx(p.x * TILE), y = sy(p.y * TILE), w = p.w * T, h = p.h * T, i = 0.16 * T;
+        g.fillStyle = 'rgba(40,40,32,0.25)'; g.fillRect(x + i, y + i, w - i * 2, h - i * 2);
+        g.strokeStyle = 'rgba(190,184,160,0.4)'; g.lineWidth = Math.max(1, T * 0.22);
+        g.setLineDash([T * 1.9, T * 0.5, T * 0.8, T * 0.35, T * 2.6, T * 0.7]);
+        g.strokeRect(x + i, y + i, w - i * 2, h - i * 2); g.setLineDash([]);
+      }
+      // weeds round the footings
+      const m = Math.max(2, Math.round((p.w + p.h) * 0.8));
+      for (let i = 0; i < m; i++) {
+        const side = Math.floor(rnd() * 4), f = rnd();
+        const wx = side < 2 ? p.x + f * p.w : side === 2 ? p.x : p.x + p.w;
+        const wy = side >= 2 ? p.y + f * p.h : side === 0 ? p.y : p.y + p.h;
+        tuft(sx(wx * TILE), sy(wy * TILE), T * (0.2 + rnd() * 0.35), 0.5 + rnd() * 0.3);
+      }
+    }
+
+    // The reactor sites: craters, long since flooded, reeds round the water.
     for (const R of ghost.reactors) {
       const x = sx(R.c * TILE), y = sy(R.r * TILE);
-      if (x < -12 * T || x > W + 12 * T || y < -12 * T || y > H + 12 * T) continue;
-      _circle(g, x, y, 7 * T, `rgba(8,10,6,0.34)`);
-      g.strokeStyle = `rgba(150,196,120,0.2)`; g.lineWidth = 1.4 * T;
-      g.beginPath(); g.arc(x, y, 8.6 * T, 0, 6.2832); g.stroke();
+      const rim = g.createRadialGradient(x, y, 5 * T, x, y, 10.5 * T);
+      rim.addColorStop(0, 'rgba(46,40,30,0.55)'); rim.addColorStop(0.55, 'rgba(70,62,44,0.35)'); rim.addColorStop(1, 'rgba(70,62,44,0)');
+      g.fillStyle = rim; g.beginPath(); g.arc(x, y, 10.5 * T, 0, 6.2832); g.fill();
+      const wr = 5.6 * T;
+      const water = g.createRadialGradient(x - wr * 0.3, y - wr * 0.35, wr * 0.1, x, y, wr);
+      water.addColorStop(0, 'rgba(96,132,138,0.95)'); water.addColorStop(0.6, 'rgba(42,70,78,0.95)'); water.addColorStop(1, 'rgba(26,46,48,0.95)');
+      g.fillStyle = water; g.beginPath();
+      for (let i = 0; i <= 40; i++) {                                           // a ragged shoreline
+        const a = i / 40 * 6.2832, r = wr * (0.9 + 0.1 * Math.sin(a * 3 + R.c) + 0.05 * Math.sin(a * 7 + R.r));
+        i ? g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.92) : g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.92);
+      }
+      g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(210,230,226,0.22)'; g.lineWidth = Math.max(1, T * 0.12);    // light on the near shore
+      g.beginPath(); g.ellipse(x, y, wr * 0.92, wr * 0.84, 0, 0.3, 1.9); g.stroke();
+      for (let i = 0; i < 70; i++) {                                            // reeds
+        const a = rnd() * 6.2832, r = wr * (0.92 + rnd() * 0.3);
+        tuft(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.92, T * (0.25 + rnd() * 0.4), 0.6 + rnd() * 0.3);
+      }
     }
-    _ghostBmp = { c, x0, y0, s };
+
+    // Where each part of it fades: the old city gives way in a wave that
+    // spreads out from City Hall (see _drawDawn), each cell of CELL tiles
+    // at its own moment, a little early or late so the edge is ragged.
+    const CELL = 3;
+    const mw = Math.ceil((x1 - x0) / (CELL * TILE)), mh = Math.ceil((y1 - y0) / (CELL * TILE));
+    const at = new Float32Array(mw * mh);
+    for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) {
+      const wx = x0 + (i + 0.5) * CELL * TILE, wy = y0 + (j + 0.5) * CELL * TILE;
+      const d = Math.hypot(wx - hall.cx, wy - hall.cy) / TILE;
+      const n = Math.sin(i * 1.7 + j * 0.9) * 0.5 + Math.sin(i * 0.37 - j * 1.3 + 2) * 0.5;   // big soft blotches
+      at[j * mw + i] = d / REGROW_SPEED + n * 0.35 + rnd() * 0.45;
+    }
+    const mask = document.createElement('canvas'); mask.width = mw; mask.height = mh;
+
+    // The regrowth that comes up where the old city goes: wild grass catching
+    // the light and a scatter of meadow flowers, over the whole of where the
+    // city stood. Shown through the inverse of the wave's mask (_drawGhost).
+    const md = document.createElement('canvas'); md.width = c.width; md.height = c.height;
+    const mg = md.getContext('2d');
+    const FLOWERS = ['242,210,74', '236,190,60', '201,160,224', '232,138,160', '236,226,190'];
+    const area = (x1 - x0) * (y1 - y0) / (TILE * TILE);
+    for (let i = 0, n = Math.round(area * 1.2); i < n; i++) {               // grass catching the light
+      const x = rnd() * md.width, y = rnd() * md.height, l = T * (0.15 + rnd() * 0.25);
+      mg.strokeStyle = `rgba(${150 + Math.floor(rnd() * 40)},${180 + Math.floor(rnd() * 30)},96,${0.12 + rnd() * 0.16})`;
+      mg.lineWidth = Math.max(0.6, T * 0.04);
+      mg.beginPath(); mg.moveTo(x, y); mg.lineTo(x + (rnd() - 0.5) * l * 0.6, y - l); mg.stroke();
+    }
+    for (let i = 0, n = Math.round(area * 0.07); i < n; i++) {              // flowers, in drifts of one colour
+      const cx = rnd() * md.width, cy = rnd() * md.height, col = FLOWERS[Math.floor(rnd() * FLOWERS.length)];
+      const m = 6 + Math.floor(rnd() * 14), spread = T * (1 + rnd() * 2.5);
+      for (let q = 0; q < m; q++) {
+        const r = Math.max(0.6, T * (0.03 + rnd() * 0.035));
+        mg.fillStyle = `rgba(${col},${0.35 + rnd() * 0.35})`;
+        mg.beginPath(); mg.arc(cx + (rnd() - 0.5) * spread, cy + (rnd() - 0.5) * spread * 0.7, r, 0, 6.2832); mg.fill();
+      }
+    }
+    _ghostBmp = { c, md, x0, y0, s, mw, mh, at, mask, mctx: mask.getContext('2d'), img: null };
     return _ghostBmp;
+  }
+  const REGROW_AT    = 3.6;    // s after the black lifts that the old city starts to go
+  const REGROW_SPEED = 16;     // tiles a second the wave spreads out from City Hall
+  const REGROW_FADE  = 2.6;    // s each patch takes to go
+  const MEADOW_OUT   = 3.5;    // s the regrowth takes to fade back into the map once the camera has City Hall
+
+  // The layer the old city is drawn into each frame and then cut down by
+  // the wave's mask (destination-in, the mask smoothed up from one pixel a
+  // cell, so the edge is soft), screen-sized.
+  let _ghostLayer = null, _meadowLayer = null;
+  function _drawGhost(g, W, H, k) {
+    const gb = _ghostBitmap();
+    if (!gb) return;
+    const t = clock - PRESENT_AT - REGROW_AT;
+    // the mask: 255 standing, 0 gone
+    if (!gb.img) gb.img = gb.mctx.createImageData(gb.mw, gb.mh);
+    const d = gb.img.data;
+    let any = false, front = [];
+    for (let i = 0; i < gb.at.length; i++) {
+      const u = clamp01((t - gb.at[i]) / REGROW_FADE), a = 1 - u * u * (3 - 2 * u);
+      d[i * 4 + 3] = Math.round(a * 255);
+      if (a > 0.004) any = true;
+      if (u > 0.05 && u < 0.85) front.push(i);
+    }
+    gb.mctx.putImageData(gb.img, 0, 0);
+    const z = Camera.zoom, dpr = fx.width / W, sc = z / gb.s, cw = 3 * TILE * z;
+    const mk = clamp01(1 - (clock - LOCK_AT) / MEADOW_OUT);
+    // The layers are only as sharp as the bitmap behind them: once zoomed in
+    // past its own resolution they are drawn smaller and stretched (cheaper
+    // on a weak GPU, and no softer than the bitmap already is).
+    const q = Math.max(0.5, Math.min(1, Math.ceil(gb.s * 1.2 / (z * dpr) * 4) / 4)),   // in quarter steps, so the layers aren't reallocated every frame
+          lw = Math.ceil(fx.width * q), lh = Math.ceil(fx.height * q), lk = dpr * q;
+    const fresh = () => { const cv = document.createElement('canvas'); cv.width = lw; cv.height = lh; return cv; };
+    // The regrowth, where the wave has been (the mask's inverse).
+    if (mk > 0.01 && t > 0) {
+      if (!_meadowLayer || _meadowLayer.width !== lw || _meadowLayer.height !== lh) _meadowLayer = fresh();
+      const ml = _meadowLayer.getContext('2d');
+      ml.setTransform(lk, 0, 0, lk, 0, 0);
+      ml.globalCompositeOperation = 'source-over';
+      ml.clearRect(0, 0, W, H);
+      ml.imageSmoothingEnabled = true;
+      ml.drawImage(gb.md, _sx(gb.x0), _sy(gb.y0), gb.md.width * sc, gb.md.height * sc);
+      ml.globalCompositeOperation = 'destination-out';
+      ml.drawImage(gb.mask, _sx(gb.x0), _sy(gb.y0), gb.mw * cw, gb.mh * cw);
+      ml.globalCompositeOperation = 'source-over';
+      const hp0 = 4 * TILE * z, hs0 = _hallScreen();
+      ml.clearRect(hs0.x - hp0, hs0.y - hp0, hs0.w + hp0 * 2, hs0.h + hp0 * 2);   // not on City Hall's grounds
+      g.save(); g.globalAlpha = k * mk; g.drawImage(_meadowLayer, 0, 0, W, H); g.restore();
+    }
+    if (!any) return;
+    if (!_ghostLayer || _ghostLayer.width !== lw || _ghostLayer.height !== lh) _ghostLayer = fresh();
+    const L = _ghostLayer, lg = L.getContext('2d');
+    lg.setTransform(lk, 0, 0, lk, 0, 0);
+    lg.clearRect(0, 0, W, H);
+    lg.globalCompositeOperation = 'source-over';
+    lg.imageSmoothingEnabled = true;
+    lg.drawImage(gb.c, _sx(gb.x0), _sy(gb.y0), gb.c.width * sc, gb.c.height * sc);
+    // Not across City Hall's own grounds.
+    const hp = 4 * TILE * z, hs = _hallScreen();
+    lg.clearRect(hs.x - hp, hs.y - hp, hs.w + hp * 2, hs.h + hp * 2);
+    lg.globalCompositeOperation = 'destination-in';
+    lg.drawImage(gb.mask, _sx(gb.x0), _sy(gb.y0), gb.mw * cw, gb.mh * cw);
+    lg.globalCompositeOperation = 'source-over';
+    g.save();
+    g.globalAlpha = k;
+    g.drawImage(L, 0, 0, W, H);
+    // The edge of the wave: a soft green-gold shimmer where the old city is
+    // going under, and seeds lifting off it into the light.
+    g.globalCompositeOperation = 'lighter';
+    const pu = _seedSprite();
+    for (const i of front) {
+      const ci = i % gb.mw, cj = (i - ci) / gb.mw;
+      const x = _sx(gb.x0) + (ci + 0.5) * cw, y = _sy(gb.y0) + (cj + 0.5) * cw;
+      if (x < -cw || y < -cw || x > W + cw || y > H + cw) continue;
+      const u = clamp01((t - gb.at[i]) / REGROW_FADE), a = Math.sin(u * Math.PI);
+      g.globalAlpha = 0.06 * a * k;
+      g.drawImage(pu, x - cw * 0.9, y - cw * 0.9, cw * 1.8, cw * 1.8);
+      const h1 = (i * 2654435761) >>> 0, fx1 = (h1 & 1023) / 1023, fy1 = ((h1 >>> 10) & 1023) / 1023;
+      const r = Math.max(1, 0.06 * TILE * z);
+      g.globalAlpha = 0.7 * a * k;
+      g.fillStyle = 'rgba(255,240,190,1)';
+      g.fillRect(x + (fx1 - 0.5) * cw, y + (fy1 - 0.5) * cw - u * cw * 0.8, r, r);
+    }
+    g.restore();
+  }
+  let _seedSpr = null;
+  const _seedSprite = () => _seedSpr || (_seedSpr = _puffSprite('255,226,150', 0.9));
+
+  // Birds crossing at first light: a loose V of them, wings beating, their
+  // shadows sliding over the ground below. Screen space, from the east.
+  function _drawBirds(g, W, H, k) {
+    const t = clock - PRESENT_AT - 1.5;
+    if (t < 0 || t > 13) return;
+    const n = 9, sz = Math.max(5, Math.min(W, H) * 0.009);
+    const lead = { x: W * 1.08 - t * W * 0.095, y: H * 0.30 + t * H * 0.022 };
+    g.save();
+    for (let i = 0; i < n; i++) {
+      const row = Math.ceil(i / 2), sd = i % 2 ? -1 : 1;
+      const x = lead.x + row * sz * 4.2 + Math.sin(t * 1.3 + i) * sz * 0.6;
+      const y = lead.y + (i ? sd * row * sz * 2.6 : 0) + Math.cos(t * 1.1 + i * 2) * sz * 0.5;
+      const flap = Math.sin(t * 9 + i * 1.7);
+      for (const [ox, oy, col] of [[sz * 5, sz * 7, `rgba(10,16,8,${0.22 * k})`], [0, 0, `rgba(24,22,20,${0.85 * k})`]]) {
+        const bx = x + ox, by = y + oy, span = sz * (1.6 + 0.2 * flap), lift = sz * 0.9 * flap;
+        g.strokeStyle = col; g.lineWidth = Math.max(1.2, sz * 0.32); g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(bx - span * 0.35, by - span); g.quadraticCurveTo(bx + sz * 0.3 - lift * 0.3, by - span * 0.4, bx, by);
+        g.quadraticCurveTo(bx + sz * 0.3 - lift * 0.3, by + span * 0.4, bx - span * 0.35, by + span);
+        g.stroke();
+        g.fillStyle = col; g.beginPath(); g.ellipse(bx + sz * 0.2, by, sz * 0.7, sz * 0.28, 0, 0, 6.2832); g.fill();
+      }
+    }
+    g.restore();
   }
 
   function _drawDawn(g, W, H) {
@@ -1164,26 +1398,8 @@ const IntroCinematic = (() => {
     if (k <= 0.01) return;
     const z = Camera.zoom, T = TILE * z;
 
-    // What the old city left in the ground, read the way ruins read from the
-    // air: the street grid as pale worn strips with scraps of asphalt and
-    // paint, and every building as the outline of its foundations. The
-    // streets alone looked like stray roads; it is the blocks of footings
-    // between them that make it a town. Seen on the way in, and gone by the
-    // time the camera is down at City Hall.
-    const gk = k * clamp01((0.92 - z) / 0.3);
-    if (ghost && gk > 0.01) {
-      const gb = _ghostBitmap();
-      if (gb) {
-        g.save();
-        // Not across City Hall's own grounds.
-        const hp = 4 * T, hs = _hallScreen();
-        g.beginPath(); g.rect(0, 0, W, H); g.rect(hs.x - hp, hs.y - hp, hs.w + hp * 2, hs.h + hp * 2); g.clip('evenodd');
-        g.globalAlpha = gk;
-        const sc = z / gb.s;
-        g.drawImage(gb.c, _sx(gb.x0), _sy(gb.y0), gb.c.width * sc, gb.c.height * sc);
-        g.restore();
-      }
-    }
+    // What the old city left, going under the regrowth (see _ghostBitmap).
+    if (ghost) _drawGhost(g, W, H, k);
 
     // Ground mist, anchored to the land so it slides past as the camera moves.
     const mist = _mistSprite();
@@ -1200,14 +1416,48 @@ const IntroCinematic = (() => {
     }
     g.globalAlpha = 1;
 
-    // First light: warm from the east, cool shadow still lying to the west.
+    _drawBirds(g, W, H, k);
+
+    // First light: warm from the east, cool shadow still lying to the west,
+    // and the sun coming up over the edge of it all as the drift goes on.
+    const rise = clamp01((clock - PRESENT_AT) / DRIFT_S);
     g.save(); g.globalCompositeOperation = 'screen';
-    const sun = g.createLinearGradient(W, H * 0.15, 0, H * 0.7);
-    sun.addColorStop(0, `rgba(255,190,120,${0.20 * k})`);
-    sun.addColorStop(0.45, `rgba(255,170,120,${0.07 * k})`);
+    const sun = g.createLinearGradient(W, H * 0.1, 0, H * 0.75);
+    sun.addColorStop(0, `rgba(255,186,110,${(0.24 + 0.1 * rise) * k})`);
+    sun.addColorStop(0.45, `rgba(255,168,118,${0.08 * k})`);
     sun.addColorStop(1, 'rgba(120,150,200,0)');
     g.fillStyle = sun; g.fillRect(0, 0, W, H);
+    // Long shafts of light slanting in from the low sun, slowly breathing.
+    g.save();
+    g.translate(W * 1.05, -H * 0.1); g.rotate(0.62);
+    for (let i = 0; i < 6; i++) {
+      const off = (i - 2.5) * H * 0.34 + Math.sin(clock * 0.15 + i * 2.3) * H * 0.04;
+      const wdt = H * (0.07 + 0.05 * ((i * 37) % 5) / 5);
+      const a = (0.05 + 0.035 * Math.sin(clock * 0.4 + i * 1.7)) * k * (0.6 + 0.4 * rise);
+      const sh = g.createLinearGradient(0, off - wdt, 0, off + wdt);
+      sh.addColorStop(0, 'rgba(255,214,150,0)'); sh.addColorStop(0.5, `rgba(255,214,150,${a})`); sh.addColorStop(1, 'rgba(255,214,150,0)');
+      g.fillStyle = sh; g.fillRect(-W * 0.1, off - wdt, W * 2.4, wdt * 2);
+    }
     g.restore();
+    // Pollen and dust in the light.
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 70; i++) {
+      const hx = Math.sin(i * 91.7) * 43758.5453, hy = Math.sin(i * 47.3) * 24631.77;
+      const fx2 = hx - Math.floor(hx), fy2 = hy - Math.floor(hy);
+      const x = ((fx2 * W * 1.2 - clock * (6 + fy2 * 10)) % (W * 1.2) + W * 1.2) % (W * 1.2) - W * 0.1;
+      const y = ((fy2 * H + Math.sin(clock * 0.6 + i) * 14 - clock * 3) % H + H) % H;
+      const tw = 0.5 + 0.5 * Math.sin(clock * (1.5 + fx2 * 2) + i);
+      g.globalAlpha = (0.25 + 0.45 * tw) * k * (0.4 + 0.6 * (x / W));
+      g.fillStyle = '#ffe8b8';
+      const r = 1 + fy2 * 1.6;
+      g.fillRect(x, y, r, r);
+    }
+    g.restore();
+    // A soft vignette, so the eye goes to the middle.
+    const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.62);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(6,10,8,${0.42 * k})`);
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    g.globalAlpha = 1;
   }
 
   // ── Per-frame drawing (overlay canvas, screen space) ────────────────

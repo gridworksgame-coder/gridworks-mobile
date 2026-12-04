@@ -256,7 +256,12 @@ const OldCity = (() => {
       const nP = Math.floor(len / (rd.horiz ? 2.2 : 2.6));
       for (let i = 0; i < nP; i++) {
         const side = rnd() < 0.5 ? -0.35 : ROAD + 0.35;
-        people.push({ rd, u: rnd() * len, off: side + (rnd() - 0.5) * 0.3, v: (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.6),
+        // Drawn by the game's own figure painter (ZoneLife.drawPerson): `k`
+        // picks the outfit's colours, `kind` who they are.
+        const r = rnd();
+        const kind = r < 0.62 ? 'walker' : r < 0.8 ? 'shopper' : r < 0.88 ? 'official' : r < 0.94 ? 'jogger' : 'dog';
+        people.push({ rd, u: rnd() * len, off: side + (rnd() - 0.5) * 0.3, v: (rnd() < 0.5 ? -1 : 1) * (kind === 'jogger' ? 1.6 + rnd() * 0.5 : 0.5 + rnd() * 0.6),
+          kind, k: people.length * 13 + 7, dist: rnd() * 40,
           col: pick(['#d8c8a8', '#a84838', '#3858a0', '#e0e0d8', '#488848', '#c08838', '#6a5a8a']), ph: rnd() * 6, alive: true });
       }
       const nC = Math.floor(len / 9);
@@ -673,11 +678,13 @@ const OldCity = (() => {
     g.globalCompositeOperation = 'source-over';
 
     // Traffic — drawn by the game's own vehicle painter (zone_life.js) so it
-    // matches the city's traffic, with the same detail rule: full detail on
-    // medium/high graphics when close enough, plain bodies on low.
+    // matches the city's traffic. Always in full: the game draws its cars
+    // and people in full at every graphics level, and Auto quality steps
+    // down to low while the city bakes, which turned the footage's traffic
+    // into plain coloured blocks.
     const vehicleArt = typeof ZoneLife !== 'undefined' && ZoneLife.drawVehicle;
-    const lv = typeof GfxQuality !== 'undefined' ? GfxQuality.level() : 2;
-    const detail = lv > 0 && z > 0.35;
+    const personArt = typeof ZoneLife !== 'undefined' && ZoneLife.drawPerson;
+    const detail = true;
     const base = g.getTransform();
     // A road ending in a tunnel runs on past its end into the bore (portal
     // units are 1/12 tile), so cars drive in and come back out; where there's
@@ -741,16 +748,24 @@ const OldCity = (() => {
         v = (away || 1) * 3.2;
       }
       p.u += v * dt;
-      if (p.u < 0 || p.u > len) { p.u = Math.max(0, Math.min(len, p.u)); p.v = -p.v; }
+      p.dist += Math.abs(v * dt) * T_;
+      if (p.u < 0 || p.u > len) { p.u = Math.max(0, Math.min(len, p.u)); p.v = -p.v; v = -v; }
       const lx = p.rd.horiz ? p.rd.x + p.u : p.rd.x + p.off;
       const ly = p.rd.horiz ? p.rd.y + p.off : p.rd.y + p.u;
       if (anyBoom && _hitAt(lx, ly, now)) { p.alive = false; continue; }
       if (!inView(lx, ly)) continue;
+      const X = px(lx), Y = py(ly);
+      if (personArt) {
+        // Running from the blast: everyone runs, the dog walkers included.
+        const kind = anyBoom && p.kind !== 'dog' ? 'jogger' : p.kind;
+        ZoneLife.drawPerson(g, X, Y, kind, v < 0 ? -1 : 1, p.rd.horiz, now, p.k, 1, 0.72, detail, 0, p.dist);
+        continue;
+      }
       const bob = Math.sin(now * (anyBoom ? 18 : 8) + p.ph) * T_ * 0.02;
-      const X = px(lx), Y = py(ly) + bob;
-      g.fillStyle = p.col; g.fillRect(X - T_ * 0.07, Y - T_ * 0.02, T_ * 0.14, T_ * 0.16);
-      g.fillStyle = '#e8c8a0'; g.fillRect(X - T_ * 0.055, Y - T_ * 0.14, T_ * 0.11, T_ * 0.11);
+      g.fillStyle = p.col; g.fillRect(X - T_ * 0.07, Y + bob - T_ * 0.02, T_ * 0.14, T_ * 0.16);
+      g.fillStyle = '#e8c8a0'; g.fillRect(X - T_ * 0.055, Y + bob - T_ * 0.14, T_ * 0.11, T_ * 0.11);
     }
+    g.globalAlpha = 1;
 
     // Planes: one on its take-off roll, one lifting away.
     if (airport) {
@@ -848,6 +863,20 @@ const OldCity = (() => {
     }
     return at(0, 0);
   }
+  // What a shot has to show whole, world px { x0, y0, x1, y1 }, or null.
+  // Northside: the stadium with its floodlight masts (they stand ~4.5 tiles
+  // above its footprint) and its shadow (~3.5 below and to the east), and the
+  // fair beside it. Centred on the shot's middle so the masts never end up
+  // under the letterbox bar, whatever the screen's shape.
+  function shotBox(which) {
+    if (which !== 'leisure') return null;
+    const st = buildings.find(b => b.e.commercialSubtype === 'stadium');
+    const ap = buildings.find(b => b.e.commercialSubtype === 'amusementpark');
+    if (!st) return null;
+    let x0 = st.x - 0.5, y0 = st.y - 4.6, x1 = st.x + st.w + 3, y1 = st.y + st.h + 3.6;
+    if (ap) { x0 = Math.min(x0, ap.x - 0.5); y0 = Math.min(y0, ap.y - 2); x1 = Math.max(x1, ap.x + ap.w + 1); y1 = Math.max(y1, ap.y + ap.h + 1); }
+    return { x0: (hc + x0) * TILE, y0: (hr + y0) * TILE, x1: (hc + x1) * TILE, y1: (hr + y1) * TILE };
+  }
 
   // What the old city leaves in the ground: its streets and the four reactor
   // sites, in world tiles. Read before reset(), for the present-day shot.
@@ -857,8 +886,10 @@ const OldCity = (() => {
       reactors: reactors.map(r => ({ c: r.c, r: r.r })),
       // Footprints of everything that stood here, bar City Hall (rebuilt)
       // and the reactors (craters now).
+      // `ruin`: its rubble in daylight colour (world px), where there is one.
       plots: buildings.filter(b => !b.reactor && b.e.type !== T.GOVBUILDING)
-        .map(b => ({ x: hc + b.x, y: hr + b.y, w: b.w, h: b.h })),
+        .map(b => ({ x: hc + b.x, y: hr + b.y, w: b.w, h: b.h, district: b.district,
+          ruin: b.ruin && b.ruin.raw ? { cv: b.ruin.raw, x: b.ruin.x, y: b.ruin.y, w: b.ruin.w, h: b.ruin.h } : null })),
     };
   }
 
@@ -867,5 +898,5 @@ const OldCity = (() => {
 
   // Debug: buildings still standing (not ruined) — should only ever be City Hall.
   function survivors() { return buildings.filter(b => !b.burnt).map(b => ({ type: b.e.type, sub: b.e.commercialSubtype || null, x: b.x, y: b.y, hitAt: b.hitAt, survives: !!b.survives })); }
-  return { build, bakeStep, finishBake, isBaked: () => baked, scheduleHits, draw, shotCentre, traces, peopleAlive, reset, survivors, bitmap: () => bmp };
+  return { build, bakeStep, finishBake, isBaked: () => baked, scheduleHits, draw, shotCentre, traces, peopleAlive, reset, survivors, bitmap: () => bmp, shotBox };
 })();
