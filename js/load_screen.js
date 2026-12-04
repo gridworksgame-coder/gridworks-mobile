@@ -22,10 +22,20 @@
 const LoadScreen = (() => {
   const KEY = 'gw_loading';
   const STAGES = ['Starting up', 'Reading the save', 'Building the world', 'Drawing the city'];
-  const LINES = [
+  const LOAD_LINES = [
     'Energising substations', 'Stringing conductors', 'Synchronising generators', 'Reading the meters',
     'Checking the breakers', 'Walking the lines', 'Balancing the load', 'Warming up the turbines',
   ];
+  // Leaving a city for the main menu is a shutdown, not a load: its own
+  // stages and lines. Stage 0 is up on the page being left, stage 2 on the
+  // fresh page while the menu is put together.
+  const MENU_LABEL = 'Back to the main menu';
+  const MENU_STAGES = ['Shutting down', 'Clearing the map', 'Restarting', 'Opening the menu'];
+  const MENU_LINES = [
+    'Powering down the turbines', 'Opening the breakers', 'Parking the trucks', 'Logging the shift',
+    'Switching off the floodlights', 'Locking the control room', 'Spinning down the generators', 'Clocking out the crews',
+  ];
+  let mode = 'load';
   let el = null, shownAt = 0, stage = 0, hideTimer = null, lineTimer = null, safety = null, fading = false;
 
   const CSS = `
@@ -40,15 +50,13 @@ const LoadScreen = (() => {
   #gw-loader.out { opacity:0; pointer-events:none; }
   #gw-loader::after { content:''; position:absolute; inset:0; pointer-events:none;
     background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.6)); }
-  .gwl-emblem { width:64px; height:64px; filter:drop-shadow(0 0 14px rgba(0,212,255,.45)); }
+  .gwl-emblem { width:132px; height:132px; filter:drop-shadow(0 0 14px rgba(0,212,255,.45)); }
   .gwl-emblem .hex { fill:rgba(4,20,34,.9); stroke:#3ad8ff; stroke-width:2; }
   .gwl-emblem .ring { fill:none; stroke:rgba(58,216,255,.35); stroke-width:1; stroke-dasharray:3 5; transform-origin:50% 50%; animation:gwlSpin 9s linear infinite; }
   .gwl-emblem .bolt { fill:#f6c444; filter:drop-shadow(0 0 4px rgba(246,196,68,.8)); animation:gwlFlick 2.4s ease-in-out infinite; }
   @keyframes gwlSpin { to { transform:rotate(360deg); } }
   @keyframes gwlFlick { 0%,100% { opacity:1; } 46% { opacity:1; } 48% { opacity:.55; } 50% { opacity:1; } }
-  .gwl-title { margin-top:14px; font:800 30px Orbitron, 'JetBrains Mono', sans-serif; letter-spacing:.32em; padding-left:.32em; color:#bff4ff;
-    text-shadow:0 0 18px rgba(0,212,255,.55), 0 0 2px #fff; }
-  .gwl-what { margin-top:6px; font:600 11px 'JetBrains Mono', monospace; letter-spacing:.3em; color:#f0c040; text-transform:uppercase; text-align:center; max-width:80vw; }
+  .gwl-what { margin-top:18px; font:600 11px 'JetBrains Mono', monospace; letter-spacing:.3em; color:#f0c040; text-transform:uppercase; text-align:center; max-width:80vw; }
   .gwl-line { position:relative; width:min(620px, 84vw); height:92px; margin-top:28px; }
   .gwl-line svg { width:100%; height:100%; overflow:visible; }
   .gwl-pylon { fill:none; stroke:#2b4a60; stroke-width:1.4; stroke-linejoin:round; }
@@ -65,7 +73,7 @@ const LoadScreen = (() => {
   .gwl-status::after { content:'_'; animation:gwlBlink 1s steps(1) infinite; color:#3ad8ff; }
   @keyframes gwlBlink { 50% { opacity:0; } }
   .gwl-foot { position:absolute; bottom:18px; left:0; right:0; text-align:center; font:600 9px 'JetBrains Mono', monospace; letter-spacing:.3em; color:#24465a; }
-  @media (max-width:560px) { .gwl-title { font-size:22px; } .gwl-stage { gap:9px; font-size:8px; letter-spacing:.08em; } }
+  @media (max-width:560px) { .gwl-emblem { width:96px; height:96px; } .gwl-stage { gap:9px; font-size:8px; letter-spacing:.08em; } }
   @media (prefers-reduced-motion: reduce) { #gw-loader * { animation:none !important; } }
   `;
 
@@ -92,7 +100,7 @@ const LoadScreen = (() => {
     el.innerHTML =
       `<svg class="gwl-emblem" viewBox="0 0 64 64" aria-hidden="true"><circle class="ring" cx="32" cy="32" r="30"/>` +
       `<polygon class="hex" points="32,6 54,19 54,45 32,58 10,45 10,19"/><path class="bolt" d="M35 13 L21 35 H31 L28 51 L43 28 H33 Z"/></svg>` +
-      `<div class="gwl-title">GRIDWORKS</div><div class="gwl-what" id="gwl-what">Loading</div>` +
+      `<div class="gwl-what" id="gwl-what">Loading</div>` +
       `<div class="gwl-line"><svg viewBox="0 0 ${W} 92" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${wires}${PX.map(pylon).join('')}` +
       `<circle class="gwl-pulse" r="2.6" id="gwl-pulse"/></svg></div>` +
       `<div class="gwl-stage" id="gwl-stage">${STAGES.map(s => `<span>${s}</span>`).join('')}</div>` +
@@ -123,14 +131,18 @@ const LoadScreen = (() => {
       w.classList.toggle('on', i < stage); w.classList.toggle('live', i === stage);
     });
     el.querySelectorAll('.gwl-pylon').forEach((p, i) => p.classList.toggle('on', i <= stage));
-    el.querySelectorAll('#gwl-stage span').forEach((s, i) => { s.className = i < stage ? 'done' : i === stage ? 'now' : ''; });
+    const names = mode === 'menu' ? MENU_STAGES : STAGES;
+    el.querySelectorAll('#gwl-stage span').forEach((s, i) => { s.textContent = names[i]; s.className = i < stage ? 'done' : i === stage ? 'now' : ''; });
   }
 
   function show(label, atStage = 0) {
     build();
     clearTimeout(hideTimer); hideTimer = null; fading = false;
-    if (!el.classList.contains('on')) {
-      shownAt = performance.now();
+    const m = label === MENU_LABEL ? 'menu' : label ? 'load' : mode;
+    const turned = m !== mode; mode = m;
+    if (!el.classList.contains('on') || turned) {
+      const LINES = mode === 'menu' ? MENU_LINES : LOAD_LINES;
+      if (!el.classList.contains('on')) shownAt = performance.now();
       el.classList.add('on');
       let k = (Math.random() * LINES.length) | 0;
       const st = el.querySelector('#gwl-status');
@@ -209,11 +221,11 @@ const LoadScreen = (() => {
        ss.getItem('autostart_newgame') ? 'Founding a new city' :
        ss.getItem('gw_import_pending') ? 'Opening the imported save' :
        ss.getItem('gw_scenario') ? 'Setting up the scenario' :
-       ss.getItem('menu_return') || ss.getItem('gw_open_load') ? 'Back to the main menu' : null);
+       ss.getItem('menu_return') || ss.getItem('gw_open_load') ? MENU_LABEL : null);
   }
   (function boot() {
     const label = fromSession();
-    if (label) show(label, 0);
+    if (label) show(label, label === MENU_LABEL ? 2 : 0);
   })();
 
   return { show, hide, done, setStage, reload, painted, isOn };
