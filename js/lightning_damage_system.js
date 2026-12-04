@@ -388,6 +388,7 @@ const LightningDamageSystem = (() => {
     e._fireCause         = undefined;
     e._fireOut           = undefined;
     e._rainDouse         = undefined;
+    _burnRecs.delete(e);
     e._douseAt           = undefined;
     e._smoulderT         = undefined;
     e._rebuildFrac       = undefined;
@@ -3425,6 +3426,213 @@ const LightningDamageSystem = (() => {
     return (n >>> 0) / 4294967296;
   }
 
+  // ── The building itself burns ───────────────────────────────────
+  // Flames and smoke alone sat on an untouched building like a sticker.
+  // Each burning building gets three overlays baked off its own picture
+  // (the sprite drawn into a canvas, as BuildingSnow bakes its snow), all
+  // cut to the building's own pixels so nothing spills onto the grass:
+  //   char  — the sprite burnt black-brown in ragged patches round where
+  //           it burns, spreading up the walls, its detail still showing;
+  //   lit   — the building lit orange by its own fire, brightest near the
+  //           flames, flickering with them;
+  //   veins — glowing cracks in the char, the embers under the soot.
+  // Built only from canvas compositing and filters, never read back, so it
+  // works where the page can't read an image's pixels (file://). Baked
+  // between frames, one building per pass; a building that hasn't been
+  // baked yet just burns as before.
+  const _burnRecs = new Map();      // entity -> { key, char, lit, veins, ml, mt, W, H, sc, at }
+  const _burnQueue = new Map();     // entity -> seats [[wx, wy], ...] to bake with
+  let _burnPass = 0;
+  const _burnKey = e => e.type + '|' + (e.commercialSubtype || '') + '|' + (e.width || 1) + 'x' + (e.height || 1) + '|' + (e._rotation || 0) + '|' + (e._fireCause === 'blast' ? 'B' : '');
+  const _cv = (W, H) => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+
+  // Tiling value noise (R×R), for ragged char edges and the ember veins.
+  let _noiseTex = null;
+  function _noise() {
+    if (_noiseTex) return _noiseTex;
+    const R = 128, G = 16, c = _cv(R, R), g = c.getContext('2d'), d = g.createImageData(R, R);
+    const lat = []; for (let i = 0; i < G * G; i++) lat.push(_h01(i * 2654435761 + 977));
+    const L = (x, y) => lat[((y % G + G) % G) * G + ((x % G + G) % G)];
+    const val = (x, y, f) => {
+      const X = x * f / R, Y = y * f / R, x0 = Math.floor(X), y0 = Math.floor(Y), fx = X - x0, fy = Y - y0;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), s = G / f;
+      const a = L(x0 * s, y0 * s), b = L((x0 + 1) * s, y0 * s), cc = L(x0 * s, (y0 + 1) * s), dd = L((x0 + 1) * s, (y0 + 1) * s);
+      return a + (b - a) * sx + (cc - a) * sy + (a - b - cc + dd) * sx * sy;
+    };
+    const n = new Float32Array(R * R);
+    for (let y = 0; y < R; y++) for (let x = 0; x < R; x++)
+      n[y * R + x] = 0.55 * val(x, y, 4) + 0.3 * val(x, y, 8) + 0.15 * val(x, y, 16);
+    _noiseTex = { R, n };
+    return _noiseTex;
+  }
+  // A tile of the noise as a mask: alpha from `fn(n)`, colour rgb.
+  const _noiseMasks = new Map();
+  function _noiseMask(name, rgb, fn) {
+    if (_noiseMasks.has(name)) return _noiseMasks.get(name);
+    const { R, n } = _noise(), c = _cv(R, R), g = c.getContext('2d'), d = g.createImageData(R, R), q = d.data;
+    for (let i = 0; i < R * R; i++) { q[i * 4] = rgb[0]; q[i * 4 + 1] = rgb[1]; q[i * 4 + 2] = rgb[2]; q[i * 4 + 3] = Math.round(255 * Math.max(0, Math.min(1, fn(n[i])))); }
+    g.putImageData(d, 0, 0);
+    _noiseMasks.set(name, c);
+    return c;
+  }
+
+  function _bakeBurn(e, seats) {
+    const w = e.width || 1, h = e.height || 1;
+    const ext = typeof BuildingSpriteCache !== 'undefined' && BuildingSpriteCache.extent ? BuildingSpriteCache.extent(e) : null;
+    const ML = Math.min(6, ext ? ext.l | 0 : 0), MR = Math.min(6, ext ? ext.r | 0 : 0), MT = Math.min(8, ext ? ext.t | 0 : 0);
+    const bw = w + ML + MR, bh = h + MT;
+    const SC = bw * bh > 120 ? 0.5 : 1;
+    const W = Math.ceil(bw * TILE * SC), H = Math.ceil(bh * TILE * SC);
+    const ox = (e.col - ML) * TILE, oy = (e.row - MT) * TILE;   // the bake's corner, world px
+
+    // The sprite, drawn the way BuildingSnow draws it: the renderers paint
+    // to the global ctx and read the clock and the camera, so all three are
+    // pinned for the one call.
+    // (software-drawn, willReadFrequently: reading a GPU canvas back mid-
+    // game waits on everything the frame has queued)
+    const spr = _cv(W, H), sg = spr.getContext('2d', { willReadFrequently: true });
+    const saved = ctx, oh = DayNight.hour, od = DayNight.darkness, oz = Camera.zoom;
+    try {
+      ctx = sg; DayNight.hour = () => 13; DayNight.darkness = () => 0; Camera.zoom = 1;
+      sg.setTransform(SC, 0, 0, SC, -ox * SC, -oy * SC);
+      renderEntityAt(e, e.col * TILE, e.row * TILE, 12.3);
+    } catch (_err) { return null; }
+    finally { ctx = saved; DayNight.hour = oh; DayNight.darkness = od; Camera.zoom = oz; sg.setTransform(1, 0, 0, 1, 0, 0); }
+
+    // What can burn: the building, less its lawn and any water on its lot
+    // (a pool doesn't char, and a charred or firelit lawn showed the lot as
+    // a box). Only where the picture can be read back; opened from its
+    // folder (file://) the whole sprite counts.
+    // (the same tests as BuildingSnow's lawn and water, weather_state.js)
+    let fuel = spr;
+    try {
+      const id = sg.getImageData(0, 0, W, H), q = id.data;
+      let cut = false;
+      for (let j = 0; j < q.length; j += 4) {
+        const r = q[j], g = q[j + 1], b = q[j + 2];
+        const grass = g > 55 && g > b * 1.1 && (g > r * 1.34 || (b < r * 0.92 && g > r * 1.1));
+        const water = b > 140 && g > 120 && b > r * 1.35 && g > r * 1.2;
+        if (q[j + 3] && (grass || water)) { q[j + 3] = 0; cut = true; }
+      }
+      if (cut) { fuel = _cv(W, H); fuel.getContext('2d').putImageData(id, 0, 0); }
+    } catch (_err) { /* tainted: burn it all */ }
+
+    const seed = ((e.col * 73856093) ^ (e.row * 19349663)) >>> 0;
+    const blast = e._fireCause === 'blast';
+    const bx = wx => (wx - ox) * SC, by = wy => (wy - oy) * SC;
+    const tl = TILE * SC;
+    const blob = (g, x, y, r, a, sy = 1) => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.55, `rgba(0,0,0,${a * 0.85})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.save(); g.translate(x, y); g.scale(1, sy); g.translate(-x, -y);
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.restore();
+    };
+    // Where it is burnt: ragged patches round each seat, reaching furthest
+    // up (fire climbs a wall and blackens the eaves over a window), a few
+    // smaller scorches besides; the whole building after a blast.
+    const mask = _cv(W, H), mg = mask.getContext('2d');
+    // (a light scorch, the smoke and heat's, under the patches: all over
+    // after a blast, otherwise fading out a few tiles round the fire, so a
+    // big lot doesn't darken to its edges)
+    if (blast) mg.fillRect(0, 0, W, H);
+    else {
+      // (drawn whole, then laid at its strength, so overlapping seats don't stack up)
+      const sc = _cv(W, H), scg = sc.getContext('2d');
+      seats.forEach(([sx, sy]) => blob(scg, bx(sx), by(sy) - tl * 0.5, tl * 3.2, 1, 1.1));
+      mg.globalAlpha = 0.36; mg.drawImage(sc, 0, 0); mg.globalAlpha = 1;
+    }
+    seats.forEach(([sx, sy], i) => {
+      const cx = bx(sx), cy = by(sy);
+      const R = tl * (1.4 + 0.7 * _h01(seed + i * 17));
+      blob(mg, cx, cy - R * 0.1, R, 1, 1.2);
+      for (let k = 0; k < 4; k++) {
+        const a = _h01(seed + i * 31 + k * 7) * Math.PI * 2, d = R * (0.45 + 0.5 * _h01(seed + i * 43 + k * 11));
+        blob(mg, cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.6 - R * 0.35, R * (0.35 + 0.35 * _h01(seed + i * 59 + k)), 0.9);
+      }
+      // the scorch the smoke leaves climbing out of it
+      blob(mg, cx + (_h01(seed + i * 5) - 0.5) * R * 0.4, cy - R * 0.95, R * 0.55, 0.75, 1.6);
+    });
+    // Ragged, not round: noise eats into the patches' soft edges.
+    const pat = mg.createPattern(_noiseMask('edge', [0, 0, 0], v => (0.56 - v) * 4), 'repeat');
+    mg.save(); mg.globalCompositeOperation = 'destination-out'; mg.fillStyle = pat;
+    mg.translate((seed % 97), (seed % 61)); mg.scale(SC * 1.2, SC * 1.2); mg.fillRect(-200, -200, W / SC + 400, H / SC + 400); mg.restore();
+    // ...and only on the building.
+    mg.globalCompositeOperation = 'destination-in'; mg.drawImage(fuel, 0, 0);
+
+    // char: the building burnt dark and brown, its detail still showing,
+    // with the worst of it gone to black.
+    const char = _cv(W, H), cg = char.getContext('2d');
+    cg.filter = 'grayscale(0.7) sepia(0.4) brightness(0.36) contrast(1.15)';
+    cg.drawImage(spr, 0, 0); cg.filter = 'none';
+    cg.globalCompositeOperation = 'source-atop';
+    cg.save(); cg.fillStyle = cg.createPattern(_noiseMask('soot', [14, 9, 6], v => (v - 0.42) * 3.2), 'repeat');
+    cg.translate(seed % 53, seed % 89); cg.scale(SC * 0.8, SC * 0.8); cg.fillRect(-200, -200, W / SC * 1.3 + 400, H / SC * 1.3 + 400); cg.restore();
+    cg.globalCompositeOperation = 'destination-in'; cg.drawImage(mask, 0, 0);
+
+    // lit: firelight on the building, a warm wash fading out from the seats.
+    const lit = _cv(W, H), lg = lit.getContext('2d');
+    seats.forEach(([sx, sy]) => {
+      const cx = bx(sx), cy = by(sy) - tl * 0.3, R = tl * (blast ? 2.6 : 1.7);
+      const gr = lg.createRadialGradient(cx, cy, 0, cx, cy, R);
+      gr.addColorStop(0, 'rgba(255,150,60,0.8)'); gr.addColorStop(0.35, 'rgba(255,100,30,0.32)'); gr.addColorStop(1, 'rgba(200,50,10,0)');
+      lg.fillStyle = gr; lg.fillRect(0, 0, W, H);
+    });
+    lg.globalCompositeOperation = 'destination-in'; lg.drawImage(fuel, 0, 0);
+
+    // veins: glowing cracks where the char is deepest (a thin band of the
+    // noise, so they run as lines rather than spots).
+    const veins = _cv(W, H), vg = veins.getContext('2d');
+    const tile = (g, name, rgb, fn, k, ox, oy) => {
+      g.save(); g.fillStyle = g.createPattern(_noiseMask(name, rgb, fn), 'repeat');
+      g.translate(ox, oy); g.scale(SC * k, SC * k); g.fillRect(-200, -200, W / (SC * k) + 400, H / (SC * k) + 400); g.restore();
+    };
+    tile(vg, 'vein', [255, 110, 30], v => 1 - Math.abs(v - 0.5) * 16, 0.5, seed % 71, seed % 37);
+    vg.globalCompositeOperation = 'source-atop';
+    tile(vg, 'veinhot', [255, 214, 130], v => 1 - Math.abs(v - 0.5) * 40, 0.5, seed % 71, seed % 37);
+    // broken into short runs, not unbroken lines
+    vg.globalCompositeOperation = 'destination-in';
+    tile(vg, 'veincut', [0, 0, 0], v => (v - 0.4) * 5, 0.35, seed % 43, seed % 29);
+    vg.globalCompositeOperation = 'source-over';
+    // only in the heart of the burn
+    const core = _cv(W, H), kg = core.getContext('2d');
+    seats.forEach(([sx, sy], i) => blob(kg, bx(sx), by(sy) - tl * 0.1, tl * (blast ? 1.6 : 1.05) * (0.8 + 0.4 * _h01(seed + i * 23)), 1, 1.15));
+    kg.globalCompositeOperation = 'destination-in'; kg.drawImage(mask, 0, 0);
+    vg.globalCompositeOperation = 'destination-in'; vg.drawImage(core, 0, 0);
+
+    return { key: _burnKey(e), char, lit, veins, ml: ML, mt: MT, W, H, sc: SC, at: performance.now() };
+  }
+  // Bakes waiting their turn, one per pass between frames. Each is baked a
+  // second time a few seconds on, once its sprite has surely loaded (most
+  // sprites load the first time their building comes on screen).
+  function _scheduleBurn() {
+    if (_burnPass || !_burnQueue.size) return;
+    const run = () => {
+      _burnPass = 0;
+      for (const [e, seats] of _burnQueue) {
+        _burnQueue.delete(e);
+        if (!e._lightningDamaged || e._irreparable) break;
+        const old = _burnRecs.get(e), rec = _bakeBurn(e, seats);
+        if (rec) { rec.again = !old; rec.seats = seats; rec.born = old ? old.born : rec.at; _burnRecs.set(e, rec); }
+        else if (!old) _burnRecs.set(e, { key: _burnKey(e), failed: true });   // don't retry every frame
+        break;
+      }
+      _scheduleBurn();
+    };
+    _burnPass = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 200 }) : setTimeout(run, 16);
+  }
+  // e's baked overlays, or null while they're still to come (asked for here).
+  // seats() gives the seats to bake with, world px, only asked when needed.
+  function _burnFor(e, seats) {
+    const rec = _burnRecs.get(e);
+    if (rec && rec.key === _burnKey(e)) {
+      if (rec.failed) return null;
+      if (rec.again && performance.now() - rec.at > 3500 && !_burnQueue.has(e)) { rec.again = false; _burnQueue.set(e, rec.seats); _scheduleBurn(); }
+      return rec;
+    }
+    if (!_burnQueue.has(e)) { _burnQueue.set(e, seats()); _scheduleBurn(); }
+    return null;
+  }
+
   // Persistent damaged-building visual: an actual fire — seated flames with
   // a warm ground glow, a rising smoke column, drifting embers, and soot —
   // plus the repair readout and warning badge.
@@ -3483,7 +3691,27 @@ const LightningDamageSystem = (() => {
     const seatX = i => x + w * (blast ? 0.12 + 0.76 * (i + _h01(seed + i * 7)) / seats : 0.2 + 0.6 * _h01(seed + i * 7));
     const seatY = i => y + h * (blast ? 0.45 + 0.45 * _h01(seed + i * 13) : 0.4 + 0.45 * _h01(seed + i * 13));
 
+    // The building's own burn (_bakeBurn): char, firelight and embers on
+    // the building itself. Not on a ruin (rubble, with a picture of its
+    // own), nor over a burning city, where it would be hundreds of bakes for
+    // fires a few pixels across.
+    const burn = !e._irreparable && !crowd
+      ? _burnFor(e, () => { const a = []; for (let i = 0; i < seats; i++) a.push([seatX(i), seatY(i)]); return a; })
+      : null;
+    const bX = burn ? x - burn.ml * TILE : 0, bY = burn ? y - burn.mt * TILE : 0;
+    const bW = burn ? burn.W / burn.sc : 0, bH = burn ? burn.H / burn.sc : 0;
+    // The char creeps over the building through the first half-minute it
+    // burns (a blast chars it at once), and goes as the crew rebuilds.
+    const age  = e._lightningStruckAt != null ? _now() - e._lightningStruckAt : 99;
+    const charA = burn ? Math.min(1, (performance.now() - burn.born) / 700)
+                       * (blast ? 1 : Math.min(1, 0.4 + age / 30)) * Math.max(0, 1 - prog) : 0;
+
     ctx.save();
+
+    if (burn && charA > 0.01) {
+      ctx.globalAlpha = charA;
+      ctx.drawImage(burn.char, bX, bY, bW, bH);
+    }
 
     // ── Soot ────────────────────────────────────────────────────────
     // Scorch marks: a handful of soft dark patches of different sizes, laid
@@ -3494,7 +3722,9 @@ const LightningDamageSystem = (() => {
     // Not under a ruin with a crowd on screen (a burning city): the rubble
     // bitmap is already black, the soot goes on at 12%, and it was several
     // draws per fire.
-    if (!(crowd && e._irreparable)) {
+    // A building with its own char (above) has none of these: over it they
+    // read as dark discs stuck on.
+    if (!(crowd && e._irreparable) && !burn) {
       const soot = _sootPatch(), n = seats + 2, span = Math.min(w, h);
       ctx.globalAlpha = e._irreparable ? 0.12 * fire : 0.4 + 0.16 * fire;
       for (let i = 0; i < n; i++) {
@@ -3520,9 +3750,30 @@ const LightningDamageSystem = (() => {
         // the same image the per-seat gradient used to build every frame
         // (its stops were just these alphas times fire*fl), without
         // allocating one gradient per seat per building per frame.
-        ctx.globalAlpha = Math.min(1, fire * fl);
+        ctx.globalAlpha = Math.min(1, fire * fl * (burn ? 0.55 : 1));
         ctx.drawImage(_seatGlow(), sx - r, sy - r, r * 2, r * 2);
       }
+    }
+
+    // ── Firelight and embers on the building ────────────────────────
+    // Its own fire lights its walls, flickering with the flames, and the
+    // char glows through its cracks: they breathe slowly, and outlast the
+    // flames a while once rain or a crew has knocked them down.
+    if (burn) {
+      const ph = _h01(seed + 3) * 10;
+      ctx.globalCompositeOperation = 'lighter';
+      if (fire > 0.02) {
+        const fl = 0.7 + 0.18 * Math.sin(t * 7.3 + ph) + 0.12 * Math.sin(t * 13.1 + ph * 1.7);
+        ctx.globalAlpha = Math.min(1, 0.4 * fire * fl);
+        ctx.drawImage(burn.lit, bX, bY, bW, bH);
+      }
+      const ember = Math.max(fire, e._fireOut ? 0.6 * Math.max(0, (smoulder - 0.35) / 0.65) : 0.25 * smoke);
+      if (ember > 0.02 && charA > 0.02) {
+        const br = 0.62 + 0.25 * Math.sin(t * 2.1 + ph) + 0.13 * Math.sin(t * 5.7 + ph * 2.3);
+        ctx.globalAlpha = Math.min(1, 0.8 * ember * br * charA);
+        ctx.drawImage(burn.veins, bX, bY, bW, bH);
+      }
+      ctx.globalCompositeOperation = 'source-over';
     }
 
     // ── Smoke column ────────────────────────────────────────────────
@@ -3638,17 +3889,31 @@ const LightningDamageSystem = (() => {
       }
     }
 
-    // ── Residual electrical arcing across the wreck ─────────────────
-    if (fire > 0.35 && Math.sin(t * 6 + e.col) > 0.86) {
-      ctx.globalAlpha = 0.85;
-      ctx.strokeStyle = '#a0d8ff';
-      ctx.lineWidth   = 1.4 / zoom;
-      ctx.beginPath();
-      ctx.moveTo(x + w * 0.30, y + h * 0.25);
-      ctx.lineTo(x + w * 0.50, y + h * 0.55);
-      ctx.lineTo(x + w * 0.42, y + h * 0.50);
-      ctx.lineTo(x + w * 0.66, y + h * 0.80);
-      ctx.stroke();
+    // ── Residual electrical arcing ──────────────────────────────────
+    // Now and then a short, jagged spark crackles out of one of the fires
+    // (shorted wiring), a new shape each flicker. (It was three straight
+    // lines drawn right across the footprint.)
+    if (fire > 0.35 && detail) {
+      const slot = Math.floor(t * 12), win = Math.floor(slot / 9);
+      const hit = _h01(seed + win * 977);
+      if (hit > 0.55 && slot % 9 < 3) {
+        const i = Math.floor(_h01(seed + win * 31) * seats) % seats;
+        const sx = seatX(i), sy = seatY(i) - TILE * 0.25;
+        const a0 = _h01(seed + win * 53) * Math.PI * 2, len = TILE * (0.35 + 0.35 * _h01(seed + win * 7));
+        const draw = (wid, col, al) => {
+          ctx.globalAlpha = al; ctx.strokeStyle = col; ctx.lineWidth = wid;
+          ctx.beginPath(); ctx.moveTo(sx, sy);
+          for (let k = 1; k <= 5; k++) {
+            const f = k / 5, j = (_h01(seed + slot * 13 + k * 101) - 0.5) * len * 0.45;
+            ctx.lineTo(sx + Math.cos(a0) * len * f - Math.sin(a0) * j, sy + Math.sin(a0) * len * f * 0.6 + Math.cos(a0) * j);
+          }
+          ctx.stroke();
+        };
+        ctx.globalCompositeOperation = 'lighter';
+        draw(3.2 / zoom, '#3a78ff', 0.35);
+        draw(1.1 / zoom, '#d8f0ff', 0.95);
+        ctx.globalCompositeOperation = 'source-over';
+      }
     }
 
     // Crew progress bar across the footprint while a repair is running —
