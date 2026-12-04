@@ -1270,6 +1270,15 @@ const SnowTracks = (() => {
    meant waiting for everything the frame had queued: after a fast travel,
    with a whole new background in the queue, one bake held the frame for
    over a second, and it used to do two. */
+// What a building's picture shows of the ground it stands in rather than of
+// the building: a lawn, a hedge or a tree, and a pool's water (bright cyan;
+// glass is a darker blue). Lawns are a yellow green (less blue than red),
+// leaves a strong green; a grey green with as much blue as red is paint (a
+// mine's headframe, a reactor's trim), and was snowed over whole as a lawn.
+const _coverGrass = (r, g, b) => g > 55 && g > b * 1.1 && (g > r * 1.34 || (b < r * 0.92 && g > r * 1.1));
+const _coverWater = (r, g, b) => b > 140 && g > 120 && b > r * 1.35 && g > r * 1.2;
+const _bare = (r, g, b) => _coverGrass(r, g, b) || _coverWater(r, g, b);
+
 const BuildingSnow = (() => {
   const _cache = new Map();          // key -> canvas, or null when a kind has nothing to snow
   const _queue = new Map();          // key -> an entity of that kind: seen on screen, not baked yet
@@ -1289,8 +1298,16 @@ const BuildingSnow = (() => {
   // neighbour's outline, and a dust storm laid a ghost of a different house,
   // and its yard, over each of them.
   const _perHouse = e => e.type === T.HOUSE && !e.commercialSubtype;
+  // A home is baked again once its rendered sprite has come in (it is drawn
+  // painted until then: HouseArt, as its sprite cache keys it).
   const _key = e => e.type + '|' + (e.commercialSubtype || '') + '|' + (e.width || 1) + 'x' + (e.height || 1) + '|' + (e._rotation || 0)
-    + (_perHouse(e) ? '|' + e.col + ',' + e.row : '');
+    + (_perHouse(e) ? '|' + e.col + ',' + e.row + (e._haArt ? 'A' : 'P' + (typeof HouseArt !== 'undefined' ? HouseArt.gen : 0)) : '');
+  let _tainted = false;              // the read-back was refused (file://): trace the painted drawings
+  // Every other kind is baked a second time a few seconds after its first:
+  // most sprites only start loading when their building first comes on
+  // screen, and a bake taken before then traced the painted stand-in.
+  const REBAKE_MS = 4000;
+  const _rebake = new Map();         // key -> when to bake it again (once)
   const BAKE_BUDGET_MS = 4;          // a pass bakes one kind, more only while inside this
   let _pass = 0;
   const SHOW_FROM = 0.3, SHOW_FULL = 0.62;   // ground cover over which the overlay fades in
@@ -1314,27 +1331,47 @@ const BuildingSnow = (() => {
   function _bake(e) {
     const w = e.width || 1, h = e.height || 1, area = w * h;
     const rkey = _key(e);
-    _roof.set(rkey, null);
+    _roof.set(rkey, null); _sil.delete(rkey);
     if (area > 1600) return null;
+    // Baked over as much of the picture as reaches past the footprint
+    // (BuildingSpriteCache.extent, tiles) to the sides and up: a tower, a
+    // headframe or a shed roof standing north of its lot was cut off at the
+    // lot's edge, bare above it. Not down: south of the lot is its shadow.
+    const reach = typeof BuildingSpriteCache !== 'undefined' && BuildingSpriteCache.extent ? BuildingSpriteCache.extent(e) : null;
+    const ML = Math.min(6, reach ? reach.l | 0 : 0), MR = Math.min(6, reach ? reach.r | 0 : 0), MT = Math.min(8, reach ? reach.t | 0 : 0);
+    const bw = w + ML + MR, bh = h + MT;
     // Big plants at 1x: their overlay would be tens of megabytes at 2x. So
     // are family homes, baked one apiece: a town has hundreds.
-    const SC = area > 160 || _perHouse(e) ? 1 : 2;
-    const off = document.createElement('canvas');
-    off.width = w * TILE * SC; off.height = h * TILE * SC;
+    const SC = bw * bh > 160 || _perHouse(e) ? 1 : 2;
+    let off, octx;
     // Software-drawn (willReadFrequently): reading back a GPU canvas mid-frame
     // waits on everything the frame has queued, half a second at a time.
-    const octx = off.getContext('2d', { willReadFrequently: true });
     // Without shadows. Blurred shadows are most of what software drawing
     // costs, and they never make anything solid enough to count as a shape:
     // the outlines came out identical for every kind in a late-game city, and
     // a Spent Fuel Pool baked in 13 ms instead of 150.
-    Object.defineProperty(octx, 'shadowBlur',  { get: () => 0, set: () => {} });
-    Object.defineProperty(octx, 'shadowColor', { get: () => 'rgba(0,0,0,0)', set: () => {} });
+    const canvas = () => {
+      off = document.createElement('canvas');
+      off.width = bw * TILE * SC; off.height = bh * TILE * SC;
+      octx = off.getContext('2d', { willReadFrequently: true });
+      Object.defineProperty(octx, 'shadowBlur',  { get: () => 0, set: () => {} });
+      Object.defineProperty(octx, 'shadowColor', { get: () => 'rgba(0,0,0,0)', set: () => {} });
+    };
+    canvas();
     // The renderers draw to the global ctx and read the clock and the camera
     // for lighting and level of detail: pin all three for the one call (the
     // same thing the build-menu icons and the old-city bake do).
     const saved = ctx, oh = DayNight.hour, od = DayNight.darkness, oz = Camera.zoom;
     const W = off.width, H = off.height;
+    // Traced off the picture the game shows: the rendered (Blender) sprite,
+    // image fills and all. Traced with image fills off, as it was, a rendered
+    // building was traced off its old painted drawing, a different picture:
+    // a family home's dust lay as a box over the house and its front lawn,
+    // and a lattice tower's as a solid ghost of the painted one, with snow
+    // caps floating over lots and tanks that weren't there. Only where the
+    // read-back is refused (opened from its folder, file://: an image taints
+    // the canvas) is the painted drawing traced instead.
+    let painted = _tainted;
     // Drawn at three moments apart. The overlay is a still picture
     // laid over a live sprite, so anything that moves (a Ferris wheel, a
     // ride, a turning fan, a crane) would carry a frozen copy of itself
@@ -1351,8 +1388,9 @@ const BuildingSnow = (() => {
         // (0, 0) they landed off the bitmap and came out blank.
         const X = (e.col || 0) * TILE, Y = (e.row || 0) * TILE;
         octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, W, H);
-        octx.setTransform(SC, 0, 0, SC, -X * SC, -Y * SC);
-        withoutImageFills(() => renderEntityAt(e, X, Y, tt));
+        octx.setTransform(SC, 0, 0, SC, -(X - ML * TILE) * SC, -(Y - MT * TILE) * SC);
+        if (painted) withoutImageFills(() => renderEntityAt(e, X, Y, tt));
+        else renderEntityAt(e, X, Y, tt);
       } finally { ctx = saved2; DayNight.hour = oh; DayNight.darkness = od; Camera.zoom = oz; octx.setTransform(1, 0, 0, 1, 0, 0); }
       return octx.getImageData(0, 0, W, H).data;
     };
@@ -1360,7 +1398,14 @@ const BuildingSnow = (() => {
     // rate (16 gondolas round a wheel) lands back in the same places in all
     // of them.
     let src, alt, alt2;
-    try { alt = frame(16.0); alt2 = frame(24.2); src = frame(12.3); } catch (err) { return null; }
+    const frames = () => { alt = frame(16.0); alt2 = frame(24.2); src = frame(12.3); };
+    try {
+      try { frames(); }
+      catch (err) {
+        if (painted || !err || err.name !== 'SecurityError') throw err;
+        _tainted = painted = true; canvas(); frames();   // a tainted canvas stays tainted: start a fresh one
+      }
+    } catch (err) { return null; }
     finally { ctx = saved; }
     const out = octx.createImageData(W, H), o = out.data;
     const CAP = 4.4 * SC, MIN_RUN = 9 * SC, SOLID = 150;
@@ -1390,15 +1435,22 @@ const BuildingSnow = (() => {
         if (!bn) bins.set(k, bn = [0, 0, 0, 0]);
         bn[0]++; bn[1] += src[j]; bn[2] += src[j + 1]; bn[3] += src[j + 2];
       };
-      for (let x = inset; x < W - inset; x += 2) { sample(x, inset); sample(x, H - 1 - inset); }
-      for (let y = inset; y < H - inset; y += 2) { sample(inset, y); sample(W - 1 - inset, y); }
+      // (just inside the footprint's own edge, not the reach baked round it)
+      const fx0 = ML * TILE * SC + inset, fx1 = (ML + w) * TILE * SC - 1 - inset, fy0 = MT * TILE * SC + inset, fy1 = H - 1 - inset;
+      for (let x = fx0; x <= fx1; x += 2) { sample(x, fy0); sample(x, fy1); }
+      for (let y = fy0; y <= fy1; y += 2) { sample(fx0, y); sample(fx1, y); }
       let best = null;
       for (const bn of bins.values()) if (!best || bn[0] > best[0]) best = bn;
       if (best && solid >= ring * 0.6 && best[0] >= solid * 0.35) { gr = best[1] / best[0]; gg = best[2] / best[0]; gb = best[3] / best[0]; }
     }
-    const isGrass  = (r, g, b) => greens && g > 55 && g > r * 1.12 && g > b * 1.25 && r < g * 0.92;
+    // (the rendered lawns' grain included, so a little wider than flat paint)
+    const isGrass  = (r, g, b) => greens && _coverGrass(r, g, b);
     const isGround = (r, g, b) => gr >= 0 && Math.abs(r - gr) + Math.abs(g - gg) + Math.abs(b - gb) < 34;
-    const openIn = (d, j) => d[j + 3] < SOLID || isGrass(d[j], d[j + 1], d[j + 2]) || isGround(d[j], d[j + 1], d[j + 2]);
+    // The shadow a rendered sprite casts on the ground beside it: near-black
+    // and see-through (a dark roof is opaque). Ground, not building: dust and
+    // snow traced onto it lay a dark-edged film out over the terrain.
+    const isShade  = (d, j) => d[j + 3] < 235 && d[j] + d[j + 1] + d[j + 2] < 75;
+    const openIn = (d, j) => d[j + 3] < SOLID || isShade(d, j) || isGrass(d[j], d[j + 1], d[j + 2]) || isGround(d[j], d[j + 1], d[j + 2]);
     const open = (j) => openIn(src, j) || openIn(alt, j) || openIn(alt2, j);
     let any = 0;
     const tops = [], cols = [], bots = [];      // per column: where its first solid run starts, and its last one ends
@@ -1427,7 +1479,12 @@ const BuildingSnow = (() => {
           // lying snow on the sprite's own grass and ground
           // (read off whichever frame shows the ground there, not a ride passing over it)
           const d = openIn(src, j0) ? src : openIn(alt, j0) ? alt : alt2;
-          if (d[j0 + 3] >= SOLID) put(j0, isGrass(d[j0], d[j0 + 1], d[j0 + 2]) ? 228 : 176, 0.3 + 0.35 * _wob(x * 0.31 + y * 1.7, seed));
+          // (on grass and leaves, as thick as the picture is lit: a canopy
+          // keeps its shape under it rather than turning to a flat white blob)
+          if (d[j0 + 3] >= SOLID && !isShade(d, j0)) {
+            if (isGrass(d[j0], d[j0 + 1], d[j0 + 2])) { const dk = Math.max(0, 1 - (d[j0] + d[j0 + 1] + d[j0 + 2]) / 420); put(j0, 236 - 90 * dk, 0.2 + 1.6 * dk); }
+            else put(j0, 176, 0.3 + 0.35 * _wob(x * 0.31 + y * 1.7, seed));
+          }
           y++; continue;
         }
         let y1 = y;
@@ -1444,7 +1501,7 @@ const BuildingSnow = (() => {
     // The roofline: where most of the building's columns start (the 35th
     // percentile, so a dome, a spire or a flagpole over a few columns doesn't
     // lift it), and the building's left and right, ignoring stray posts.
-    if (cols.length >= W * 0.15) {
+    if (cols.length >= w * TILE * SC * 0.15) {
       const ts = tops.slice().sort((a, b) => a - b), pc = (arr, q) => arr[Math.min(arr.length - 1, Math.floor(arr.length * q))];
       const bs = bots.slice().sort((a, b) => a - b);
       const roof = { top: pc(ts, 0.35) / (TILE * SC), bottom: pc(bs, 0.65) / (TILE * SC),
@@ -1475,26 +1532,35 @@ const BuildingSnow = (() => {
           return [x, top, eave];
         });
       }
+      // worked out in the bake's own frame: given from the footprint's corner
+      roof.top -= MT; roof.bottom -= MT; roof.left -= ML; roof.right -= ML;
+      if (roof.prof) roof.prof = roof.prof.map(([x, top, eave]) => [x - ML, top - MT, eave - MT]);
       _roof.set(rkey, roof);
     }
-    // The building's silhouette (everything solid that isn't its own lawn
-    // or ground), for a dust storm's film over the whole building.
+    // The building's silhouette (everything solid that isn't its own lawn,
+    // ground, shadow or pool), for a dust storm's film over the whole building.
     {
       const sv = document.createElement('canvas'); sv.width = W; sv.height = H;
       const sctx = sv.getContext('2d'), sd = sctx.createImageData(W, H), q = sd.data;
       let sAny = false;
       // Pale, greyish dust with a fine grain, so it reads as a coating
       // rather than a tint.
-      for (let j = 0; j < src.length; j += 4) if (!open(j)) {
+      for (let j = 0; j < src.length; j += 4) if (!open(j) && !_coverWater(src[j], src[j + 1], src[j + 2])) {
         const p = j >> 2, n = _wob((p % W) * 0.73 + Math.floor(p / W) * 1.31, seed);
         q[j] = 200 + n * 18; q[j + 1] = 180 + n * 14; q[j + 2] = 146 + n * 10; q[j + 3] = 170 + n * 85; sAny = true;
       }
-      if (sAny) { sctx.putImageData(sd, 0, 0); _sil.set(rkey, sv); }
+      if (sAny) { sctx.putImageData(sd, 0, 0); sv._at = [ML, MT, bw, bh]; _sil.set(rkey, sv); }
     }
     if (!any) return null;
     octx.clearRect(0, 0, W, H);
     octx.putImageData(out, 0, 0);
+    off._at = [ML, MT, bw, bh];   // where it lies: tiles left of and above the footprint's corner, and its size
     return off;
+  }
+  // Lay a bake (overlay or dust film) over e, at the reach it was baked to.
+  function _lay(c, im, e) {
+    const [ml, mt, bw, bh] = im._at || [0, 0, e.width || 1, e.height || 1];
+    c.drawImage(im, (e.col - ml) * TILE, (e.row - mt) * TILE, bw * TILE, bh * TILE);
   }
 
   const _sil = new Map();            // key -> the kind's dust film, over its silhouette (see _bake)
@@ -1508,7 +1574,10 @@ const BuildingSnow = (() => {
       const t0 = performance.now();
       for (const [key, e] of _queue) {
         _queue.delete(key);
-        if (!_cache.has(key) || !_roof.has(key)) _cache.set(key, _bake(e));
+        if (!_cache.has(key) || !_roof.has(key)) {
+          _cache.set(key, _bake(e));
+          if (!_perHouse(e) && !_rebake.has(key)) _rebake.set(key, performance.now() + REBAKE_MS);
+        }
         if (performance.now() - t0 > BAKE_BUDGET_MS) break;
       }
       _schedule();
@@ -1533,7 +1602,7 @@ const BuildingSnow = (() => {
       // Without snow, a dust storm's settled dust is a film over each
       // building's silhouette (DustSystem.settled).
       const dust = cover <= SHOW_FROM && typeof DustSystem !== 'undefined' ? DustSystem.settled : 0;
-      if (cover <= SHOW_FROM && dust < 0.02) { if (cover < 0.02 && _cache.size) { _cache.clear(); _queue.clear(); _arrived.clear(); _sil.clear(); } return; }
+      if (cover <= SHOW_FROM && dust < 0.02) { if (cover < 0.02 && _cache.size) { _cache.clear(); _queue.clear(); _arrived.clear(); _sil.clear(); _rebake.clear(); } return; }
       c.save();
       const alpha = dust ? 0.6 * Math.min(1, dust * 1.4) : Math.min(1, (cover - SHOW_FROM) / (SHOW_FULL - SHOW_FROM));
       const now = performance.now();
@@ -1549,10 +1618,13 @@ const BuildingSnow = (() => {
           // A building site isn't the finished building: its snow (traced off
           // the finished sprite) hung in mid-air over the scaffolding and the
           // half-raised walls. It snows over once it is built.
-          if (e.col + w < cStart || e.col > cEnd || e.row + h < rStart || e.row > rEnd || e._irreparable || e._constructing) continue;
+          // (A bake reaches up to 6 tiles to the sides and 8 up: see _bake.)
+          if (e.col + w + 6 < cStart || e.col - 6 > cEnd || e.row + h < rStart || e.row - 8 > rEnd || e._irreparable || e._constructing) continue;
           const key = _key(e);
           const ov = _cache.get(key);
           if (ov === undefined) { if (!_queue.has(key)) _queue.set(key, e); continue; }
+          // its second bake (see REBAKE_MS): the first stays up until it's done
+          if (_rebake.get(key) < now) { _rebake.set(key, Infinity); _roof.delete(key); _queue.set(key, e); }
           if (!ov && !(dust && _sil.get(key))) continue;
           let t = _arrived.get(key);
           if (t === undefined) _arrived.set(key, t = now);
@@ -1562,11 +1634,11 @@ const BuildingSnow = (() => {
             // and lawn cover are left out: tinted sand they read as drifts
             // and as a box over the whole lot, not as dust.
             const sil = _sil.get(key);
-            if (sil) { c.globalAlpha = 0.3 * Math.min(1, dust * 1.4) * arrive; c.drawImage(sil, e.col * TILE, e.row * TILE, w * TILE, h * TILE); }
+            if (sil) { c.globalAlpha = 0.3 * Math.min(1, dust * 1.4) * arrive; _lay(c, sil, e); }
             continue;
           }
           c.globalAlpha = alpha * arrive;
-          c.drawImage(ov, e.col * TILE, e.row * TILE, w * TILE, h * TILE);
+          _lay(c, ov, e);
         }
       }
       c.restore();
