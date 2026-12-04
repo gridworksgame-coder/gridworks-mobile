@@ -20,6 +20,14 @@
    Spooky Night gets a run-up too: its pumpkins and gravestones start
    going out three days ahead (spookyLead), a few more doorsteps each day,
    and the ghosts, fog and trick-or-treaters wait for the night itself.
+   It has no party bunting: shaded jack-o'-lanterns lit from inside,
+   headstones, cobwebs in the eaves, bats, ghosts, a cold moonlit tint and
+   drifting ground fog (the "Spooky Night's kit" section).
+
+   Winter's festivals hang evergreen garland with red bows instead of
+   flags; through the holiday season the decorated homes have a wreath on
+   the door and garland across the front by day, and snow falls on the
+   Festival of Lights night (holidayDay, festivalSnow).
 
    The pledge markers do a job as well as dress the scene: a pledged
    building that has gone dark gets a pulsing red outline, day or night,
@@ -112,7 +120,9 @@ const SeasonalEventFx = (() => {
     ['#e07020', '#c04020', '#e0b040', '#806030'],   // autumn: harvest
     ['#d02030', '#20a050', '#f0c040', '#f0f0f0'],   // winter: holiday
   ];
-  const BUNTING_OWN = { spookynight: ['#f07818', '#18141c', '#7a3ab0', '#f07818', '#9ad030'] };   // an event with colours of its own
+  const BUNTING_OWN = {};   // an event with colours of its own
+  // Events dressed their own way instead of with flags.
+  const NO_BUNTING = new Set(['spookynight']);
   const GLOW = ['255,200,150', '255,220,120', '255,170,80', '255,230,170'];   // a pledge-kept warm glow per season
   const TWINKLE = ['255,60,60', '60,220,90', '255,200,60', '80,150,255', '255,255,255'];
   const BEAMS = ['255,80,220', '80,220,255', '255,230,90', '140,110,255'];
@@ -130,11 +140,12 @@ const SeasonalEventFx = (() => {
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';   // whatever the last layer left set
     if (fx) {
       refresh(fx);
-      if (!fx.ev.hazard && Camera.zoom >= 0.45) bunting(ctx, t, c0, c1, r0, r1, BUNTING_OWN[fx.ev.id] || BUNTING[fx.ev.season] || BUNTING[1]);
+      // Winter's festivals hang evergreen and bows rather than flags.
+      if (!fx.ev.hazard && !NO_BUNTING.has(fx.ev.id) && Camera.zoom >= 0.45) bunting(ctx, t, c0, c1, r0, r1, BUNTING_OWN[fx.ev.id] || BUNTING[fx.ev.season] || BUNTING[1], fx.ev.season === 3 && Camera.zoom >= 0.6);
       const own = DAY_FX[fx.ev.id];
       if (own) { ctx.globalAlpha = 1; own(ctx, t, view(c0, c1, r0, r1)); wiresBackOver(ctx, t); }
     }
-    if (tree) { ctx.globalAlpha = 1; drawTownTree(ctx, t); }   // up for the season, not just the night
+    if (tree) { ctx.globalAlpha = 1; drawTownTree(ctx, t); holidayDay(ctx, t, c0, c1, r0, r1, !!fx && fx.id === 'lights'); }   // up for the season, not just the night
     if (lead) { ctx.globalAlpha = 1; refreshHomes(); DAY_FX.spookynight(ctx, t, view(c0, c1, r0, r1), homes, lead); }
     ctx.restore();
   }
@@ -167,7 +178,7 @@ const SeasonalEventFx = (() => {
     ctx.restore();
   }
 
-  function bunting(ctx, t, c0, c1, r0, r1, pal) {
+  function bunting(ctx, t, c0, c1, r0, r1, pal, fir = false) {
     for (const e of involved) {
       if (!onScreen(e, c0, c1, r0, r1)) continue;
       // Along the roofline, where the building's outline is known (see fit()).
@@ -179,6 +190,7 @@ const SeasonalEventFx = (() => {
       const y  = (e.row + (roof ? Math.max(0, Math.min(fh * 0.8, roof.top)) : 0)) * TILE + TILE * 0.12;
       const sag = TILE * 0.16 * Math.sqrt(e.width || 1);
       const h = hash(e);
+      if (fir) { evergreen(ctx, x0, y, x1, y, sag * 0.7, h); continue; }
       // The string
       ctx.strokeStyle = 'rgba(40,36,30,0.7)'; ctx.lineWidth = Math.max(0.6, TILE * 0.018);
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.quadraticCurveTo((x0 + x1) / 2, y + sag * 2, x1, y); ctx.stroke();
@@ -210,6 +222,7 @@ const SeasonalEventFx = (() => {
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'lighter';
       rooflines(ctx, dark, t, c0, c1, r0, r1, festival);
       ctx.restore();
+      if (festival && Camera.zoom >= 0.45) festivalSnow(ctx, t, dark, c0, c1, r0, r1);
     }
     const lead = fx && fx.id === 'spookynight' ? 0 : spookyLead();
     if (lead) {                              // the pumpkins already out, lit after dark
@@ -1132,6 +1145,343 @@ const SeasonalEventFx = (() => {
     }
   }
 
+  // ── Spooky Night's kit ───────────────────────────────────────────
+  // Painted once into small sprites and stamped, so a street of doorsteps
+  // costs a few drawImage calls: shaded, ribbed pumpkins (a carved face
+  // on most, lit from inside after dark), headstones of a few shapes on a
+  // mound of turned earth, a tileable ground fog, and the bits drawn live
+  // (cobwebs in the eaves, bats, ghosts).
+  const SPK = { pump: null, face: null, grave: null, fog: null, fogPat: null };
+  function spkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  // Pumpkin shapes: [width, height] of the body in a 64px cell.
+  const PUMP_SHAPES = [[0.86, 0.66], [0.7, 0.74], [0.94, 0.56]];
+  function pumpFace(g, cx, cy, rw, rh, k) {
+    // Triangle eyes and a jagged grin; k picks one of three faces.
+    const eye = (sx) => { g.beginPath();
+      if (k === 1) { g.moveTo(cx + sx * rw * 0.42, cy - rh * 0.05); g.lineTo(cx + sx * rw * 0.12, cy - rh * 0.05); g.lineTo(cx + sx * rw * 0.3, cy - rh * 0.4); }
+      else { g.moveTo(cx + sx * rw * 0.46, cy - rh * 0.02); g.lineTo(cx + sx * rw * 0.1, cy - rh * 0.12); g.lineTo(cx + sx * rw * 0.32, cy - rh * 0.42); }
+      g.closePath(); g.fill(); };
+    eye(-1); eye(1);
+    g.beginPath(); g.moveTo(cx - rw * 0.2, cy + rh * 0.04); g.lineTo(cx - rw * 0.06, cy + rh * 0.04); g.lineTo(cx - rw * 0.13, cy - rh * 0.14); g.closePath(); g.fill();   // nose
+    g.beginPath();
+    const mw = rw * (k === 2 ? 0.62 : 0.54), my = cy + rh * 0.24, n = k === 2 ? 4 : 3;
+    g.moveTo(cx - mw, my - rh * 0.06);
+    for (let i = 0; i <= n * 2; i++) { const u = i / (n * 2), x = cx - mw + 2 * mw * u; g.lineTo(x, my + (i % 2 ? rh * 0.1 : -rh * 0.04) + Math.sin(u * Math.PI) * rh * 0.16); }
+    for (let i = n * 2; i >= 0; i--) { const u = i / (n * 2), x = cx - mw + 2 * mw * u; g.lineTo(x, my + rh * 0.12 + Math.sin(u * Math.PI) * rh * 0.3 - (i % 2 ? rh * 0.08 : 0)); }
+    g.closePath(); g.fill();
+  }
+  function spkBuild() {
+    if (SPK.pump) return;
+    SPK.pump = []; SPK.face = [];
+    PUMP_SHAPES.forEach(([fw, fh], s) => {
+      for (let carved = 0; carved < 2; carved++) {
+        const c = spkCanvas(64, 64), g = c.getContext('2d'), cx = 32, cy = 38, rw = 30 * fw, rh = 30 * fh;
+        // shadow on the step
+        g.fillStyle = 'rgba(0,0,0,0.32)'; g.beginPath(); g.ellipse(cx + 3, cy + rh * 0.86, rw * 0.95, rh * 0.28, 0, 0, 6.283); g.fill();
+        // the lobes, back ones darker, each shaded as its own sphere
+        const lobes = [[-0.55, 0.62, 0.8], [0.55, 0.62, 0.8], [-0.26, 0.74, 0.92], [0.26, 0.74, 0.92], [0, 0.6, 1]];
+        for (const [dx, wk, lit] of lobes) {
+          const lx = cx + dx * rw * 0.72, lw = rw * wk;
+          const gr = g.createRadialGradient(lx - lw * 0.35, cy - rh * 0.4, lw * 0.1, lx, cy, Math.max(lw, rh) * 1.05);
+          gr.addColorStop(0, lit > 0.95 ? '#ffb24a' : '#f59a34'); gr.addColorStop(0.55, lit > 0.95 ? '#ec7418' : '#d8650f'); gr.addColorStop(1, '#8a3406');
+          g.fillStyle = gr; g.beginPath(); g.ellipse(lx, cy, lw, rh, 0, 0, 6.283); g.fill();
+        }
+        // ribs
+        g.strokeStyle = 'rgba(110,40,4,0.55)'; g.lineWidth = 1.4;
+        for (const dx of [-0.62, -0.3, 0.3, 0.62]) { g.beginPath(); g.moveTo(cx + dx * rw * 0.5, cy - rh * 0.92); g.quadraticCurveTo(cx + dx * rw * 1.05, cy, cx + dx * rw * 0.5, cy + rh * 0.95); g.stroke(); }
+        // a gloss highlight
+        g.fillStyle = 'rgba(255,236,190,0.35)'; g.beginPath(); g.ellipse(cx - rw * 0.32, cy - rh * 0.5, rw * 0.18, rh * 0.12, -0.5, 0, 6.283); g.fill();
+        // the stem, a curl of vine
+        g.strokeStyle = '#4a5a1c'; g.lineWidth = 4.5; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(cx, cy - rh * 0.88); g.quadraticCurveTo(cx + 2, cy - rh - 9, cx + 7, cy - rh - 10); g.stroke();
+        g.strokeStyle = '#6e8a2a'; g.lineWidth = 1.3; g.beginPath(); g.moveTo(cx + 2, cy - rh * 0.9); g.bezierCurveTo(cx - 10, cy - rh - 4, cx - 12, cy - rh + 6, cx - 6, cy - rh + 2); g.stroke();
+        if (carved) {
+          g.fillStyle = '#2a1004'; pumpFace(g, cx, cy, rw, rh, s);
+        }
+        SPK.pump.push(c);
+      }
+      // The face lit from inside: a soft bloom and the bright cut-outs.
+      const f = spkCanvas(64, 64), gf = f.getContext('2d'), rw = 30 * fw, rh = 30 * fh;
+      gf.filter = 'blur(3px)'; gf.fillStyle = 'rgba(255,150,40,0.9)'; pumpFace(gf, 32, 38, rw, rh, s);
+      gf.filter = 'none'; gf.fillStyle = '#ffd86a'; pumpFace(gf, 32, 38, rw * 0.97, rh * 0.97, s);
+      SPK.face.push(f);
+    });
+    // Headstones: rounded, a cross, a weathered slab and a small obelisk,
+    // each on a mound of turned earth, in a 48px cell.
+    SPK.grave = [];
+    for (let k = 0; k < 4; k++) {
+      const c = spkCanvas(48, 48), g = c.getContext('2d'), cx = 24, base = 42;
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(cx + 3, base, 15, 4.5, 0, 0, 6.283); g.fill();
+      g.fillStyle = '#3e2e22'; g.beginPath(); g.ellipse(cx, base - 1, 12, 4, 0, 0, 6.283); g.fill();          // the mound
+      g.fillStyle = '#4e3a2a'; g.beginPath(); g.ellipse(cx - 1, base - 2, 9, 2.5, 0, 0, 6.283); g.fill();
+      const stone = (path) => {
+        const gr = g.createLinearGradient(cx - 9, 0, cx + 9, 0);
+        gr.addColorStop(0, '#b4b6b0'); gr.addColorStop(0.6, '#8e918c'); gr.addColorStop(1, '#62655f');
+        g.fillStyle = gr; path(); g.fill();
+        g.strokeStyle = 'rgba(30,32,30,0.5)'; g.lineWidth = 1; path(); g.stroke();
+      };
+      if (k === 0) stone(() => { g.beginPath(); g.moveTo(cx - 8, base - 3); g.lineTo(cx - 8, base - 22); g.arc(cx, base - 22, 8, Math.PI, 0); g.lineTo(cx + 8, base - 3); g.closePath(); });
+      else if (k === 1) stone(() => { g.beginPath(); g.rect(cx - 2.5, base - 30, 5, 27); g.rect(cx - 8, base - 24, 16, 5); });
+      else if (k === 2) stone(() => { g.beginPath(); g.moveTo(cx - 9, base - 3); g.lineTo(cx - 8, base - 21); g.quadraticCurveTo(cx - 6, base - 25, cx, base - 25); g.lineTo(cx + 7, base - 23); g.lineTo(cx + 9, base - 3); g.closePath(); });
+      else stone(() => { g.beginPath(); g.moveTo(cx - 6, base - 3); g.lineTo(cx - 4, base - 26); g.lineTo(cx, base - 32); g.lineTo(cx + 4, base - 26); g.lineTo(cx + 6, base - 3); g.closePath(); });
+      // a carved line or two, and moss at the foot
+      g.fillStyle = 'rgba(40,42,40,0.55)';
+      if (k !== 1) { g.fillRect(cx - 4, base - 18, 8, 1.2); g.fillRect(cx - 3, base - 14, 6, 1.2); }
+      g.fillStyle = 'rgba(70,96,40,0.7)'; g.beginPath(); g.ellipse(cx - 3, base - 4, 5, 2, 0, 0, 6.283); g.fill();
+      SPK.grave.push(c);
+    }
+    // Ground fog: tileable value noise, a few octaves, as soft white wisps.
+    const N = 128, F = spkCanvas(N, N), gfog = F.getContext('2d'), img = gfog.createImageData(N, N);
+    const grid = (s, seed) => { const a = []; for (let i = 0; i < s * s; i++) a.push(rnd(i + seed * 977, seed)); return a; };
+    const oct = [[4, 0.5, grid(4, 1)], [8, 0.27, grid(8, 2)], [16, 0.15, grid(16, 3)], [32, 0.08, grid(32, 4)]];
+    const sm = u => u * u * (3 - 2 * u);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let v = 0;
+      for (const [s, amp, gv] of oct) {
+        const fx = x / N * s, fy = y / N * s, ix = Math.floor(fx), iy = Math.floor(fy), ux = sm(fx - ix), uy = sm(fy - iy);
+        const at = (i, j) => gv[((j % s) * s) + (i % s)];
+        v += amp * ((at(ix, iy) * (1 - ux) + at(ix + 1, iy) * ux) * (1 - uy) + (at(ix, iy + 1) * (1 - ux) + at(ix + 1, iy + 1) * ux) * uy);
+      }
+      const a = Math.max(0, Math.min(1, (v - 0.5) / 0.32)), p = (y * N + x) * 4;
+      img.data[p] = 178; img.data[p + 1] = 192; img.data[p + 2] = 196; img.data[p + 3] = Math.round(255 * a * a);
+    }
+    gfog.putImageData(img, 0, 0);
+    SPK.fog = F;
+  }
+  // Where a home's front step is, in world pixels, and its roof (tiles from its corner), if known.
+  function frontOf(e, w, hh) {
+    const roof = roofOf(e);
+    const L = roof ? roof.left : 0.1, R = roof ? roof.right : w / TILE - 0.1, B = roof ? Math.min(hh / TILE, roof.bottom) : hh / TILE;
+    return { roof: roof && roof.prof && roof.prof.length >= 6 ? roof : null, x0: e.col * TILE + L * TILE, x1: e.col * TILE + R * TILE, y: e.row * TILE + B * TILE };
+  }
+  // A home whose front garden a taller building in front of it covers
+  // (its art reaching up over the plot): nothing goes on that garden, or it
+  // would stand on the other building's roof. Checked once a second.
+  const _hid = new WeakMap();
+  function frontHidden(e) {
+    const now = performance.now(), c = _hid.get(e);
+    if (c && now - c.at < 1000) return c.v;
+    let v = false;
+    if (typeof GridManager !== 'undefined') {
+      const w = e.width || 1, y = e.row + (e.height || 1);
+      for (let gap = 0; gap < 3 && !v; gap++) for (let col = e.col; col < e.col + w && !v; col++) {
+        const o = GridManager.getEntity(col, y + gap);
+        // A big building just in front (a civic block, a shop, a works):
+        // their art stands up over the plot behind them. Homes don't.
+        if (!o || o === e || o.row !== y + gap || HOMES(o)) continue;
+        if ((o.height || 1) >= 3 && (o.width || 1) >= 2) v = true;
+      }
+    }
+    _hid.set(e, { at: now, v });
+    return v;
+  }
+  function drawPumpkins(ctx, e, h, w, hh, share) {
+    const f = frontOf(e, w, hh), n = 1 + (h % 3), cx = (f.x0 + f.x1) / 2;
+    for (let k = 0; k < n; k++) {
+      const side = k === 0 ? (h & 4 ? -1 : 1) : (k === 1 ? -(h & 4 ? -1 : 1) : (h & 4 ? -1 : 1));
+      const x = cx + side * TILE * (0.22 + 0.16 * (k >> 1)) + (rnd(h, k + 1) - 0.5) * TILE * 0.08;
+      const y = f.y + TILE * (0.1 + 0.06 * k), r = TILE * (0.17 - 0.025 * k), s = (h + k) % 3;
+      const carved = rnd(h, k + 70) < 0.8;
+      ctx.drawImage(SPK.pump[s * 2 + (carved ? 1 : 0)], x - r, y - r * 1.2, r * 2, r * 2);
+    }
+  }
+  function pumpkinGlow(ctx, e, h, w, hh, t, dark) {
+    const f = frontOf(e, w, hh), n = 1 + (h % 3), cx = (f.x0 + f.x1) / 2;
+    for (let k = 0; k < n; k++) {
+      if (rnd(h, k + 70) >= 0.8) continue;                      // not carved: no candle
+      const side = k === 0 ? (h & 4 ? -1 : 1) : (k === 1 ? -(h & 4 ? -1 : 1) : (h & 4 ? -1 : 1));
+      const x = cx + side * TILE * (0.22 + 0.16 * (k >> 1)) + (rnd(h, k + 1) - 0.5) * TILE * 0.08;
+      const y = f.y + TILE * (0.1 + 0.06 * k), r = TILE * (0.17 - 0.025 * k), s = (h + k) % 3;
+      // A candle: it gutters, now and then dips.
+      const fl = 0.78 + 0.14 * Math.sin(t * 11 + h + k * 3) + 0.08 * Math.sin(t * 23.7 + k) - (Math.sin(t * 1.3 + h + k) > 0.96 ? 0.35 : 0);
+      dot(ctx, '255,140,40', x, y + r * 0.3, TILE * 0.62, 0.34 * dark * fl);   // the pool of light on the step
+      ctx.globalAlpha = Math.min(1, dark * 1.3 * fl);
+      ctx.drawImage(SPK.face[s], x - r, y - r * 1.2, r * 2, r * 2);
+    }
+  }
+  function drawGraves(ctx, e, h, w, hh) {
+    const f = frontOf(e, w, hh);
+    for (let k = 0; k < 3; k++) {
+      const x = f.x0 + (f.x1 - f.x0) * (0.14 + 0.36 * k) + rnd(h, k + 40) * TILE * 0.08, y = f.y + TILE * 0.52 + (rnd(h, k + 48) - 0.5) * TILE * 0.1;
+      const s = TILE * (0.36 + 0.08 * rnd(h, k + 44)), tilt = (rnd(h, k + 52) - 0.5) * 0.32;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(tilt);
+      ctx.drawImage(SPK.grave[(h + k * 3) % 4], -s / 2, -s * 0.88, s, s);
+      ctx.restore();
+    }
+  }
+  // Cobwebs in the corners of the eaves.
+  function cobwebs(ctx, e, h, roof) {
+    const P = roof.prof, x0 = e.col * TILE, y0 = e.row * TILE, sz = TILE * (0.24 + 0.08 * rnd(h, 81));
+    ctx.strokeStyle = 'rgba(232,234,240,0.55)'; ctx.lineWidth = Math.max(0.5, TILE * 0.01);
+    for (const side of [-1, 1]) {
+      if (side > 0 && rnd(h, 82) < 0.5) continue;
+      const p = side < 0 ? P[0] : P[P.length - 1];
+      const cx = x0 + (side < 0 ? roof.left + 0.03 : roof.right - 0.03) * TILE, cy = y0 + p[2] * TILE;
+      const a0 = side < 0 ? 0 : Math.PI / 2, spokes = 5;
+      ctx.beginPath();
+      for (let i = 0; i <= spokes; i++) { const a = a0 + i / spokes * Math.PI / 2; ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * sz, cy + Math.sin(a) * sz); }
+      for (let ring = 1; ring <= 3; ring++) {
+        const rr = sz * ring / 3.4;
+        for (let i = 0; i < spokes; i++) {
+          const a = a0 + i / spokes * Math.PI / 2, b = a0 + (i + 1) / spokes * Math.PI / 2, m = (a + b) / 2;
+          ctx.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+          ctx.quadraticCurveTo(cx + Math.cos(m) * rr * 0.8, cy + Math.sin(m) * rr * 0.8, cx + Math.cos(b) * rr, cy + Math.sin(b) * rr);
+        }
+      }
+      ctx.stroke();
+    }
+  }
+  // A bat: body, ears, and wings that beat.
+  function bat(ctx, x, y, s, flap, dir) {
+    const up = Math.sin(flap), wy = -up * s * 0.55, tip = s * (1.05 - 0.25 * Math.abs(up));
+    ctx.beginPath();
+    for (const sd of [-1, 1]) {
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + sd * s * 0.45, y + wy - s * 0.25, x + sd * tip, y + wy);
+      ctx.quadraticCurveTo(x + sd * tip * 0.78, y + wy * 0.6 + s * 0.12, x + sd * tip * 0.6, y + wy * 0.5 + s * 0.22);
+      ctx.quadraticCurveTo(x + sd * tip * 0.4, y + wy * 0.3 + s * 0.1, x + sd * s * 0.28, y + s * 0.26);
+      ctx.quadraticCurveTo(x + sd * s * 0.12, y + s * 0.12, x, y + s * 0.18);
+    }
+    ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, y + s * 0.08, s * 0.13, s * 0.2, 0, 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - s * 0.1, y - s * 0.08); ctx.lineTo(x - s * 0.06, y - s * 0.24); ctx.lineTo(x - s * 0.01, y - s * 0.1);
+    ctx.moveTo(x + s * 0.1, y - s * 0.08); ctx.lineTo(x + s * 0.06, y - s * 0.24); ctx.lineTo(x + s * 0.01, y - s * 0.1); ctx.fill();
+  }
+  // The night's air: the town cast in cold moonlight, and fog lying in the
+  // low ground, two layers drifting at their own pace.
+  function spookyAir(ctx, t, dark, v, amount) {
+    const a = Math.min(1, dark * 1.4) * amount;
+    if (a < 0.02) return;
+    const x = v.x0 - TILE * 2, y = v.y0 - TILE * 2, W = v.x1 - v.x0 + TILE * 4, H = v.y1 - v.y0 + TILE * 4;
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 0.55 * a; ctx.fillStyle = 'rgb(150,142,205)'; ctx.fillRect(x, y, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+    if (!SPK.fogPat) SPK.fogPat = ctx.createPattern(SPK.fog, 'repeat');
+    const pat = SPK.fogPat;
+    if (pat && pat.setTransform && typeof DOMMatrix !== 'undefined') {
+      ctx.fillStyle = pat;
+      const layers = [[TILE * 26 / 128, 0.035, 0.012, 0.16], [TILE * 15 / 128, -0.05, 0.02, 0.1]];
+      for (const [sc, vx, vy, al] of layers) {
+        const ox = (t * vx * TILE * 4) % (128 * sc), oy = (t * vy * TILE * 4) % (128 * sc);
+        pat.setTransform(new DOMMatrix().translate(ox, oy).scale(sc));
+        ctx.globalAlpha = al * a * (0.85 + 0.15 * Math.sin(t * 0.21 + sc));
+        ctx.fillRect(x, y, W, H);
+      }
+    }
+    ctx.restore();
+  }
+
+  // ── The holiday season's daytime dressing ─────────────────────────
+  // The lights only sing after dark; by day a decorated street still looks
+  // it: a wreath on the front door, evergreen garland swagged along the
+  // gutters with red bows, and on the festival's night snow coming down.
+  const NEEDLE = ['#1f4a2a', '#2a5e34', '#173d22', '#3a7444'];
+  // A rope of fir: tufts of needles along a sagging line, a few baubles
+  // hanging off it, a red bow at each end and in the middle.
+  function evergreen(ctx, x0, y0, x1, y1, sag, h, bows = true) {
+    const len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(4, Math.round(len / (TILE * 0.055))), th = TILE * 0.045;
+    const at = u => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + sag * 4 * u * (1 - u)];
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i <= n; i++) {
+      const u = i / n, [x, y] = at(u), k = rnd(h, i + pass * 50);
+      ctx.fillStyle = NEEDLE[pass ? 1 + ((i + h) % 3) : 0];
+      ctx.beginPath(); ctx.ellipse(x + (k - 0.5) * th * 0.6, y + (pass ? -th * 0.25 : th * 0.15), th * (pass ? 0.75 : 0.95), th * (pass ? 0.5 : 0.62), (k - 0.5) * 1.2, 0, 6.283); ctx.fill();
+    }
+    // a frost of light on the top of the rope
+    ctx.fillStyle = 'rgba(200,235,200,0.25)';
+    for (let i = 0; i <= n; i += 2) { const [x, y] = at(i / n); ctx.fillRect(x - th * 0.3, y - th * 0.55, th * 0.6, th * 0.18); }
+    // baubles
+    const BAUBLE = ['#c8202a', '#e8b030', '#c8202a', '#e8e4dc'];
+    for (let i = 1; i < 6; i++) {
+      if (rnd(h, i + 30) < 0.35) continue;
+      const [x, y] = at(i / 6), r = TILE * 0.028;
+      ctx.fillStyle = BAUBLE[(h + i) % BAUBLE.length]; ctx.beginPath(); ctx.arc(x, y + th * 0.9, r, 0, 6.283); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(x - r * 0.45, y + th * 0.9 - r * 0.5, r * 0.4, r * 0.4);
+    }
+    if (bows) for (const u of [0, 0.5, 1]) { const [x, y] = at(u); bow(ctx, x, y, TILE * 0.07); }
+  }
+  function bow(ctx, x, y, s) {
+    ctx.fillStyle = '#b8141e';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - s, y - s * 0.55); ctx.lineTo(x - s, y + s * 0.45); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + s, y - s * 0.55); ctx.lineTo(x + s, y + s * 0.45); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - s * 0.1, y); ctx.lineTo(x - s * 0.45, y + s * 1.2); ctx.lineTo(x - s * 0.15, y + s * 1.05); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x + s * 0.1, y); ctx.lineTo(x + s * 0.45, y + s * 1.2); ctx.lineTo(x + s * 0.15, y + s * 1.05); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e8343c'; ctx.beginPath(); ctx.arc(x, y, s * 0.22, 0, 6.283); ctx.fill();
+  }
+  function wreath(ctx, x, y, r, h) {
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(x + r * 0.15, y + r * 0.2, r * 1.05, 0, 6.283); ctx.fill();
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 14; i++) {
+      const a = i / 14 * 6.283 + pass * 0.22, rr = r * (pass ? 0.78 : 0.86);
+      ctx.fillStyle = NEEDLE[pass ? 1 + ((i + h) % 3) : 0];
+      ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * rr, y + Math.sin(a) * rr, r * 0.34, r * 0.22, a + 1.2, 0, 6.283); ctx.fill();
+    }
+    ctx.fillStyle = '#d8202a';
+    for (let i = 0; i < 5; i++) { const a = 0.4 + i * 1.25; ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8, r * 0.1, 0, 6.283); ctx.fill(); }
+    bow(ctx, x, y + r * 0.8, r * 0.42);
+  }
+  // Day pass: the decorated homes, the share of the town that has its
+  // decorations up so far (the same share and order as the lights).
+  function holidayDay(ctx, t, c0, c1, r0, r1, festival) {
+    if (Camera.zoom < 0.6) return;
+    refreshDeco();
+    const day = Seasons.dayOfSeasonExact();
+    const share = festival ? 1 : Math.max(0.35, Math.min(0.85, 0.35 + (day - DECO_FROM) * 0.125));
+    let n = 0;
+    for (const e of decorated) {
+      if (!HOMES(e) || !onScreen(e, c0, c1, r0, r1, 1) || _roofPending(e)) continue;
+      const L = layout(e), roof = L.roof;
+      if (L.keen > share || !roof || !roof.prof || roof.prof.length < 6) continue;
+      const h = hash(e), x = e.col * TILE, y = e.row * TILE, P = roof.prof;
+      const lft = roof.left + 0.04, rgt = roof.right - 0.04, B = roof.bottom - 0.03, cx = (lft + rgt) / 2;
+      const mids = P.slice(4, -4).map(p => p[2]).sort((p, q) => p - q), eMid = mids.length ? mids[mids.length >> 1] : P[P.length >> 1][2];
+      // Evergreen swags across the front where the wall meets the roof (the
+      // lowest eave, kept above the door), on
+      // about half the houses (along the roof's own edge they ran up and
+      // over a gable).
+      if (rnd(h, 141) < 0.5) {
+        const doorY = B - Math.min(0.45, (B - eMid) * 0.55), wallTop = Math.max(Math.min(...P.map(p => p[1])) + 0.3, Math.min(doorY - 0.14, Math.max(...P.map(p => p[2])))), yL = y + wallTop * TILE, yR = yL, n = Math.max(2, Math.round((rgt - lft) / 0.45));
+        for (let i = 0; i < n; i++) {
+          const u0 = i / n, u1 = (i + 1) / n;
+          evergreen(ctx, x + (lft + (rgt - lft) * u0) * TILE, yL + (yR - yL) * u0, x + (lft + (rgt - lft) * u1) * TILE, yL + (yR - yL) * u1, TILE * 0.07, h + i, true);
+        }
+      }
+      // A wreath on the door.
+      if (rnd(h, 142) < 0.8) wreath(ctx, x + cx * TILE, y + (B - Math.min(0.45, (B - eMid) * 0.55)) * TILE, TILE * 0.075, h);
+      if (++n >= 140) break;
+    }
+  }
+  // Snow on the festival's night: soft flakes drifting down over the view,
+  // unless the weather is already doing something.
+  function festivalSnow(ctx, t, dark, c0, c1, r0, r1) {
+    if (typeof WeatherEventSystem !== 'undefined' && WeatherEventSystem.getActiveEvent && WeatherEventSystem.getActiveEvent()) return;
+    // What is actually on screen (the tile range handed in is padded well
+    // past it), from the canvas's own transform.
+    let x0 = c0 * TILE, y0 = r0 * TILE, W = (c1 - c0 + 1) * TILE, H = (r1 - r0 + 1) * TILE;
+    try {
+      const m = ctx.getTransform().inverse(), p = m.transformPoint({ x: 0, y: 0 }), q = m.transformPoint({ x: ctx.canvas.width, y: ctx.canvas.height });
+      x0 = Math.max(x0, Math.min(p.x, q.x)); y0 = Math.max(y0, Math.min(p.y, q.y));
+      W = Math.min(W, Math.abs(q.x - p.x)); H = Math.min(H, Math.abs(q.y - p.y));
+    } catch (_e) {}
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#f4f8ff';
+    // Flakes live on a tiled sheet in world space, so panning moves past them.
+    const cell = TILE * 6, gx0 = Math.floor(x0 / cell), gy0 = Math.floor(y0 / cell), gx1 = Math.floor((x0 + W) / cell), gy1 = Math.floor((y0 + H) / cell);
+    if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 400) { ctx.restore(); return; }   // zoomed right out: too fine to see
+    const per = 40;
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+      const seed = (gx * 92821 + gy * 68917) & 0xffff;
+      for (let i = 0; i < per; i++) {
+        const sp = 0.25 + rnd(seed, i) * 0.35, depth = rnd(seed, i + 300);
+        const fy = ((rnd(seed, i + 100) + t * sp * 0.08) % 1) * cell, fx = rnd(seed, i + 200) * cell + Math.sin(t * (0.6 + depth) + i) * TILE * 0.25;
+        const r = TILE * (0.025 + 0.05 * depth);
+        ctx.globalAlpha = (0.55 + 0.4 * depth) * (0.6 + 0.4 * Math.min(1, dark * 1.6));
+        ctx.beginPath(); ctx.arc(gx * cell + fx, gy * cell + fy, r, 0, 6.283); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   const DAY_FX = {
     // Market stalls on the pavements and a ride or two by the bigger
     // venues, balloons drifting up, a balloon seller, children with candy
@@ -1326,34 +1676,19 @@ const SeasonalEventFx = (() => {
     // In the run-up (renderDay) it is handed the town's homes and the share
     // of them that have decorated so far, and draws only the decorations.
     spookynight(ctx, t, v, src = involved, share = 1) {
-      const fine = Camera.zoom > 1.1, full = share >= 1;
+      const fine = Camera.zoom > 0.9, full = share >= 1;
+      spkBuild();
       eachOf(src, v, HOMES, 120, (e, h, w, hh) => {
         if (rnd(h, 45) > share) return;
-        const n = 1 + (h % 3);
-        for (let k = 0; k < n; k++) {
-          const x = e.col * TILE + w * (0.2 + 0.6 * rnd(h, k + 1)), y = e.row * TILE + hh + TILE * (0.12 + 0.07 * k), r = TILE * (0.13 - 0.02 * k);
-          ctx.fillStyle = '#e8781e'; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.78, 0, 0, 6.283); ctx.fill();
-          ctx.fillStyle = 'rgba(160,70,10,0.5)'; ctx.fillRect(x - r * 0.45, y - r * 0.7, r * 0.12, r * 1.4); ctx.fillRect(x + r * 0.33, y - r * 0.7, r * 0.12, r * 1.4);
-          ctx.fillStyle = '#3a6a20'; ctx.fillRect(x - r * 0.1, y - r * 1.1, r * 0.2, r * 0.4);
-          if (fine) {                                   // the face
-            ctx.fillStyle = '#3a1a04';
-            ctx.beginPath(); ctx.moveTo(x - r * 0.5, y - r * 0.1); ctx.lineTo(x - r * 0.15, y - r * 0.1); ctx.lineTo(x - r * 0.32, y - r * 0.42); ctx.closePath(); ctx.fill();
-            ctx.beginPath(); ctx.moveTo(x + r * 0.5, y - r * 0.1); ctx.lineTo(x + r * 0.15, y - r * 0.1); ctx.lineTo(x + r * 0.32, y - r * 0.42); ctx.closePath(); ctx.fill();
-            ctx.fillRect(x - r * 0.45, y + r * 0.18, r * 0.9, r * 0.2);
-          }
-        }
-        if (rnd(h, 34) < 0.3) for (let k = 0; k < 3; k++) {       // a graveyard on the lawn
-          const x = e.col * TILE + w * (0.12 + 0.36 * k) + rnd(h, k + 40) * TILE * 0.08, y = e.row * TILE + hh + TILE * 0.5, gw = TILE * 0.13, gh = TILE * (0.17 + 0.06 * rnd(h, k + 44));
-          ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y, gw * 0.8, gw * 0.25, 0, 0, 6.283); ctx.fill();
-          ctx.fillStyle = k % 2 ? '#8a8e90' : '#9a9c98';
-          ctx.beginPath(); ctx.roundRect(x - gw / 2, y - gh, gw, gh, [gw / 2, gw / 2, 0, 0]); ctx.fill();
-          ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x - gw * 0.07, y - gh * 0.8, gw * 0.14, gh * 0.45); ctx.fillRect(x - gw * 0.25, y - gh * 0.66, gw * 0.5, gh * 0.12);
-        }
+        const open = !frontHidden(e);
+        if (open && rnd(h, 34) < 0.3) drawGraves(ctx, e, h, w, hh);        // a graveyard on the lawn
+        if (open) drawPumpkins(ctx, e, h, w, hh, share);
+        if (fine && rnd(h, 80) < 0.55) { const f = frontOf(e, w, hh); if (f.roof) cobwebs(ctx, e, h, f.roof); }
       });
       if (!full) return;
       // Trick-or-treaters: ghosts, witches, pumpkins, wizards and monsters.
       const COSTUME = ['#f4f4f4', '#18141c', '#f07818', '#6a3ab0', '#3a9a3a'];
-      each(v, HOMES, 36, (e, h, w, hh) => {
+      each(v, e => HOMES(e) && !frontHidden(e), 36, (e, h, w, hh) => {
         const s = TILE * 0.17, base = e.row * TILE + hh;
         for (let i = 0; i < 3; i++) {
           const c = (h + i * 3) % COSTUME.length;
@@ -1509,49 +1844,58 @@ const SeasonalEventFx = (() => {
     spookynight(ctx, t, dark, v, src = involved, share = 1) {
       if (dark < 0.08) return;
       const full = share >= 1;
-      // The fog: wide, low, drifting, green where the lamps catch it. One
-      // bank per FOG_CELL of the world, so it sits on the ground and the
-      // camera pans past it (placed by the view, it slid along with the
-      // screen). Each bank sways about its spot rather than drifting off.
-      const fog = glow('150,190,150'), FOG_CELL = TILE * 20;
-      const fc0 = Math.floor(v.x0 / FOG_CELL) - 1, fc1 = Math.floor(v.x1 / FOG_CELL) + 1;
-      const fr0 = Math.floor(v.y0 / FOG_CELL) - 1, fr1 = Math.floor(v.y1 / FOG_CELL);
-      if (full && (fc1 - fc0 + 1) * (fr1 - fr0 + 1) <= 600) {
-        for (let fr = fr0; fr <= fr1; fr++) for (let fc = fc0; fc <= fc1; fc++) {
-          const i = (fc * 7919 + fr * 104729) % 100003;
-          const x = (fc + rnd(i, 1)) * FOG_CELL + Math.sin(t * 0.05 * (0.4 + rnd(i, 2)) + i) * TILE * 3;
-          const y = (fr + rnd(i, 3)) * FOG_CELL + Math.sin(t * 0.2 + i) * TILE * 0.6;
-          const fw = TILE * (7 + 6 * rnd(i, 4)), fh = TILE * (1.4 + rnd(i, 5));
-          ctx.globalAlpha = 0.16 * dark * (0.6 + 0.4 * Math.sin(t * 0.3 + i * 1.7));
-          ctx.drawImage(fog, x - fw / 2, y - fh / 2, fw, fh);
-        }
-      }
+      spkBuild();
+      // Moonlight and fog over everything, on the night itself.
+      if (full) spookyAir(ctx, t, dark, v, 1);
+      ctx.globalCompositeOperation = 'lighter';
       eachOf(src, v, HOMES, 120, (e, h, w, hh) => {
         if (rnd(h, 45) > share) return;
         const x0 = e.col * TILE, y0 = e.row * TILE;
-        const n = 1 + (h % 3);
-        for (let k = 0; k < n; k++) dot(ctx, '255,150,40', x0 + w * (0.2 + 0.6 * rnd(h, k + 1)), y0 + hh + TILE * (0.12 + 0.07 * k), TILE * (0.3 + 0.04 * Math.sin(t * 9 + h + k)), dark * 0.5);
-        if (full && rnd(h, 31) < 0.22) {                                    // the haunted one: sick green from below, purple in the windows
-          const fl = Math.sin(t * 11 + h) * Math.sin(t * 3.7 + h) > 0.55 ? 1.5 : 1;
-          dot(ctx, '110,255,90', x0 + w / 2, y0 + hh * 0.75, Math.max(w, hh) * 0.9, 0.24 * dark * fl);
-          dot(ctx, '190,90,255', x0 + w * 0.3, y0 + hh * 0.42, TILE * 0.2, 0.55 * dark);
-          dot(ctx, '190,90,255', x0 + w * 0.7, y0 + hh * 0.42, TILE * 0.2, 0.55 * dark);
+        const open = !frontHidden(e);
+        if (open) pumpkinGlow(ctx, e, h, w, hh, t, dark);
+        if (!full) return;
+        const f = frontOf(e, w, hh);
+        // Orange and violet lights along the gutters of the keener houses.
+        if (f.roof && rnd(h, 36) < 0.5) {
+          const P = f.roof.prof, pal = ['255,130,30', '170,80,255', '255,130,30', '140,255,90'];
+          for (let k = 0; k < P.length; k += 2) {
+            const on = 0.7 + 0.3 * Math.sin(t * 1.6 + k * 0.9 + h);
+            dot(ctx, pal[(k / 2 + h) % (rnd(h, 37) < 0.5 ? 2 : 4)], x0 + P[k][0] * TILE, y0 + P[k][2] * TILE, TILE * 0.11, 0.85 * dark * on);
+          }
         }
-        if (full && rnd(h, 33) < 0.3 && Math.sin(t * 0.6 + (h & 127)) > -0.2 && Math.sin(t * 2.9 + h) < 0.94) {   // something watching, and blinking
+        if (rnd(h, 31) < 0.22) {                                    // the haunted one
+          // Sick green light from the ground, mist curling up the walls,
+          // violet in the windows, and now and then lightning over it.
+          const fl = Math.sin(t * 11 + h) * Math.sin(t * 3.7 + h) > 0.55 ? 1.4 : 1;
+          if (open) dot(ctx, '90,255,110', (f.x0 + f.x1) / 2, f.y - TILE * 0.1, (f.x1 - f.x0) * 0.75, 0.2 * dark * fl);
+          if (open) for (let k = 0; k < 6; k++) {
+            const ph = (t * 0.12 + k / 6 + rnd(h, k + 90)) % 1, mx = f.x0 + (f.x1 - f.x0) * rnd(h, k + 96) + Math.sin(ph * 6 + k) * TILE * 0.2;
+            dot(ctx, '120,255,140', mx, f.y - ph * TILE * 0.9, TILE * (0.25 + ph * 0.45), 0.22 * dark * Math.sin(ph * Math.PI));
+          }
+          dot(ctx, '190,90,255', x0 + w * 0.3, y0 + hh * 0.42, TILE * 0.22, 0.6 * dark * (0.8 + 0.2 * Math.sin(t * 7 + h)));
+          dot(ctx, '190,90,255', x0 + w * 0.7, y0 + hh * 0.42, TILE * 0.22, 0.6 * dark * (0.8 + 0.2 * Math.sin(t * 6 + h * 3)));
+          const bolt = (t * 0.09 + rnd(h, 99)) % 1;
+          if (bolt < 0.012) dot(ctx, '200,215,255', x0 + w / 2, y0 + hh * 0.3, Math.max(w, hh) * 1.6, (bolt * 83 % 1 > 0.4 ? 0.7 : 0.35) * dark);
+        }
+        if (open && rnd(h, 33) < 0.3 && Math.sin(t * 0.6 + (h & 127)) > -0.2 && Math.sin(t * 2.9 + h) < 0.94) {   // something watching from the hedge, and blinking
           const ex = x0 + (h & 1 ? -TILE * 0.22 : w + TILE * 0.22), ey = y0 + hh * 0.8, col = h & 2 ? '255,50,30' : '255,220,60';
           dot(ctx, col, ex - TILE * 0.045, ey, TILE * 0.06, 0.95 * dark); dot(ctx, col, ex + TILE * 0.045, ey, TILE * 0.06, 0.95 * dark);
         }
       });
-      // Ghosts: pale, see-through, drifting over the roofs. Drawn as paint
-      // rather than light, so they keep their eyes.
-      ctx.globalCompositeOperation = 'source-over';
-      if (full) each(v, e => HOMES(e) && rnd(hash(e), 32) < 0.3, 40, (e, h, w, hh) => {
+      if (!full) return;
+      // Ghosts: pale, glowing a little, drifting over the roofs with a wisp
+      // of themselves trailing behind.
+      each(v, e => HOMES(e) && rnd(hash(e), 32) < 0.3, 40, (e, h, w, hh) => {
         const vis = 0.5 + 0.5 * Math.sin(t * 0.45 + (h & 255));
         if (vis < 0.15) return;
-        const s = TILE * 0.3;
-        const gx = e.col * TILE + w / 2 + Math.sin(t * 0.33 + h) * TILE * 1.6, gy = e.row * TILE - TILE * 0.35 + Math.cos(t * 0.27 + h * 1.3) * TILE * 0.7;
-        ctx.globalAlpha = 0.55 * vis * Math.min(1, dark * 1.5);
+        const s = TILE * 0.34, at = q => [e.col * TILE + w / 2 + Math.sin((t - q) * 0.33 + h) * TILE * 1.6, e.row * TILE - TILE * 0.35 + Math.cos((t - q) * 0.27 + h * 1.3) * TILE * 0.7 + Math.sin((t - q) * 2.1) * TILE * 0.06];
+        const [gx, gy] = at(0), fade = vis * Math.min(1, dark * 1.5);
+        ctx.globalCompositeOperation = 'lighter';
+        dot(ctx, '170,210,255', gx, gy, s * 1.6, 0.3 * fade);
+        ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = '#e4f0ff';
+        for (let q = 5; q >= 1; q--) { const [wx, wy] = at(q * 0.35); ctx.globalAlpha = 0.09 * fade * (1 - q / 6); ctx.beginPath(); ctx.arc(wx, wy + s * 0.3, s * (0.42 - q * 0.05), 0, 6.283); ctx.fill(); }
+        ctx.globalAlpha = 0.6 * fade;
         ctx.beginPath(); ctx.arc(gx, gy, s * 0.5, Math.PI, 0);
         ctx.lineTo(gx + s * 0.5, gy + s * 0.75);
         for (let q = 0; q < 4; q++) {                                 // the ragged hem, rippling
@@ -1562,6 +1906,18 @@ const SeasonalEventFx = (() => {
         ctx.fillStyle = '#10141c';
         ctx.beginPath(); ctx.ellipse(gx - s * 0.17, gy - s * 0.05, s * 0.07, s * 0.11, 0, 0, 6.283); ctx.ellipse(gx + s * 0.17, gy - s * 0.05, s * 0.07, s * 0.11, 0, 0, 6.283); ctx.fill();
         ctx.beginPath(); ctx.ellipse(gx, gy + s * 0.22, s * 0.06, s * 0.09, 0, 0, 6.283); ctx.fill();
+      });
+      // Bats: a few colonies wheeling over the rooftops.
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#0d0a12';
+      each(v, e => HOMES(e) && rnd(hash(e), 38) < 0.18, 10, (e, h, w, hh) => {
+        const cx = e.col * TILE + w / 2, cy = e.row * TILE - TILE * 0.2, n = 4 + (h % 4);
+        ctx.globalAlpha = Math.min(1, dark * 1.4) * 0.92;
+        for (let i = 0; i < n; i++) {
+          const sp = 0.7 + rnd(h, i + 110) * 0.6, a = t * sp + i * 6.283 / n + rnd(h, i + 120), rx = TILE * (0.9 + rnd(h, i + 130) * 0.9);
+          const x = cx + Math.cos(a) * rx + Math.sin(t * 1.7 + i) * TILE * 0.15, y = cy + Math.sin(a) * rx * 0.45 + Math.sin(t * 2.3 + i * 2) * TILE * 0.12;
+          bat(ctx, x, y, TILE * 0.13, t * 16 + i * 1.9, Math.sin(a) > 0 ? -1 : 1);
+        }
       });
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'lighter';
