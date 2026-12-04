@@ -114,21 +114,6 @@ const RefineryPanel = (() => {
   };
 })();
 
-// Governor status row shared by the Fuel and Coal Generator panels — empty
-// when no Throttle Governor touches the generator.
-function _governorRow(gen, throttleKey) {
-  if (!gen._governorCount) return '';
-  const trim = gen._govTrim || 0;
-  const [txt, col] = !gen._governed ? ['Unpowered', '#e04020']
-    : throttleKey !== 'overdrive'  ? ['Standby', 'var(--text-dim)']
-    : trim > 0.02                  ? [`Trimming ${Math.round(trim * 100)}%`, '#ffb040']
-    :                                ['Holding', '#60d040'];
-  return `
-      <div class="sp-row">
-        <div class="sp-row-header"><span class="sp-label">⚙ Governor${gen._governorCount > 1 ? ` ×${gen._governorCount}` : ''}</span><span class="sp-value" style="color:${col}">${txt}</span></div>
-      </div>`;
-}
-
 // Safety label under the throttle buttons on the Fuel and Coal Generator
 // panels. Overdrive has no trip any more — held at 100% it explodes — so an
 // unprotected generator always says so, louder when Overdrive is selected.
@@ -140,20 +125,16 @@ function _governorWarning(gen, throttleKey) {
       <div class="sp-row">
         <div style="border:1px solid ${border};background:${bg};color:${color};border-radius:3px;padding:3px 5px;font-size:7px;line-height:1.35">${html}</div>
       </div>`;
-  if (gen._governed) {
+  if (gen._governor) {
     return box('#2a5a30', 'rgba(60,200,80,0.08)', '#70d070', '✓ Protected by a Throttle Governor; Overdrive is safe');
   }
-  const locked = typeof Progression !== 'undefined' && !Progression.isUnlocked(T.GOVERNOR);
-  const how = locked ? ' (unlocks with a Research Station MK3 once a generator goes critical)' : '';
-  if (gen._governorCount > 0) {
-    return box('#a02010', 'rgba(255,40,20,0.14)', '#ff7050',
-      '<b>⚠ GOVERNOR UNPOWERED</b>: this generator is NOT protected. Overdrive can melt it down and explode.');
-  }
+  const locked = !GovernorSystem.unlocked();
+  const how = locked ? ' (unlocks with a Research Station MK3 once a generator goes critical)' : ' (below)';
   const hot = throttleKey === 'overdrive';
   return box(hot ? '#a02010' : '#6a5020', hot ? 'rgba(255,40,20,0.14)' : 'rgba(255,170,40,0.07)', hot ? '#ff7050' : '#e0b060',
     hot
-      ? `<b>⚠ UNPROTECTED IN OVERDRIVE</b>: Overdrive drives it to 100%, and held there too long the generator explodes, destroying nearby buildings, pipes, cables and belts and setting off nearby generators. Place a Throttle Governor touching it${how}.`
-      : `<b>⚠ NOT PROTECTED IN OVERDRIVE</b>: safe at Eco and Normal. In Overdrive it climbs to 100%, and held there too long it explodes, destroying nearby buildings, pipes, cables and belts and setting off nearby generators. Place a Throttle Governor touching it${how} to make Overdrive safe.`);
+      ? `<b>⚠ UNPROTECTED IN OVERDRIVE</b>: Overdrive drives it to 100%, and held there too long the generator explodes, destroying nearby buildings, pipes, cables and belts and setting off nearby generators. Fit a Throttle Governor${how}.`
+      : `<b>⚠ NOT PROTECTED IN OVERDRIVE</b>: safe at Eco and Normal. In Overdrive it climbs to 100%, and held there too long it explodes, destroying nearby buildings, pipes, cables and belts and setting off nearby generators. Fit a Throttle Governor${how} to make Overdrive safe.`);
 }
 
 const FuelGenPanel = (() => {
@@ -231,7 +212,7 @@ const FuelGenPanel = (() => {
       : mdLeft !== null ? `<span style="color:#ffa040">Cooling from critical: ${Math.ceil(MeltdownSystem.coolingLeft(target))}s</span>`
       : state === 'overheat' ? `Tripped: cooling ${Math.ceil(target._fgTrip || 0)}s`
       : state === 'cranking' ? 'Starter motor engaged'
-      : mode.heat >= 1 && heat > 0.5 ? (target._governed ? 'Governor will ease off before it goes critical' : 'Heading for meltdown: ease off!')
+      : mode.heat >= 1 && heat > 0.5 ? (target._governor ? 'Governor will ease off before it goes critical' : 'Heading for meltdown: ease off!')
       : heat < 0.45 && target._fuelled ? 'Warming up (reduced output)'
       : 'Stable';
     const runtime  = fuelTank / mode.fuel;
@@ -249,7 +230,7 @@ const FuelGenPanel = (() => {
       <div class="sp-row">
         <div class="sp-row-header"><span class="sp-label">Throttle</span><span class="sp-label" style="color:${mode.color}">${Math.round(mode.output*100)}% · ${mode.fuel} fuel/s</span></div>
         <div style="display:flex;gap:3px;margin-top:3px">${btn('eco')}${btn('normal')}${btn('overdrive')}</div>
-      </div>${_governorWarning(target, tKey)}${_governorRow(target, tKey)}
+      </div>${_governorWarning(target, tKey)}${GovernorSystem.panelHtml(target, tKey)}
       <div class="sp-row">
         <div class="sp-row-header"><span class="sp-label">Engine</span><span class="sp-value" style="color:${rpm > 1.2 ? '#ff5030' : 'var(--text)'}">${Math.round(rpm * 1800)} RPM</span></div>
         <div class="sp-bar"><div class="sp-bar-fill" style="width:${Math.round(Math.min(1, rpm / 1.5) * 100)}%;background:#f0d060"></div></div>
@@ -364,7 +345,7 @@ const CoalGenPanel = (() => {
       : state === 'critical' ? `<span style="color:#ff4020;font-weight:bold">CRITICAL: BOILER BURSTS IN ${Math.ceil(mdLeft || 0)}s! Ease off now</span>`
       : mdLeft !== null ? `<span style="color:#ffa040">Bleeding off from critical: ${Math.ceil(MeltdownSystem.coolingLeft(target))}s</span>`
       : state === 'tripped' ? `Safety valve lifted: venting ${Math.ceil(target._cgTrip || 0)}s`
-      : mode.pressure >= 1 && pressure > 0.5 ? (target._governed ? 'Governor will ease off before it goes critical' : 'Heading for a boiler burst; ease off!')
+      : mode.pressure >= 1 && pressure > 0.5 ? (target._governor ? 'Governor will ease off before it goes critical' : 'Heading for a boiler burst; ease off!')
       : state === 'warming' ? 'Raising steam (reduced output)'
       : running ? 'Stable'
       : 'Fire banked';
@@ -390,7 +371,7 @@ const CoalGenPanel = (() => {
       <div class="sp-row">
         <div class="sp-row-header"><span class="sp-label">Throttle</span><span class="sp-label" style="color:${mode.color}">${Math.round(mode.output*100)}% · ${+coalRate.toFixed(2)} coal/s</span></div>
         <div style="display:flex;gap:3px;margin-top:3px">${btn('eco')}${btn('normal')}${btn('overdrive')}</div>
-      </div>${_governorWarning(target, tKey)}${_governorRow(target, tKey)}
+      </div>${_governorWarning(target, tKey)}${GovernorSystem.panelHtml(target, tKey)}
       <div class="sp-row">
         <div class="sp-row-header"><span class="sp-label">Boiler pressure</span><span class="sp-value" style="color:${pCol}">${Math.round(pressure * 100)}%</span></div>
         <div class="sp-bar"><div class="sp-bar-fill" style="width:${Math.round(Math.min(1, pressure) * 100)}%;background:${pCol}"></div></div>

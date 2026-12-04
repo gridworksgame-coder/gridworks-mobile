@@ -148,7 +148,7 @@ const AchievementsSystem = (() => {
     { id: 'red_line',            label: 'Red Line',            icon: '🌡', desc: 'Push a generator to critical on Overdrive.', cat: 'grid',
       check: () => Progression.overdriveTripSeen?.() },
     { id: 'speed_limit',         label: 'Speed Limit',         icon: '⚙', desc: 'Fit a Throttle Governor.', cat: 'grid',
-      check: () => _has(T.GOVERNOR) },
+      check: () => [T.FUELGEN, T.COALGENERATOR].some(t => [...EntityRegistry.getByType(t)].some(g => g._governor)) },
 
     // ── Renewables ──
     { id: 'solar_farm',          label: 'Solar Farm',          icon: '☀', desc: 'Have 25 solar panels on the map.', cat: 'green',

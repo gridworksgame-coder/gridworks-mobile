@@ -375,6 +375,9 @@ const Economy = (() => {
           // it used to carry on in full.
           if (e.def.upkeep) upkeep += (_GOV_BLDGS.has(e.type) && e.def.upkeep < 0 && !e.powered)
             ? e.def.upkeep * (outagePayPct(e.blackoutSeconds) / 100) : e.def.upkeep;
+          // A Throttle Governor fitted to a generator (GovernorSystem) runs on
+          // the generator's bill, like the cabinet it replaced did on its own.
+          if (e._governor) upkeep += EntityDefs[T.GOVERNOR].upkeep;
           // Powered parks pay half while they're scheduled on with no power
           // (upkeep is negative income for parks, so adding claws half back).
           if ((e.type === T.SPLASHPAD || e.type === T.BASEBALLFIELD || e.type === T.COMMUNITYCENTER || e.type === T.GREENHOUSE || e.type === T.CORNERSTORE) && !e.powered &&

@@ -126,13 +126,12 @@ const MeltdownSystem = (() => {
     // Hitting critical is what "Overdrive has bitten" means now — it gates
     // the Throttle Governor unlock, so the fix arrives with the problem.
     Progression.noteOverdriveTrip();
-    const governed = (gen._governorCount || 0) > 0;
+    // A fitted governor (GovernorSystem) keeps Overdrive short of critical,
+    // so only a generator without one gets here: it can still be fitted.
     NotificationStack.push({
       icon: '🚨',
       title: 'Generator Critical',
-      message: governed
-        ? `${name} is melting down; its Throttle Governor has no power. Ease off Overdrive now`
-        : `${name} is melting down; ease off Overdrive, or protect it with a Throttle Governor`,
+      message: `${name} is melting down; ease off Overdrive, or fit it with a Throttle Governor`,
       color: '#ff3020', border: '#a01808',
       tag: 'meltdown', glow: true,
       onClick: () => {

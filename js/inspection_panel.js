@@ -354,7 +354,7 @@ const InspectionPanel = (() => {
         {
           type: T.GOVERNOR,
           name: 'Throttle Governor',
-          desc: '2×2 control cabinet, $32,000, $6/s upkeep, 4 kW draw taken from the generator it touches. Governs every Fuel or Coal Generator it touches: in Overdrive it eases the throttle back toward Normal as heat or boiler pressure passes 80%, so the generator never goes critical and explodes. Unlocks after a generator goes critical on Overdrive with a Research Station MK3 standing.',
+          desc: 'Flyball governor fitted to a Fuel or Coal Generator from its panel: $32,000, $6/s upkeep, needs no power. In Overdrive it eases the throttle back toward Normal as heat or boiler pressure passes 80%, so the generator never goes critical and explodes. Unlocks after a generator goes critical on Overdrive with a Research Station MK3 standing.',
           cost: 0,
           getProgress() {
             if (EntityRegistry.getByType(T.RESEARCH3).size === 0) return { current: 0, target: 1, unit: 'Research MK3 station placed' };

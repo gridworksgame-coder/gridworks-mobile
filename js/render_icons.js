@@ -534,14 +534,18 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         c.fillText('CO₂', W/2, H*0.2 + 1);
         c.textAlign = 'left';
       } else if (type === T.GOVERNOR) {
-        // Cabinet with a flyball governor on top
-        c.strokeStyle = '#8a929a'; c.lineWidth = 1.5;
-        c.strokeRect(5, 8, W-10, H-11);
+        // Flyball governor standing on its throttle valve (it is fitted to a
+        // generator now, not a cabinet of its own)
+        c.fillStyle = '#5a6a72'; c.fillRect(4, H-10, W-8, 3);                          // the line through the valve
+        c.fillStyle = '#2e5a40'; c.fillRect(W/2-5, H-13, 10, 8);                       // valve and gear housing
+        c.fillStyle = '#c89a40'; c.fillRect(W/2-5, H-11, 10, 1.2);                     // brass band
+        c.strokeStyle = '#a8b0b4'; c.lineWidth = 1.5;
+        c.beginPath(); c.moveTo(W/2, H-13); c.lineTo(W/2, 4); c.stroke();             // spindle
         c.strokeStyle = '#c89a40'; c.lineWidth = 1.2;
-        c.beginPath(); c.moveTo(W/2, 5); c.lineTo(W/2-6, 11); c.moveTo(W/2, 5); c.lineTo(W/2+6, 11); c.stroke();
-        for (const ox of [-6, 6]) { c.beginPath(); c.arc(W/2+ox, 11, 2.4, 0, Math.PI*2); c.fillStyle = '#e0b048'; c.fill(); }
-        c.beginPath(); c.moveTo(W/2, 5); c.lineTo(W/2, H/2+2); c.strokeStyle = '#8a929a'; c.stroke();
-        c.beginPath(); c.arc(W-9, H-7, 1.8, 0, Math.PI*2); c.fillStyle = '#40e070'; c.fill();
+        c.beginPath(); c.moveTo(W/2, 5); c.lineTo(W/2-7, 13); c.moveTo(W/2, 5); c.lineTo(W/2+7, 13); c.stroke();
+        c.beginPath(); c.moveTo(W/2-3.5, 9); c.lineTo(W/2, 15); c.lineTo(W/2+3.5, 9); c.stroke();   // links to the collar
+        for (const ox of [-7, 7]) { c.beginPath(); c.arc(W/2+ox, 13, 2.6, 0, Math.PI*2); c.fillStyle = '#e0b048'; c.fill(); }
+        c.fillStyle = '#d8b060'; c.fillRect(W/2-2.5, 14.5, 5, 2);                      // collar
       } else if (type === T.PROTECTOR2) {
         c.strokeStyle = '#00ffcc'; c.lineWidth = 2;
         c.strokeRect(3, 3, W-6, H-6);

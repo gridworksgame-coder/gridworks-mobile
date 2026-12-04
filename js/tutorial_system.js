@@ -628,8 +628,8 @@ const TutorialSystem = (() => {
       trigger: () => !!_findCritical([T.COALGENERATOR, T.FUELGEN]),
       steps: [
         {
-          text: "A generator has gone CRITICAL! At zero it explodes.\n\nClick it and switch to NORMAL or ECO now. A Throttle Governor can do this for you.",
-          more: "A generator has gone CRITICAL!\n\nOVERDRIVE gives Coal and Fuel Generators 50% more power for double the fuel, but at 100% heat or pressure a meltdown countdown starts, and at zero it explodes and takes out what\'s around it.\n\nClick it and switch to NORMAL or ECO now; the countdown drains once it\'s under 100%. A Throttle Governor (Research Station MK3) eases Overdrive back automatically.",
+          text: "A generator has gone CRITICAL! At zero it explodes.\n\nClick it and switch to NORMAL or ECO now. A Throttle Governor, fitted from its panel, can do this for you.",
+          more: "A generator has gone CRITICAL!\n\nOVERDRIVE gives Coal and Fuel Generators 50% more power for double the fuel, but at 100% heat or pressure a meltdown countdown starts, and at zero it explodes and takes out what\'s around it.\n\nClick it and switch to NORMAL or ECO now; the countdown drains once it\'s under 100%. A Throttle Governor (Research Station MK3), fitted from the generator's panel, eases Overdrive back automatically.",
           subject: [T.GOVERNOR],
           manual: true,
           highlightWorld: () => _findCritical([T.COALGENERATOR, T.FUELGEN]),

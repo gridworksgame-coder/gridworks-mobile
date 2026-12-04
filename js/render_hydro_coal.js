@@ -1647,7 +1647,7 @@ function renderCarbonCapture(e, px, py, t) {
    buildings stay as the fallback (image not loaded, withoutImageFills, or a
    generator rotated to 6x5). */
 const COAL_WATER_LAYOUT = {
-  gen: {"frame":19.0,"off":3.2,"bunker":[-1.6,0.4,9.2,0.75,0.65],"belt":[[-4.55,-5.0,1.4],[-4.55,0.4,9.3],[-2.45,0.4,9.3]],"chimney":[-3.3,3.4,15.45,0.55],"hall":[2.7,-0.6,5.42,2.9,1.1],"steam":[[0.4,-0.4,3.4],[0.8,-0.4,3.4]],"bushings":[[2.7,2.8,2.4],[3.1,2.8,2.4],[3.5,2.8,2.4]],"ashGauge":[3.097,-4.551,2.6,3.9,-1.955],"water":[[0.0,-5.9,0.35],[0.0,-3.4,0.35],[-0.8,-3.4,0.35],[-0.8,-2.4,0.35]],"gaugeFace":[-1.875,-2.495,5.35,0.17],"coalIn":[-4.45,-5.0,0.5,0.45,0.42],"waterIn":[0.0,-5.55,0.95],"windows":[[-3.392,-2.47,1.0,0.78,4.0],[-1.875,-2.47,1.0,0.78,4.0],[-0.358,-2.47,1.0,0.78,4.0]],"gauge":[-1.875,-2.48,5.35],"valve":[-2.55,0.0,7.5],"avLight":[-2.8,3.2,15.5],"vent":[-3.25,-1.12,7.65],"scrubber":[0.0,2.9,10.1],"res":912},
+  gen: {"frame":19.0,"off":3.2,"bunker":[-1.6,0.4,9.2,0.75,0.65],"belt":[[-4.55,-5.0,1.4],[-4.55,0.4,9.3],[-2.45,0.4,9.3]],"chimney":[-3.3,3.4,15.45,0.55],"hall":[2.7,-0.6,5.42,2.9,1.1],"steam":[[0.4,-0.4,3.4],[0.8,-0.4,3.4]],"bushings":[[2.7,2.8,2.4],[3.1,2.8,2.4],[3.5,2.8,2.4]],"ashGauge":[3.097,-4.551,2.6,3.9,-1.955],"water":[[0.0,-5.9,0.35],[0.0,-3.4,0.35],[-0.8,-3.4,0.35],[-0.8,-2.4,0.35]],"gaugeFace":[-1.875,-2.495,5.35,0.17],"coalIn":[-4.45,-5.0,0.5,0.45,0.42],"waterIn":[0.0,-5.55,0.95],"windows":[[-3.392,-2.47,1.0,0.78,4.0],[-1.875,-2.47,1.0,0.78,4.0],[-0.358,-2.47,1.0,0.78,4.0]],"gauge":[-1.875,-2.48,5.35],"valve":[-2.55,0.0,7.5],"avLight":[-2.8,3.2,15.5],"vent":[-3.25,-1.12,7.65],"scrubber":[0.0,2.9,10.1],"gov":{"fly":[1.25,-2.75,5.672,0.77],"lamp":[1.25,-3.03,4.076],"lever":[2.118,-2.75,4.832]},"res":912},
   mine: {"frame":12.5,"off":1.4,"rail":[-2.62,0.2],"lampRoom":{"win":[[-3.15,1.54,1.3],[-2.15,1.54,1.3]],"pipe":[-2.2,2.4,3.6],"door":[-2.55,1.3,0]},"winding":{"win":[[1.5,0.93,1.4],[2.1,0.93,1.4],[2.7,0.93,1.4]],"stack":[3.45,2.4,6.1]},"sheave":{"hub":[0.0,-0.3,6.75],"R":0.6,"u":[0.667,0.745,0.0],"v":[0.0,0.0,1.0],"ropeTo":[1.7,1.1,1.6]},"belt":[[-0.55,-0.6,0.9],[-1.7,-0.95,2.75]],"chute":[-2.3,-1.15,1.1],"lamps":[[-1.4,-1.72,2.12],[1.6,-1.72,2.12]],"frameLamp":[0.55,-0.85,6.0],"heap":[2.2,-1.65],"cage":[0,-0.3,1.45],"cartY":-2.62,"cartRange":[-2.3,1.3],"res":750},
   mine2: {"frame":14.5,"off":0.7,"plantWin":[[-4.85,-0.05,3.6],[-3.93,-0.05,3.6],[-3.01,-0.05,3.6],[-2.09,-0.05,3.6],[-1.17,-0.05,3.6]],"vents":[[-1.6,2.4,5.8],[-2.4,2.4,5.8]],"trafoLed":[-1.5,-2.79,1.0],"silo":[-3.85,-5.0,1.9],"skipShaft":[3.6,-0.5,0.6,7.4],"avLight":[3.6,0.9,10.0],"floods":[[2.3,-0.55,4.51],[4.9,-0.55,4.51]],"sheaves":{"hubs":[[2.95,-0.35,8.9],[4.25,-0.35,8.9]],"R":0.55,"u":[1,0,0],"v":[0,0,1]},"gallery":[[2.45,0.4,6.0],[-0.65,2.2,5.0]],"boomHead":[1.9,-2.7,2.7],"pile":[1.6,-3.1],"railY":-5.0,"res":841},
   water: {"frame":9.4,"off":0.9,"fan":[-0.75,1.3,3.43,0.78],"gauge":[0.9,0.15,1.9,0.22],"beacon":[1.95,2.15,3.24],"intake":[0.0,-1.3,0.55,1.0],"riser":[[0.0,-1.3,1.6],[0.0,0.2,1.6]],"plate":[0,-3.1,0.4],"stub":{"frame":3.4,"off":0.5,"cap":0.0,"z":0.42},"res":658},
@@ -1679,7 +1679,7 @@ const CoalWaterArt = (() => {
   const ims = new Map();
   let failed = false;
   const NEED = {
-    gen: ['coalgen_base', 'coalgen_scrubber', 'coalgen_ash_0', 'coalgen_ash_1', 'coalgen_ash_2', 'coalgen_ash_3'],
+    gen: ['coalgen_base', 'coalgen_scrubber', 'coalgen_governor', 'coalgen_ash_0', 'coalgen_ash_1', 'coalgen_ash_2', 'coalgen_ash_3'],
     mine: ['coalmine1_base', 'coalmine1_heap_0', 'coalmine1_heap_1', 'coalmine1_heap_2', 'coalmine1_heap_3',
            'coalmine1_sheave', 'coalmine1_cage', 'coalmine1_cart', 'coalmine1_cart_full'],
     mine2: ['coalmine2_base', 'coalmine2_heap_0', 'coalmine2_heap_1', 'coalmine2_heap_2', 'coalmine2_heap_3',
@@ -1711,7 +1711,7 @@ const CoalWaterArt = (() => {
     fp: ['fp_base'],
     cp: ['cp_0', 'cp_1', 'cp_2', 'cp_3'],
     nw: ['nw_base', 'nw_cask', 'nw_crane', 'nw_cart'],
-    fg: ['fg_base', 'fg_fan', 'fg_guard', 'fg_scrubber'],
+    fg: ['fg_base', 'fg_fan', 'fg_guard', 'fg_scrubber', 'fg_governor'],
     ref: ['ref_base', 'ref_roof'],
     sb: ['sb_base_0', 'sb_base_1', 'sb_heap_0_0', 'sb_heap_0_1', 'sb_heap_0_2', 'sb_heap_0_3', 'sb_heap_0_4', 'sb_heap_0_5', 'sb_heap_0_6', 'sb_heap_0_7', 'sb_heap_0_8', 'sb_heap_0_9', 'sb_heap_0_10', 'sb_heap_0_11', 'sb_heap_0_12', 'sb_heap_0_13', 'sb_heap_0_14', 'sb_heap_0_15', 'sb_heap_0_16', 'sb_heap_0_17', 'sb_heap_0_18', 'sb_heap_0_19', 'sb_heap_0_20', 'sb_heap_0_21', 'sb_heap_0_22', 'sb_heap_0_23', 'sb_heap_1_0', 'sb_heap_1_1', 'sb_heap_1_2', 'sb_heap_1_3', 'sb_heap_1_4', 'sb_heap_1_5', 'sb_heap_1_6', 'sb_heap_1_7', 'sb_heap_1_8', 'sb_heap_1_9', 'sb_heap_1_10', 'sb_heap_1_11', 'sb_heap_1_12', 'sb_heap_1_13', 'sb_heap_1_14', 'sb_heap_1_15', 'sb_heap_1_16', 'sb_heap_1_17', 'sb_heap_1_18', 'sb_heap_1_19', 'sb_heap_1_20', 'sb_heap_1_21', 'sb_heap_1_22', 'sb_heap_1_23'],
     shaft: ['shaft_h', 'shaft_v'],
@@ -1819,6 +1819,7 @@ function _coalGenArt(e, px, py, t) {
     }
     F.draw(CoalWaterArt.get('coalgen_base'));
     if (e._scrubber) F.draw(CoalWaterArt.get('coalgen_scrubber'));
+    if (e._governor) F.draw(CoalWaterArt.get('coalgen_governor'));   // flyball throttle governor on the steam line (GovernorSystem)
     // the tall windows lit by the furnace
     if (fire > 0 || critical) L.windows.forEach(([x, y, z0, ww, hh], i) => {
       const [x0, yb] = P(x - ww / 2, y, z0), [x1, yt] = P(x + ww / 2, y, z0 + hh);
@@ -1897,6 +1898,8 @@ function _coalGenArt(e, px, py, t) {
       }
     }
     { const [lx, ly] = P(...L.avLight); _avLamp(lx, ly, S, t, 1.5, detail); }
+    // the governor's flyballs, turning with the steam engine's speed
+    if (e._governor && L.gov) drawGovernorFly(P, M, L.gov, t, on ? (throttle === 'overdrive' ? 1 : throttle === 'eco' ? 0.5 : 0.75) : 0, e._govTrim || 0, throttle === 'overdrive');
     if (on && detail) {
       // (the coal rides inside the covered gallery: it is in the render, not drawn here)
       L.bushings.forEach(([x, y, z], k) => {
@@ -2442,6 +2445,8 @@ function renderCoalGenerator(e, px, py, t) {
 
     _coalGenPorts(e, px, py, w, h, S, t, on, waterX);
     }   // Sp
+    if (Ap && e._governor) { const th = e._cgThrottle || 'normal';
+      drawGovernorPainted(px + w * 0.6, py + h * 0.62, TILE / 40, t, on ? (th === 'overdrive' ? 1 : th === 'eco' ? 0.5 : 0.75) : 0, e._govTrim || 0, th === 'overdrive'); }
 
     ctx.restore();
     if (Ap) drawNetworkHighlight(e, px, py, t);
@@ -2463,7 +2468,7 @@ RenderSplit.register(T.COALGENERATOR, {
     const hop = Math.min(1, (e._hopperCoal || 0) / (30 * EntityDefs[T.COALGENERATOR].coalPerSecond));
     const ash = Math.min(1, (e._ashWaste || 0) / 100);
     return (e._fuelled ? 'f' : '-') + (e._hasWater ? 'w' : '-') + (e.powered ? 'p' : '-') + (e._waterShort ? 's' : '-')
-      + (e._scrubber ? 'S' : '-') + (e._coalInConnected ? 'c' : '-') + (e._waterInConnected ? 'i' : '-')
+      + (e._scrubber ? 'S' : '-') + (e._governor ? 'G' : '-') + (e._coalInConnected ? 'c' : '-') + (e._waterInConnected ? 'i' : '-')
       + (e._decommissioned ? 'd' : '-') + (e._cgThrottle || 'normal') + (e._cgState || '')
       + Math.round(hop * 4) + (hop < 0.1 ? 'e' : '') + Math.round(ash * 8);
   },

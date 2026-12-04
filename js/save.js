@@ -907,6 +907,7 @@ const SaveSystem = (() => {
     if ((v = e._iceStopped ? true : undefined) !== undefined) o._iceStopped = v;
     if ((v = e.type === T.REFINERY       ? (e._sludgeWaste || 0) : undefined) !== undefined) o._sludgeWaste = v;
     if ((v = e._scrubber ? true : undefined) !== undefined) o._scrubber = v;
+    if (e._governor) o._governor = true;
     if ((v = _isReactor(e) ? (e._spentFuel || 0) : undefined) !== undefined) o._spentFuel = v;
     if ((v = _isReactor(e) ? (e._coreHeat || 0) : undefined) !== undefined) o._coreHeat = v;
     if ((v = _isReactor(e) ? (e._heatRate || 0) : undefined) !== undefined) o._heatRate = v;
@@ -2782,6 +2783,7 @@ const SaveSystem = (() => {
         if (entity.type === T.NUCLEARREACTOR || entity.type === T.ADVREACTOR) { EntityRegistry.add(entity); entity.def = { ...EntityDefs[entity.type] }; if (s._rodBuffer !== undefined) entity._rodBuffer = s._rodBuffer; entity._spentFuel = s._spentFuel !== undefined ? s._spentFuel : (s._nuclearWastePct || 0); if (s._coreHeat !== undefined) entity._coreHeat = s._coreHeat; if (s._heatRate !== undefined) entity._heatRate = s._heatRate; if (s._steamPressure !== undefined) entity._steamPressure = s._steamPressure; if (s._reactorMeltdown) entity._meltdown = s._reactorMeltdown; }
         if (entity.type === T.REFINERY && s._sludgeWaste !== undefined) entity._sludgeWaste = s._sludgeWaste;
         if (s._scrubber) entity._scrubber = true;
+        if (s._governor) entity._governor = true;
         if (entity.type === T.COALWASTE || entity.type === T.OILWASTE || entity.type === T.NUCLEARWASTE) { EntityRegistry.add(entity); entity.def = { ...EntityDefs[entity.type] }; }
        } catch (err) {
          // One malformed/incompatible saved entity must not take the rest of
@@ -2799,6 +2801,10 @@ const SaveSystem = (() => {
       if (typeof ReservoirSystem !== 'undefined' && ReservoirSystem.rebuildPendingDams) {
         ReservoirSystem.rebuildPendingDams();
       }
+
+      // Throttle Governors used to be 2×2 cabinets; an older save's become
+      // governors fitted to the generators they touched (GovernorSystem).
+      if (typeof GovernorSystem !== 'undefined') GovernorSystem.migrateLegacy();
 
       // Defensive dedup: load() was once purely additive (see the comment
       // above this function), which could bake a second copy of a truck's

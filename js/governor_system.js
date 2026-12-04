@@ -1,17 +1,56 @@
 /* ═══════════════════════════════════════════════════════════════════
    THROTTLE GOVERNOR
-   A 2×2 control cabinet placed touching a Fuel or Coal Generator. While a
-   governed generator runs in Overdrive, it trims the throttle back toward
-   Normal as heat (fuel) or boiler pressure (coal) nears 100%, so the
-   generator never goes critical and explodes (MeltdownSystem). One governor covers every generator it
-   touches. It needs power to work: on a browned-out network it stops
-   governing and Overdrive can melt the generator down.
+   A Watt flyball governor fitted to a Fuel or Coal Generator from its
+   panel, like a scrubber (2026-12-04, Pierce: it used to be a 2×2 cabinet
+   placed touching the generator). While the generator runs in Overdrive it
+   trims the throttle back toward Normal as heat (fuel) or boiler pressure
+   (coal) nears 100%, so the generator never goes critical and explodes
+   (MeltdownSystem). It is driven off the engine (fuel) or sits on the steam
+   line (coal), so it needs no power of its own. Saved as gen._governor;
+   drawn on the generator (render_hydro_coal.js / render_oil_nuclear.js,
+   with the live flyballs from drawGovernorFly below).
+   Cabinets standing in an older save become governors fitted to the
+   generators they touched (migrateLegacy).
    ═══════════════════════════════════════════════════════════════════ */
 
 const GovernorSystem = (() => {
   const GOVERNABLE = new Set([T.FUELGEN, T.COALGENERATOR]);
+  // Share of the price that comes back when the generator it is fitted to is
+  // removed, as for a scrubber: taken from the price actually paid.
+  const REFUND_SHARE = 2 / 3;
 
   function isGovernable(e) { return !!e && GOVERNABLE.has(e.type); }
+  function unlocked() { return typeof Progression === 'undefined' || Progression.isUnlocked(T.GOVERNOR); }
+  function cost() {
+    const list = EntityDefs[T.GOVERNOR].cost;
+    const base = typeof Difficulty !== 'undefined' ? Difficulty.price(list) : list;
+    return typeof ContractPerks !== 'undefined' ? ContractPerks.priceFor(T.GOVERNOR, base) : base;
+  }
+  const upkeepEach = () => EntityDefs[T.GOVERNOR].upkeep;
+
+  function fit(gen) {
+    if (!isGovernable(gen) || gen._governor || !unlocked()) return false;
+    const price = cost();
+    if (!Economy.canAfford(price)) {
+      showToast(`⚠ A Throttle Governor costs ${formatMoney(price)}`, '#ff6040', '#140800', '#602010');
+      return false;
+    }
+    Economy.spend(price);
+    gen._governor = true;
+    // Folded into what the generator cost (`_paid`), so removing it refunds
+    // part of the governor with it.
+    gen._paid = (gen._paid !== undefined ? gen._paid : (gen.def?.cost ?? EntityDefs[gen.type]?.cost ?? 0)) + Math.round(price * REFUND_SHARE);
+    SFX.click?.();
+    showToast('⚙ Throttle Governor fitted: Overdrive is now safe', '#ffd080', '#140c02', '#604010');
+    return true;
+  }
+
+  // Upkeep for every fitted governor; Economy adds it to the running costs.
+  function upkeep() {
+    let n = 0;
+    for (const t of GOVERNABLE) for (const e of EntityRegistry.getByType(t)) if (e._governor) n++;
+    return n * upkeepEach();
+  }
 
   // Distinct entities accepted by `accept` sharing an edge with e's footprint.
   function _touching(e, accept) {
@@ -26,20 +65,36 @@ const GovernorSystem = (() => {
     return [...found];
   }
 
-  function generatorsFor(gov) { return _touching(gov, isGovernable); }
-  function governorsFor(gen)  { return _touching(gen, n => n.type === T.GOVERNOR); }
-  function isActive(gov)      { return !!gov.powered && !gov._lightningDamaged; }
+  // An older save's cabinets: each becomes a governor fitted to every
+  // generator it touched (the first carries its refund share), and one that
+  // touched none is sold back at what it cost. Run by SaveSystem once a
+  // save's entities are back (its balance already is), and again from each
+  // generator tick in case a cabinet came back some other way.
+  function migrateLegacy() {
+    const old = EntityRegistry.getByType(T.GOVERNOR);
+    if (!old.size) return;
+    let fitted = 0, refunded = 0;
+    for (const g of [...old]) {
+      const paid = g._paid !== undefined ? g._paid : EntityDefs[T.GOVERNOR].cost;
+      const gens = _touching(g, isGovernable).filter(n => !n._governor);
+      gens.forEach((n, i) => {
+        n._governor = true; fitted++;
+        if (i === 0) n._paid = (n._paid !== undefined ? n._paid : (n.def?.cost ?? EntityDefs[n.type]?.cost ?? 0)) + Math.round(paid * REFUND_SHARE);
+      });
+      if (!gens.length) { Economy.spend(-paid); refunded += paid; }
+      GridManager.removeEntityFootprint(g);
+    }
+    if (fitted || refunded) showToast(`⚙ Throttle Governors now fit inside the generator: ${fitted} fitted${refunded ? `, ${formatMoney(refunded)} refunded for idle cabinets` : ''}`, '#ffd080', '#140c02', '#604010');
+  }
 
   // The throttle a generator actually runs at this tick. `level` is its heat
-  // (fuel) or boiler pressure (coal). Also stamps _governorCount / _governed /
-  // _govTrim on the generator for the panels and sprites.
+  // (fuel) or boiler pressure (coal). Also stamps _governed / _govTrim on the
+  // generator for the panels and sprites.
   function effectiveMode(gen, modes, key, level) {
-    const govs = governorsFor(gen);
-    const active = govs.some(isActive);
-    gen._governorCount = govs.length;
-    gen._governed = active;
+    migrateLegacy();
+    gen._governed = !!gen._governor;
     gen._govTrim = 0;
-    if (key !== 'overdrive' || !active) return modes[key];
+    if (key !== 'overdrive' || !gen._governed) return modes[key];
     const def = EntityDefs[T.GOVERNOR];
     const k = Math.max(0, Math.min(1, (def.trimLimit - level) / (def.trimLimit - def.trimStart)));
     gen._govTrim = 1 - k;
@@ -51,8 +106,101 @@ const GovernorSystem = (() => {
     return out;
   }
 
-  return { isGovernable, generatorsFor, governorsFor, isActive, effectiveMode };
+  // The panel row: the FIT button with its price, or the fitted governor's
+  // state and upkeep. Handled by a delegated listener (below), since the
+  // generator panels rebuild their body every refresh.
+  function panelHtml(gen, throttleKey) {
+    if (!isGovernable(gen)) return '';
+    if (gen._governor) {
+      const trim = gen._govTrim || 0;
+      const [txt, col] = throttleKey !== 'overdrive' ? ['Standby', 'var(--text-dim)']
+        : trim > 0.02 ? [`Trimming ${Math.round(trim * 100)}%`, '#ffb040']
+        : ['Holding', '#60d040'];
+      return `
+      <div class="sp-row">
+        <div class="sp-row-header"><span class="sp-label">⚙ Governor</span><span class="sp-value" style="color:${col}">${txt}</span></div>
+        <div class="sp-row-header" style="margin-top:2px"><span class="sp-label" style="font-size:7px">Governor upkeep</span><span class="sp-label" style="color:#ff6040">-$${upkeepEach()}/s</span></div>
+      </div>`;
+    }
+    if (!unlocked()) return '';
+    return `
+      <div class="sp-row">
+        <button data-governor="1" style="width:100%;padding:4px 0;font:inherit;font-size:8px;cursor:pointer;border-radius:3px;border:1px solid #6a5020;background:rgba(255,190,60,0.08);color:#ffd080">FIT THROTTLE GOVERNOR · ${formatMoney(cost())} · SAFE OVERDRIVE · +$${upkeepEach()}/s</button>
+      </div>`;
+  }
+
+  return { isGovernable, unlocked, cost, fit, upkeep, migrateLegacy, effectiveMode, panelHtml,
+    // for a legacy cabinet still standing before migrateLegacy has run
+    generatorsFor: g => _touching(g, isGovernable), isActive: g => !!g.powered && !g._lightningDamaged };
 })();
+
+// Delegated: the generator panels rebuild their body every refresh, so a
+// listener bound to the button itself would be gone by mouseup.
+document.addEventListener('pointerdown', ev => {
+  const btn = ev.target.closest?.('[data-governor]');
+  if (!btn) return;
+  const owner = [['coalgen-panel', CoalGenPanel], ['fuelgen-panel', FuelGenPanel]]
+    .find(([id, p]) => p.isOpen() && document.getElementById(id)?.contains(btn));
+  if (!owner) return;
+  ev.preventDefault(); ev.stopPropagation();
+  if (GovernorSystem.fit(owner[1].target)) owner[1].tick();
+}, true);
+
+// The fitted governor's moving parts, over its rendered standing parts
+// (render_coal_water.py / render_fuel.py gov_head): the brass balls on their
+// arms swinging round the spindle, the links down to the sliding collar and
+// the status lens. P projects metres to screen, M is px per metre; fly is the
+// layout's [x, y, z of the arms' pivot, arm length]. `run` 0..1 is how hard the
+// engine is turning (0 = stopped), `trim` how hard the governor is easing it.
+function drawGovernorFly(P, M, G, t, run, trim, overdrive) {
+  const [gx, gy, gz, armL] = G.fly;
+  ctx.save();
+  // spread: hanging slack when stopped, flung out with speed and harder still while trimming
+  const ang = (run > 0 ? 0.55 + 0.25 * run + 0.35 * trim : 0.18);
+  const r = Math.sin(ang) * armL, drop = Math.cos(ang) * armL;
+  const spin = run > 0 ? t * (overdrive ? 9 : 5) * (0.5 + 0.5 * run) : 0.6;
+  // links from mid-arm (half its length) to the collar: it rides at the balls' height, rising as they fly out
+  const [hx, hy] = P(gx, gy, gz), [kx, ky] = P(gx, gy, gz - drop);
+  const balls = [0, 1].map(i => {
+    const a = spin + i * Math.PI;
+    return { s: Math.sin(a), p: P(gx + Math.cos(a) * r, gy + Math.sin(a) * r, gz - drop) };
+  }).sort((u, v) => v.s - u.s);                                       // the far ball first
+  const lw = Math.max(1, 0.035 * M);
+  const ball = ([bx, by]) => {
+    ctx.strokeStyle = '#b08838'; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(bx, by); ctx.stroke();               // arm
+    ctx.strokeStyle = '#8a6a2a'; ctx.lineWidth = lw * 0.8;
+    ctx.beginPath(); ctx.moveTo((hx + bx) / 2, (hy + by) / 2); ctx.lineTo(kx, ky); ctx.stroke();   // link to the collar
+    const rr = 0.27 * armL * M, g = ctx.createRadialGradient(bx - rr * 0.35, by - rr * 0.4, 0, bx, by, rr);
+    g.addColorStop(0, '#fff2c8'); g.addColorStop(0.45, '#e0b048'); g.addColorStop(1, '#5a4010');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, rr, 0, Math.PI * 2); ctx.fill();
+  };
+  ball(balls[0].p);
+  ctx.fillStyle = '#c8a050'; ctx.fillRect(kx - 0.16 * armL * M, ky - 0.09 * armL * M, 0.32 * armL * M, 0.18 * armL * M);   // sliding collar
+  ball(balls[1].p);
+  ctx.fillStyle = '#d8b060'; ctx.beginPath(); ctx.arc(hx, hy, 0.05 * M, 0, Math.PI * 2); ctx.fill();
+  // status lens: green holding, amber trimming, dark at rest
+  const [lx, ly] = P(...G.lamp), rgb = run <= 0 ? null : trim > 0.02 ? '255,176,32' : '64,224,112';
+  ctx.fillStyle = rgb ? `rgb(${rgb})` : '#2a2e30'; ctx.beginPath(); ctx.arc(lx, ly, 0.045 * M, 0, Math.PI * 2); ctx.fill();
+  if (rgb && typeof _amLed === 'function') _amLed(lx, ly, 0.22 * M, rgb, 0.45);
+  ctx.restore();
+}
+
+// The same governor in paint, for the generators' painted fallback art (an
+// older, smaller footprint, or before the rendered sprites have loaded):
+// foot at screen (x, y), S = TILE / 40.
+function drawGovernorPainted(x, y, S, t, run, trim, overdrive) {
+  const M = 20 * S, TN = Math.tan(Math.PI / 6), P = (mx, my, mz) => [x + mx * M, y - (my + mz * TN) * M];
+  const k = 1.4, [hx0] = P(-0.18 * k, 0, 0), [hx1] = P(0.18 * k, 0, 0), [, hy0] = P(0, 0, 0.44 * k), [, hy1] = P(0, 0, 0.08 * k);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(x + 0.3 * M, y + 0.05 * M, 0.4 * M, 0.14 * M, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#26503a'; ctx.fillRect(hx0, hy0, hx1 - hx0, hy1 - hy0);                       // gear housing
+  ctx.fillStyle = '#a8843a'; ctx.fillRect(hx0, P(0, 0, 0.38 * k)[1], hx1 - hx0, 0.05 * M);        // brass band
+  ctx.strokeStyle = '#a8b0b4'; ctx.lineWidth = Math.max(1, 0.05 * M);
+  ctx.beginPath(); ctx.moveTo(x, hy0); ctx.lineTo(...P(0, 0, 1.45 * k)); ctx.stroke();           // spindle
+  ctx.restore();
+  drawGovernorFly(P, M, { fly: [0, 0, 1.38 * k, 0.55 * k], lamp: [0, -0.2 * k, 0.24 * k] }, t, run, trim, overdrive);
+}
 
 // ── Sprite ─────────────────────────────────────────────────────────
 // A steel control cabinet on a hazard-marked pad, crowned by a brass

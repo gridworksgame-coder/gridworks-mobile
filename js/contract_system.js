@@ -1928,7 +1928,7 @@ const ContractSystem = (() => {
       // plant with a supply chain a crew can be left to join up
       T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER,
       T.GEOWELL, T.GEOTURBINE,
-      T.COALMINE, T.COALMINE2, T.COALGENERATOR, T.WATEREXTRACTOR, T.GOVERNOR,
+      T.COALMINE, T.COALMINE2, T.COALGENERATOR, T.WATEREXTRACTOR,
       T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.REFINERY, T.FUELGEN,
       T.DAM, T.HYDROTURBINE, T.SHAFT, T.HYDROGENERATOR,
       // fission off stocked fuel; the reactors are held until the build is whole (fuelHeld)

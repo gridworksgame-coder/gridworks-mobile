@@ -1678,6 +1678,9 @@ const Progression = (() => {
       }
       if (type === T.SCRUBBER) {
         showToast('🌫 Scrubbers unlocked: fit one from a Coal Generator, Fuel Generator or Refinery panel', '#80d0a0', '#041008', '#205030');
+      }
+      if (type === T.GOVERNOR) {
+        showToast('⚙ Throttle Governor unlocked: fit one from a Coal or Fuel Generator panel', '#ffd080', '#140c02', '#604010');
       }      if (typeof flashUnlockButton !== 'undefined') flashUnlockButton(type);
       refreshHotbar();
     },

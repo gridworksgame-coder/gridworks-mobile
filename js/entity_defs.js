@@ -629,17 +629,16 @@ const EntityDefs = {
     color:       '#14181c',
     glowColor:   '#ffb040',
     powerOutput: 0,
-    // Small control load, drawn from the generator's own network (it joins
-    // whatever network the generator it touches is on — no wire needed).
-    // Kept low on purpose: Overdrive only adds ~40 kW (coal) / ~62 kW (fuel), so
-    // a heavy draw would eat the very power it exists to protect.
-    powerInput:  4,
+    // Fitted to a Fuel or Coal Generator from its panel (GovernorSystem.fit),
+    // not placed: driven by the generator itself, so it draws nothing. Cost
+    // and upkeep are the fitted governor's; width/height are the old 2×2
+    // cabinet's, which an older save can still hold until it is converted.
+    powerInput:  0,
     throughput:  0,
     cost:        32000,
     upkeep:      6,
     width:       2,
     height:      2,
-    // Governs every Fuel/Coal Generator sharing an edge with its footprint.
     // In Overdrive it blends the throttle back toward Normal as heat (fuel)
     // or boiler pressure (coal) climbs from trimStart to trimLimit — full
     // Overdrive below trimStart, pure Normal at trimLimit, where Normal's own
