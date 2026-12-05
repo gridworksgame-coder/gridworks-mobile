@@ -108,7 +108,8 @@ const _WIRE_NO_TERMINAL = new Set([T.WIRE, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T
 //
 // Measured per building, lazily, the first time a wire meets it; re-measured
 // if it changes size, rotation, subtype or state, or every REMEASURE_MS in
-// case its art changed some other way (upgrades, damage, lit windows).
+// case its art changed some other way (upgrades, damage, lit windows). That
+// last one waits while the view is zoomed out to REMEASURE_ZOOM or further.
 const WireReach = (() => {
   // Never run a cable further in than this. Was 2.5 tiles, and only ever half
   // way across: a cable meeting a big plot where its art is set well back
@@ -117,6 +118,14 @@ const WireReach = (() => {
   const MAX_DEPTH    = TILE * 8;
   const SOLID_ALPHA  = 200;         // skip shadows, glows and haze
   const REMEASURE_MS = 20000;
+  // The every-REMEASURE_MS look only happens zoomed in past this (where the
+  // wall sockets show, renderWirePass). A measurement is two off-screen
+  // draws and a read-back, ~5-10ms in a frame, and zoomed out over a town
+  // every building on screen came due together every 20s: two seconds of
+  // heavy frames, over and over, for a cable end a pixel wide. A building
+  // whose size, rotation, subtype or state changes is still re-measured at
+  // once (its signature), and a stale one catches up when the view zooms in.
+  const REMEASURE_ZOOM = 0.35;
   const SIG_CHECK_MS = 250;
   // Pacing of measurements, see reach(): this much measuring per window (a
   // frame, near enough), at least one building; a stale one is looked at
@@ -233,7 +242,7 @@ const WireReach = (() => {
     // (a building that changes state has its cable catch up a moment later).
     if (!frozen && (!c || now - c.sigAt > SIG_CHECK_MS)) {
       const sig = _sig(n);
-      if (!c || c.sig !== sig || now - c.at > REMEASURE_MS) {
+      if (!c || c.sig !== sig || (now - c.at > REMEASURE_MS && (Camera.zoom > REMEASURE_ZOOM || !c.m))) {
         // Measuring is paced (MEASURE_BUDGET_MS a frame), and waits while
         // the camera is panning fast (_fastUntil). A fast pan across a
         // zoomed-out city meets dozens of buildings for the first time, and
