@@ -812,7 +812,9 @@ const CompendiumSystem = (() => {
     info.appendChild(title);
     const desc = document.createElement('div');
     desc.className = 'cmp-note-text';
-    desc.textContent = it.desc;
+    // Tutorial notes read with a controller name the View button by its symbol.
+    if (typeof PadGlyph !== 'undefined' && typeof GamepadInput !== 'undefined' && GamepadInput.connected) desc.replaceChildren(PadGlyph.text(it.desc));
+    else desc.textContent = it.desc;
     info.appendChild(desc);
     card.appendChild(info);
     return card;

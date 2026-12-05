@@ -110,11 +110,13 @@ const TutorialSystem = (() => {
           highlightDom: ['clock', 'playback-controls', 'btn-side-dock', 'btn-compendium', 'btn-achievements', 'btn-recenter', 'btn-msglog'],
         },
         {
-          text: () => `This is ${CityInfo.getCityName()} City Hall, your first customer. It needs up to 8 kW.\n\nFrom the GENERATION tab, place 3 Biofuel Generators near it.`,
-          more: () => `This is ${CityInfo.getCityName()} City Hall, your first customer. It needs up to 8 kW, day and night.\n\nFrom the GENERATION tab, place at least 3 Biofuel Generators near it (3 kW each, constant).\n\nMost buildings have an upkeep fee, so watch your INCOME.`,
+          text: () => `This is ${CityInfo.getCityName()} City Hall, your first customer. It needs up to 8 kW.\n\nFrom the GENERATION tab, place ${START_GENS} Biofuel Generators on the marked spots below it.`,
+          more: () => `This is ${CityInfo.getCityName()} City Hall, your first customer. It needs up to 8 kW, day and night.\n\nFrom the GENERATION tab, place ${START_GENS} Biofuel Generators (3 kW each, constant) on the marked spots below it.\n\nMost buildings have an upkeep fee, so watch your INCOME.`,
           subject: [T.BIOFUELGEN],
           highlight: T.BIOFUELGEN,
-          highlightWorld: true,
+          // The six spots in a row under City Hall (_startGenMarks); each one
+          // stops glowing once something stands on it.
+          highlightWorld: () => _startGenMarks(),
           onEnter: () => {
             const gb = typeof GovernmentSystem !== 'undefined' ? GovernmentSystem.getGovEntity() : null;
             if (!gb) return;
@@ -122,7 +124,7 @@ const TutorialSystem = (() => {
             const wy = (gb.row + (gb.height || 1) / 2) * TILE;
             Camera.recentreOn(wx, wy);
           },
-          check: () => EntityRegistry.getByType(T.BIOFUELGEN).size >= 3,
+          check: () => EntityRegistry.getByType(T.BIOFUELGEN).size >= START_GENS,
         },
         {
           text: "Now collect biofuel: Hold right-click over trees and bushes. Your generators burn a lot of it.\n\n50 biofuel unlocks Cable.",
@@ -131,11 +133,13 @@ const TutorialSystem = (() => {
           check: () => Progression.isUnlocked(T.WIRE),
         },
         {
-          text: "Cable unlocked! Wire your generators together, then run a cable to City Hall.\n\nAt most 4 cables in a row between buildings or poles.",
-          more: "Cable unlocked! Wire your generators together to stack their power, then run a cable to City Hall.\n\nAt most 4 cables in a row without a building or pole between them.",
+          text: "Cable unlocked! Lay cable on the marked tiles: across the top of your generators to wire them together, then up to City Hall.",
+          more: "Cable unlocked! Lay cable on the marked tiles: across the top of your generators to wire them together and stack their power, then up to City Hall.\n\nAt most 4 cables in a row without a building or pole between them.",
           subject: [T.WIRE],
           highlight: T.WIRE,
-          highlightWorld: true,
+          // The path from the generators on their spots up to City Hall
+          // (_startWireMarks); City Hall itself when none stands on a spot.
+          highlightWorld: () => _startWireMarks(),
           // No read-pause here: the player wires up while reading, and the
           // freeze plus its CONTINUE button flashed by as soon as the wiring
           // check passed.
@@ -1756,6 +1760,45 @@ const TutorialSystem = (() => {
     _render();
   }
 
+  // ── The opening's generators and their cable ─────────────────────────
+  // Six Biofuel Generators in a row under City Hall's six columns, just past
+  // its garden (START_GEN_GAP tiles below its footprint), then cable along
+  // the row right above them and up City Hall's middle to its front step.
+  // Marks are tile rects with `tile: true` (drawn filled, see
+  // drawWorldHighlight); a tile drops out once something stands on it.
+  const START_GENS = 6, START_GEN_GAP = 3;
+  function _startGenRow() {
+    const g = typeof GovernmentSystem !== 'undefined' ? GovernmentSystem.getGovEntity() : null;
+    if (!g) return null;
+    return { g, r: g.row + (g.height || 1) + START_GEN_GAP, c0: g.col, cUp: g.col + Math.floor(((g.width || 1) - 1) / 2) };
+  }
+  const _tileFree = (c, r) => GridManager.inBounds(c, r) && !GridManager.getEntity(c, r);
+  const _tileMark = (c, r) => ({ minC: c, maxC: c, minR: r, maxR: r, tile: true });
+  function _startGenMarks() {
+    const s = _startGenRow();
+    if (!s) return null;
+    const out = [];
+    for (let i = 0; i < START_GENS; i++) if (_tileFree(s.c0 + i, s.r)) out.push(_tileMark(s.c0 + i, s.r));
+    return out.length ? out : null;
+  }
+  function _startWireMarks() {
+    const s = _startGenRow();
+    if (!s) return null;
+    const onSpot = [];
+    for (let i = 0; i < START_GENS; i++) {
+      const e = GridManager.inBounds(s.c0 + i, s.r) ? GridManager.getEntity(s.c0 + i, s.r) : null;
+      if (e && e.type === T.BIOFUELGEN) onSpot.push(s.c0 + i);
+    }
+    if (!onSpot.length) return s.g;   // generators somewhere else: ring City Hall as before
+    const out = [];
+    // Across the top of the generators, reaching the column that goes up.
+    const a = Math.min(onSpot[0], s.cUp), b = Math.max(onSpot[onSpot.length - 1], s.cUp);
+    for (let c = a; c <= b; c++) if (_tileFree(c, s.r - 1)) out.push(_tileMark(c, s.r - 1));
+    // Up through the garden to City Hall's bottom edge.
+    for (let r = s.r - 2; r >= s.g.row + (s.g.height || 1); r--) if (_tileFree(s.cUp, r)) out.push(_tileMark(s.cUp, r));
+    return out.length ? out : s.g;
+  }
+
   function _worldHighlightTarget(step) {
     if (!step || !step.highlightWorld) return null;
     if (typeof step.highlightWorld === 'function') return step.highlightWorld();
@@ -2080,7 +2123,8 @@ const TutorialSystem = (() => {
       });
     }
 
-    const controls = (_padOn() && step.padControls) || (_touchOn() && step.touchControls) || step.controls;
+    const padList = _padOn() && step.padControls;
+    const controls = padList || (_touchOn() && step.touchControls) || step.controls;
     if (controls) {
       // Keyboard-shortcut steps render as a proper key list (matching the
       // Options ▸ Controls panel's <kbd> styling) instead of a wall of text.
@@ -2097,6 +2141,8 @@ const TutorialSystem = (() => {
         row.keys.forEach((group, i) => {
           if (i > 0) keysEl.appendChild(document.createTextNode(' / '));
           for (const k of group) {
+            // Controller rows show the buttons themselves (pad_glyphs.js).
+            if (padList && typeof PadGlyph !== 'undefined') { keysEl.appendChild(PadGlyph.el(k)); continue; }
             const kbd = document.createElement('kbd');
             kbd.textContent = k;
             keysEl.appendChild(kbd);
@@ -2110,7 +2156,9 @@ const TutorialSystem = (() => {
     } else {
       const text = document.createElement('div');
       text.className = 'tut-text';
-      text.textContent = _stepText(step);
+      // With a controller in, the View button is named by its symbol.
+      if (_padOn() && typeof PadGlyph !== 'undefined') text.replaceChildren(PadGlyph.text(_stepText(step)));
+      else text.textContent = _stepText(step);
       const pics = _subjectPics(step);
       if (pics) {
         const body = document.createElement('div');
@@ -2243,7 +2291,7 @@ const TutorialSystem = (() => {
 
   // The game loop skips every system while paused, tick() included — but the
   // current card still has to notice its action being done, or it waits
-  // forever: placing the three Biofuel Generators the intro card asks for
+  // forever: placing the Biofuel Generators the intro card asks for
   // never advanced it until the player unpaused by hand. Every step's check
   // runs here, not just cards that froze time themselves — the pause may
   // have come from the previous card, the playback bar or a menu, and the
@@ -2374,6 +2422,17 @@ const TutorialSystem = (() => {
         const y = (r.minR * TILE - Camera.y) * Camera.zoom;
         const w = (r.maxC - r.minC + 1) * TILE * Camera.zoom;
         const h = (r.maxR - r.minR + 1) * TILE * Camera.zoom;
+        if (r.tile) {
+          // A single tile to build on: filled and outlined in place, so a
+          // row of them reads as a path instead of overlapping rings.
+          const i = Math.max(1, 2 * Camera.zoom);
+          ctx.fillStyle = `rgba(64,160,255,${0.16 + pulse * 0.16})`;
+          ctx.fillRect(x + i, y + i, w - i * 2, h - i * 2);
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + i, y + i, w - i * 2, h - i * 2);
+          ctx.lineWidth = 4;
+          continue;
+        }
         const pad = 4 + pulse * 6;
         ctx.strokeRect(x - pad, y - pad, w + pad * 2, h + pad * 2);
       }

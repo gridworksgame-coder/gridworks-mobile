@@ -360,8 +360,10 @@ const GamepadInput = (() => {
         return els;
       });
       const hint = document.createElement('div'); hint.className = 'osk-hint';
-      hint.innerHTML = '<span><b>A</b>Type</span><span><b>B</b>Delete</span><span><b>X</b>Space</span>' +
-                       '<span><b>Y</b>Shift</span><span><b>Menu</b>Done</span><span><b>View</b>Cancel</span>';
+      // The buttons drawn as themselves (pad_glyphs.js).
+      const g = typeof PadGlyph !== 'undefined' ? PadGlyph.html : b => `<b>${b}</b>`;
+      hint.innerHTML = [['A', 'Type'], ['B', 'Delete'], ['X', 'Space'], ['Y', 'Shift'], ['Menu', 'Done'], ['View', 'Cancel']]
+        .map(([b, what]) => `<span>${g(b)}${what}</span>`).join('');
       root.appendChild(hint);
       // Clicking a key with a real mouse mustn't take focus from the field.
       root.addEventListener('mousedown', e => e.preventDefault());
