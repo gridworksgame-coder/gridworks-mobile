@@ -794,7 +794,9 @@ const LightningDamageSystem = (() => {
     }
     const c = _centreWorld(e);
     if (!opts.silent) _spawnVisual(c.wx, c.wy, false);
-    PowerNetwork.recomputeWireHops();
+    // Inside a blast every victim comes through here; the blast rebuilds
+    // the wire graph once at the end instead (see _hopBatch).
+    if (!_hopBatch) PowerNetwork.recomputeWireHops();
     // A struck Power Tower opens the circuit and drops hop anchors — refresh
     // the jump-to-break list so the GRID panel / world map light up immediately.
     if (typeof GridBreakWatch !== 'undefined') GridBreakWatch.noteChanged();
@@ -1882,7 +1884,17 @@ const LightningDamageSystem = (() => {
   // The home world's tallies, kept while a site blast is being played out.
   let _homeTotals = null;
 
+  // While a blast resolves, _damage() skips its own wire-graph rebuild:
+  // on a big city that rebuild is 10-20ms, and a meltdown wrecks dozens of
+  // buildings in one go (50 rebuilds, ~0.6s, inside one frame). The blast
+  // does one rebuild when it has finished.
+  let _hopBatch = 0;
   function detonateNuclear(e) {
+    _hopBatch++;
+    try { return _detonateNuclear(e); }
+    finally { _hopBatch--; }
+  }
+  function _detonateNuclear(e) {
     if (!e || e._detonated) return false;
     // On a contract job site the reactor does explode, whatever set it off (a
     // meltdown, a strike, a chain), and that is the end of the job: the client
@@ -2014,7 +2026,8 @@ const LightningDamageSystem = (() => {
     }
     if (trees && typeof WorldMapSystem !== 'undefined') WorldMapSystem.invalidate?.();
     const trucks = _destroyTrucksInBlast(e, R, RF);
-    PowerNetwork.recomputeWireHops();
+    _hopBatch--;
+    try { PowerNetwork.recomputeWireHops(); } finally { _hopBatch++; }
 
     const hit = wrecked + lit;
     NotificationStack.dismissTag('lightningdamage');
@@ -2094,13 +2107,22 @@ const LightningDamageSystem = (() => {
   const _ruinCache = new WeakMap();
   const RUIN_ROCK = ['#4a4540', '#5b544c', '#6a625a', '#3a3531', '#2e2a27', '#766d62'];
 
+  // The browser only records a canvas's drawing and rasterizes it the first
+  // time the canvas is drawn somewhere: about half a ruin's real cost. Left
+  // to then, a camera cut onto a street of freshly built ruins paid for 100+
+  // of them in one frame (100-200ms hitches) and the budget in renderRuin
+  // never saw it. Reading one pixel back forces it now, and the later draw
+  // is cheap. The bitmaps are CPU-backed (willReadFrequently): a GPU one
+  // made that read wait on the GPU, busy with the frame.
+  function _rasterNow(g) { g.getImageData(0, 0, 1, 1); }
+
   function _buildRuin(e) {
     const wT = e.width || 1, hT = e.height || 1;
     const res = Math.max(8, Math.min(28, Math.floor(560 / Math.max(wT, hT))));   // px per tile
     const W = wT * res, H = hT * res, R = res;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
-    const g = cv.getContext('2d');
+    const g = cv.getContext('2d', { willReadFrequently: true });
     let s = (((e.col * 73856093) ^ (e.row * 19349663)) >>> 0) || 1;
     const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
     const ang = e._blastDir ?? rnd() * Math.PI * 2;
@@ -2238,6 +2260,7 @@ const LightningDamageSystem = (() => {
     const embers = [];
     const ne = Math.max(2, Math.min(10, Math.round(big * 1.2)));
     for (let i = 0; i < ne; i++) embers.push({ u: 0.15 + rnd() * 0.7, v: 0.15 + rnd() * 0.7, ph: rnd() * 10, r: 0.08 + rnd() * 0.12 });
+    _rasterNow(g);
     return { cv, wT, hT, embers };
   }
 
@@ -2280,28 +2303,66 @@ const LightningDamageSystem = (() => {
     return (_scorchSprites[k] = cv);
   }
 
+  // Ruin bitmaps are built on the frame they are first drawn. A blast (or a
+  // camera cut onto a street the front just crossed) puts hundreds on
+  // screen at once, and building them all in that one frame froze the game
+  // for seconds. So each frame gets RUIN_BUDGET_MS of building (at least
+  // one ruin), and the rest show a scorched stand-in for the few frames
+  // until their turn comes; under the fire and smoke of a fresh blast it
+  // isn't noticed.
+  const RUIN_BUDGET_MS = 6;
+  let _ruinFrameT = -1, _ruinSpent = 0, _ruinBuilt = 0;
+  function _ruinBudgetOk(t) {
+    if (t !== _ruinFrameT) { _ruinFrameT = t; _ruinSpent = 0; _ruinBuilt = 0; }
+    return _ruinBuilt === 0 || _ruinSpent < RUIN_BUDGET_MS;
+  }
+
   function renderRuin(ctx, e, x, y, t) {
     if (e.type === T.ROAD) return;   // the road pass draws its wreck (renderRoadWreck)
     if (e._scorched) { ctx.drawImage(_scorchSprite(((e.col * 7 + e.row * 13) & 3)), x, y, TILE, TILE); return; }
     let r = _ruinCache.get(e);
     const wT = e.width || 1, hT = e.height || 1;
-    if (!r || r.wT !== wT || r.hT !== hT) { r = _buildRuin(e); _ruinCache.set(e, r); }
+    if (!r || r.wT !== wT || r.hT !== hT) {
+      if (!_ruinBudgetOk(t)) {
+        ctx.drawImage(_scorchSprite(((e.col * 7 + e.row * 13) & 3)), x - TILE * 0.15, y - TILE * 0.15, (wT + 0.3) * TILE, (hT + 0.3) * TILE);
+        return;
+      }
+      const b0 = performance.now();
+      r = _buildRuin(e); _ruinCache.set(e, r);
+      _ruinSpent += performance.now() - b0; _ruinBuilt++;
+    }
     const W = wT * TILE, H = hT * TILE;
     ctx.drawImage(r.cv, x, y, W, H);
     if (Camera.zoom < 0.3) return;
     // Embers still glowing in the wreck.
+    const spr = _emberSprite();
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const m of r.embers) {
       const f = 0.5 + 0.5 * Math.sin(t * 2.3 + m.ph) * Math.sin(t * 3.7 + m.ph * 1.7);
       if (f < 0.15) continue;
-      const ex = x + m.u * W, ey = y + m.v * H, rr = TILE * m.r * (0.7 + f * 0.6);
-      ctx.fillStyle = `rgba(255,${(90 + f * 80) | 0},20,${(0.35 * f).toFixed(3)})`;
-      ctx.beginPath(); ctx.arc(ex, ey, rr * 2.2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = `rgba(255,200,120,${(0.7 * f).toFixed(3)})`;
-      ctx.beginPath(); ctx.arc(ex, ey, rr * 0.6, 0, Math.PI * 2); ctx.fill();
+      const R = TILE * m.r * (0.7 + f * 0.6) * 2.2;
+      ctx.globalAlpha = f;
+      ctx.drawImage(spr, x + m.u * W - R, y + m.v * H - R, R * 2, R * 2);
     }
     ctx.restore();
+  }
+
+  // An ember's glow and hot core, drawn once and stamped with globalAlpha.
+  // Two arc fills with a fresh colour string each, ~10 embers a ruin, came to
+  // ~0.15ms a ruin: tens of ms a frame with hundreds of ruins in shot.
+  let _emberSpr = null;
+  function _emberSprite() {
+    if (_emberSpr) return _emberSpr;
+    const S = 48, c = S / 2, cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = 'rgba(255,130,20,0.35)';
+    g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,200,120,0.7)';
+    g.beginPath(); g.arc(c, c, c * 0.6 / 2.2, 0, Math.PI * 2); g.fill();
+    return (_emberSpr = cv);
   }
 
   /* ── Wrecked roads and bridges ─────────────────────────────────────
@@ -2897,8 +2958,8 @@ const LightningDamageSystem = (() => {
     const rain = (typeof RainSystem !== 'undefined' && RainSystem.isActive?.()) ? SPREAD_RAIN_MUL : 1;
 
     let lit = false;
-    for (const e of EntityRegistry.active()) {   // scenery is never flammable
-      if (e === w || !isFlammable(e)) continue;
+    for (const e of _near(w, WIRE_SPREAD_RANGE)) {   // cables never light trees or water
+      if (e === w || e.type === T.TREE || e.type === T.BUSH || e.type === T.WATER || !isFlammable(e)) continue;
       if (isWire(e) ? (e._wireOnFire || e.failed) : e._lightningDamaged) continue;
       if (_edgeDist(w, e) > WIRE_SPREAD_RANGE) continue;
 
@@ -2937,9 +2998,21 @@ const LightningDamageSystem = (() => {
 
   // Wires are candidates too — a fire next to a line takes the line, which
   // is how it reaches a part of the grid it could never have walked to.
+  // Everything whose footprint comes within `range` tiles (edge to edge) of
+  // src's, off the registry's per-tile index. Both fire-spread searches
+  // used to walk the whole registry for every burning building or cable
+  // that tried to spread (110,000 entities on a big map, for each of
+  // hundreds of fires), which was 20ms+ of every logic tick while a city
+  // burned.
+  function _near(src, range) {
+    const k = Math.ceil(range);
+    return EntityRegistry.getInTileRect(src.col - k, src.row - k,
+      src.col + (src.width || 1) - 1 + k, src.row + (src.height || 1) - 1 + k);
+  }
+
   function _spreadCandidates(src) {
     const out = [];
-    for (const e of EntityRegistry.all()) {
+    for (const e of _near(src, SPREAD_RANGE)) {
       if (e === src || !isFlammable(e)) continue;
       if (isWire(e) ? (e._wireOnFire || e.failed) : e._lightningDamaged) continue;
       const d = _edgeDist(src, e);

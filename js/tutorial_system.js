@@ -2287,6 +2287,10 @@ const TutorialSystem = (() => {
       }
       for (;;) {
         const st = seq.steps[i];
+        // A save made when this sequence had more steps can be past its end.
+        // Reading on threw here every tick with cards off, and the tick's
+        // crash guard stopped the game dead.
+        if (!st) { completed.add(seq.id); break; }
         let passed = !!(st.manual || st.choice || !st.check);
         if (!passed) { try { passed = !!st.check(); } catch (_e) {} }
         if (!passed) break;

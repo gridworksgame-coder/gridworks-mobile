@@ -11,7 +11,7 @@ const GameLoop = (() => {
 
   const _sys = (name, fn) => { try { fn(); } catch(e) { console.error('[CRASH in', name + ']', e); DevMode.setTimeScale(0); throw e; } };
 
-  // ── The logic tick, in five parts ────────────────────────────────
+  // ── The logic tick, in six parts ────────────────────────────────
   // One tick is the same work in the same order it always was, but the frame
   // loop no longer has to do all of it in one frame. On a built-up map a tick
   // is several frames' worth of time, and done at once it was a hitch ten
@@ -20,7 +20,7 @@ const GameLoop = (() => {
   //
   //   1. grid       the clock, weather, the power network and water — who
   //                 has power and who does not
-  //   2. machines   every producer, consumer, pipe and belt, in three parts.
+  //   2. machines   every producer, consumer, pipe and belt, in four parts.
   //                 Each system's "carrying X" flags on its pipes and belts
   //                 are wiped and re-marked inside that system's own block,
   //                 so the cut goes between two blocks that share no flags:
@@ -69,6 +69,7 @@ const GameLoop = (() => {
   function _tickRunPart() {
     const tk = _tk;
     const t0 = performance.now();
+    const part = tk.part;
     let done = true;
     try {
       // The world was swapped out from under a half-finished tick (a save
@@ -81,6 +82,7 @@ const GameLoop = (() => {
     } finally {
       const ms = performance.now() - t0;
       tk.ms += ms;
+      PerfMonitor.record(_PART_LABELS[part] || 'Tick part', ms);
       tk.topo = EntityRegistry.getTopologyVersion();
       if (done) { _tk = null; PerfMonitor.record('Total game tick time', tk.ms); }
     }
@@ -439,6 +441,13 @@ const GameLoop = (() => {
     // After the reactors have burned: drains installed cores by the time each
     // reactor ran, and moves spent ones to the outgoing bay.
     _sys('FieldCoreSystem', () => FieldCoreSystem.tick(simDt));
+  }
+
+  // Part 2d — hauling, auto-joins and hydro. Cut off the end of machines C,
+  // which on a late-game map was a frame's worth of work on its own (~19ms on
+  // ParkBlark). Nothing from here on wipes a pipe or belt flag, so a frame
+  // drawn between the two shows every line as the blocks above left it.
+  function _tickMachinesD(dt, simDt) {
     _sys('HaulSystem', () => {
       for (const trk of EntityRegistry.getByType(T.TRUCK)) HaulSystem.tickTruck(trk, simDt);
       for (const trk of EntityRegistry.getByType(T.TRUCK)) GasStationSystem.tickTruck(trk, simDt);
@@ -505,7 +514,9 @@ const GameLoop = (() => {
     _tickPresentation();
   }
 
-  const _TICK_PARTS = [_tickGrid, _tickMachinesA, _tickMachinesB, _tickMachinesC, _tickWorld];
+  const _TICK_PARTS = [_tickGrid, _tickMachinesA, _tickMachinesB, _tickMachinesC, _tickMachinesD, _tickWorld];
+  // Each part's own time, for the lag report (F8) and PerfMonitor.
+  const _PART_LABELS = ['Tick: grid', 'Tick: machines A', 'Tick: machines B', 'Tick: machines C', 'Tick: machines D', 'Tick: world'];
 
   // Audio, open panels and HUD readouts — everything tick() does that isn't
   // simulation. Runs every tick, paused or not, so the UI stays live (and

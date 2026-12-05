@@ -149,6 +149,9 @@ const ApocalypseSystem = (() => {
   const _raw = () => performance.now() / 1000;
   const _now = () => (_holdAt != null ? _holdAt : _raw()) - _heldTotal;
   const _el  = () => _now() - _t0;
+  // Longest a frame may move the sequence on (see frame()).
+  const STALL_S = 0.25;
+  let _lastFrameRaw = null;
 
   // Escape still opens the pause menu once the song is running, and the
   // menu is a real pause: the countdown, the music and the blast all stop
@@ -618,6 +621,18 @@ const ApocalypseSystem = (() => {
     // time with the front even when a frame runs long.
     const dt = Math.min(0.25, Math.max(0, dtWall || 0));
     _syncHold();
+    // A frame that stalls (a GC pause, a burst of first-time bakes) does
+    // not move the blast on by the length of the stall: the excess is
+    // banked as hold time, like the pause menu. On the wall clock alone a
+    // 10-second hitch came out the other side with the front 10 seconds
+    // further on and everything inside it dying in one burst — the city
+    // seemed to freeze and then vanish at once.
+    const raw = _raw();
+    if (_lastFrameRaw != null && _phase === 'blast' && !isHeld()) {
+      const gap = raw - _lastFrameRaw;
+      if (gap > STALL_S) _heldTotal += gap - STALL_S;
+    }
+    _lastFrameRaw = raw;
     if (isHeld()) return;
     _syncSong();
     // The countdown's only job here is to bring the song up. It starts
@@ -658,7 +673,7 @@ const ApocalypseSystem = (() => {
     _tickPrebake();
     // Ruin bitmaps, ~3ms a frame at most.
     const b0 = performance.now();
-    while (_bakeQ.length && performance.now() - b0 < 3) LightningDamageSystem.prebakeRuin?.(_bakeQ.shift());
+    while (_bakeQ.length && performance.now() - b0 < 3) LightningDamageSystem.prebakeRuin?.(_bakeQ.shift(), SHOT_ZOOM);
     // One rebuild of the fire lists at the start (picks up whatever was
     // already burning); from then on annihilate()/igniteWire() add to them.
     if (!_firesAt) { _firesAt = _now(); LightningDamageSystem.refreshFireLists?.(); }
