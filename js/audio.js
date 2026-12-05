@@ -1778,6 +1778,7 @@ const MusicSystem = (() => {
     { src: 'audio/music/Sleepless.mp3',          vol: 0.210 },
     { src: 'audio/music/Falling as Water Does.mp3', vol: 0.367 },
     { src: 'audio/music/Lurking.mp3',            vol: 0.263 },
+    { src: 'audio/music/Midnight Rain.mp3',      vol: 0.162 },
     // `scene: true` keeps a song out of the shuffle (2026-11-18): it plays
     // only in the scenes it belongs to, each with its own player. Electron.mp3
     // scores the apocalypse (apocalypse_system.js); Rope to the Sky.mp3 is the
