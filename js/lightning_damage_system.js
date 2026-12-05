@@ -4170,6 +4170,27 @@ const LightningDamageSystem = (() => {
           simDone = true;
         }
       }
+      // No grid of its own (the budget is spent: a meltdown or a whole city
+      // alight, or the fire is small on screen): borrow one of FireSim's
+      // shared stand-in fires, stretched over this building's seats, so it
+      // burns as the same blended flame as its neighbours instead of a
+      // cluster of separate sprite tongues.
+      if (!simDone && _ffx && detail && typeof FireSim !== 'undefined' && FireSim.standIn) {
+        const st = FireSim.standIn(seed);
+        if (st) {
+          let xa = Infinity, xb = -Infinity, yb = -Infinity;
+          for (let i = 0; i < seats; i++) {
+            const sx = seatX(i), sy = seatY(i);
+            if (sx < xa) xa = sx; if (sx > xb) xb = sx; if (sy > yb) yb = sy;
+          }
+          const bw = Math.max(TILE * 1.6, (xb - xa + TILE * 0.9 * big) / 0.68);
+          const bh = Math.max(bw * 1.1, TILE * (2.4 + 0.9 * big));
+          FireSim.draw(ctx, st, t, { fire: 1, lean: wind.dx * (0.15 + wind.s) * 2, smoke,
+            alpha: Math.min(1, fire * 1.15), flip: (seed & 1) === 1, bloom: 0.15, fast: true,
+            box: { x: (xa + xb) / 2 - bw / 2, y: yb + TILE * 0.12 - bh * 0.9, w: bw, h: bh } });
+          simDone = true;
+        }
+      }
       for (let i = 0; i < seats; i++) {
         const sx    = seatX(i);
         const sy    = seatY(i);

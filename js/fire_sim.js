@@ -38,7 +38,7 @@ const FireSim = (() => {
   // across then, so a fine grid would be wasted), for about the same cost.
   // The fire count stays capped too, for the per-fire draw and bookkeeping.
   function _lv() { return typeof GfxQuality !== 'undefined' && GfxQuality.level ? GfxQuality.level() : 2; }
-  function _cap() { const lv = _lv(); return lv >= 2 ? 120 : lv === 1 ? 60 : 20; }
+  function _cap() { const lv = _lv(); return lv >= 2 ? 260 : lv === 1 ? 130 : 40; }
   function _cells() { const lv = _lv(); return lv >= 2 ? 30000 : lv === 1 ? 16000 : 7000; }
   function _drop(key) { const s = pool.get(key); if (s) { _cellsUsed -= s.N; pool.delete(key); } }
 
@@ -275,22 +275,48 @@ const FireSim = (() => {
     if (n || !s.painted) { _paint(s, o.smoke == null ? 1 : o.smoke); s.painted = true; }
     const a0 = ctx.globalAlpha, op = ctx.globalCompositeOperation;
     const sm = ctx.imageSmoothingEnabled, sq = ctx.imageSmoothingQuality;
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    const X = s.ox, Y = s.oy, Wd = s.W * s.cs, Hd = s.H * s.cs;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = o.fast ? 'low' : 'high';
+    // o.box { x, y, w, h }: drawn there instead of where it was made (a
+    // stand-in over another building); o.flip mirrors it.
+    let X = s.ox, Y = s.oy, Wd = s.W * s.cs, Hd = s.H * s.cs;
+    if (o.box) { X = o.box.x; Y = o.box.y; Wd = o.box.w; Hd = o.box.h; }
+    if (o.flip) { ctx.save(); ctx.translate(X * 2 + Wd, 0); ctx.scale(-1, 1); }
     ctx.globalAlpha = a0 * (o.alpha == null ? 1 : o.alpha);
     ctx.drawImage(s.cv, X, Y, Wd, Hd);
     // Bloom: the same fire, spread a little and added, so the core glows.
     const bl = o.bloom == null ? 0.35 : o.bloom;
     if (bl > 0.01) {
-      const p = s.cs * 1.5;
+      const p = s.cs * 1.5 * (Wd / (s.W * s.cs));
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = a0 * bl;
       ctx.drawImage(s.cv, X - p, Y - p * 1.4, Wd + p * 2, Hd + p * 2);
     }
     ctx.globalCompositeOperation = op; ctx.globalAlpha = a0;
     ctx.imageSmoothingEnabled = sm; if (sq) ctx.imageSmoothingQuality = sq;
+    if (o.flip) ctx.restore();
+  }
+
+  // ── Stand-ins ─────────────────────────────────────────────────────
+  // A few shared fires for buildings the budget has no grid for (a meltdown,
+  // a whole city alight). Each is a generic blaze of four seats, simulated
+  // once a frame and drawn, stretched and mirrored, over any number of
+  // buildings: every fire on screen is the same blended flame, for a draw
+  // apiece. Small (24 x 36 cells) and outside the budget.
+  const _stand = [];
+  function standIn(seed) {
+    const lv = _lv(), n = lv >= 2 ? 6 : lv === 1 ? 4 : 3;
+    const k = (seed >>> 0) % n;
+    if (_stand[k]) return _stand[k];
+    if (typeof FireFx === 'undefined' || !FireFx.ramp) return null;
+    const src = [];
+    for (let i = 0; i < 4; i++) {
+      const sd = (Math.imul(k + 1, 2654435761) + i * 40503) >>> 0;
+      src.push({ x: TILE * (0.95 + 0.37 * i + 0.12 * ((sd & 255) / 255 - 0.5)), y: TILE * 3.6,
+                 r: TILE * (0.36 + 0.12 * (((sd >>> 8) & 255) / 255)), w: 0.8, at: 0, seed: sd });
+    }
+    return (_stand[k] = _make({ x0: 0, x1: TILE * 3, y0: 0, y1: TILE * 4 }, src, 1, 24, 36));
   }
 
   function release(key) { _drop(key); }
-  return { get, draw, release, size: () => pool.size, cells: () => _cellsUsed };
+  return { get, draw, release, standIn, size: () => pool.size, cells: () => _cellsUsed };
 })();
