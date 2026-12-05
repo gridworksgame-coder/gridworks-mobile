@@ -6068,9 +6068,14 @@ function _menuBtnVisible(b) {
 }
 window._menuBtnVisible = _menuBtnVisible;
 // Keyboard Enter / Space and a controller's A arrive as clicks too.
+// Only a button that is on the menu but not yet seen is held back: one
+// hidden on purpose (display:none) can't be reached by a player, only by
+// the game's own code, as Game Modes' New Game card presses the demo's
+// hidden New Game button; blocking that left the demo with no way to
+// start a new game (0.9.35-demo).
 window.addEventListener('click', e => {
   const b = e.target && e.target.closest && e.target.closest('#main-menu .menu-buttons .menu-btn');
-  if (b && !_menuBtnVisible(b)) { e.stopImmediatePropagation(); e.preventDefault(); }
+  if (b && b.offsetParent !== null && !_menuBtnVisible(b)) { e.stopImmediatePropagation(); e.preventDefault(); }
 }, true);
 
 // While the studio card or the title cue holds the menu, its buttons take
