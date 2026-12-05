@@ -4064,9 +4064,13 @@ const LightningDamageSystem = (() => {
       // grid: fuel burning at the seats, hot gas rising, swirling and
       // cooling), instead of a stack of sprite tongues. Falls back to the
       // tongues below when the pool is full or the fire is tiny on screen.
+      // A crowd of fires (a whole city burning) gets coarser grids, about
+      // 6 screen px a cell, so the budget stretches across many of them;
+      // FireSim remakes one finer if the camera then zooms in on it.
       let simDone = false;
-      if (_ffx && !crowd && detail && typeof FireSim !== 'undefined' && w * zoom >= 26) {
+      if (_ffx && detail && typeof FireSim !== 'undefined' && w * zoom >= 26) {
         const spreadT = Math.min(1, 0.35 + age / 25);
+        const simOpt = crowd || q < 0.7 ? { minCell: 6 / zoom, perFrame: 3 } : undefined;
         const sim = FireSim.get(e, () => {
           const src = [];
           let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -4087,7 +4091,7 @@ const LightningDamageSystem = (() => {
           }
           const padX = TILE * (0.7 + 0.3 * big), flameH = TILE * (1.9 + 0.8 * big);
           return { sources: src, box: { x0: x0 - padX, x1: x1 + padX, y0: y0 - flameH, y1: y1 + TILE * 0.3 } };
-        });
+        }, simOpt);
         if (sim) {
           FireSim.draw(ctx, sim, t, { fire: Math.min(1, fire * 1.15), lean: wind.dx * (0.15 + wind.s) * 2, spread: spreadT, smoke });
           simDone = true;

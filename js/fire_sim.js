@@ -30,12 +30,17 @@ const FireSim = (() => {
   const FREE_AFTER = 2500;            // ms unused before a grid is freed
 
   const pool = new Map();             // entity → sim
-  let _frame = -1, _made = 0;
+  let _frame = -1, _made = 0, _cellsUsed = 0;
 
-  function _cap() {
-    const lv = typeof GfxQuality !== 'undefined' && GfxQuality.level ? GfxQuality.level() : 2;
-    return lv >= 2 ? 8 : lv === 1 ? 5 : 3;
-  }
+  // The budget is in grid cells, not fires: a sim's cost is its cell count.
+  // One building alight up close gets a fine grid; a whole city burning on
+  // screen gets many coarse ones (each fire is only a few dozen screen px
+  // across then, so a fine grid would be wasted), for about the same cost.
+  // The fire count stays capped too, for the per-fire draw and bookkeeping.
+  function _lv() { return typeof GfxQuality !== 'undefined' && GfxQuality.level ? GfxQuality.level() : 2; }
+  function _cap() { const lv = _lv(); return lv >= 2 ? 120 : lv === 1 ? 60 : 20; }
+  function _cells() { const lv = _lv(); return lv >= 2 ? 30000 : lv === 1 ? 16000 : 7000; }
+  function _drop(key) { const s = pool.get(key); if (s) { _cellsUsed -= s.N; pool.delete(key); } }
 
   // Flame colour from FireFx's ramp (so a sim fire and a sprite fire match).
   let LUT = null;
@@ -52,9 +57,15 @@ const FireSim = (() => {
   // ── A grid ────────────────────────────────────────────────────────
   // box: world px { x0, y0, x1, y1 }. sources: [{ x, y, r, w, at, seed }]
   // in world px; `at` 0..1 is when in the fire's spread it catches.
-  function _make(box, sources, scale, maxW = MAX_W, maxH = MAX_H) {
-    let cs = Math.max(MIN_CELL, (box.x1 - box.x0) / maxW, (box.y1 - box.y0) / maxH);
+  // A grid's cell size and dimensions for a box (also used to check the
+  // budget before anything is allocated).
+  function _dims(box, maxW = MAX_W, maxH = MAX_H, minCell = MIN_CELL) {
+    const cs = Math.max(MIN_CELL, minCell, (box.x1 - box.x0) / maxW, (box.y1 - box.y0) / maxH);
     const W = Math.max(8, Math.ceil((box.x1 - box.x0) / cs)), H = Math.max(12, Math.ceil((box.y1 - box.y0) / cs));
+    return { cs, W, H };
+  }
+  function _make(box, sources, scale, maxW = MAX_W, maxH = MAX_H, minCell = MIN_CELL) {
+    const { cs, W, H } = _dims(box, maxW, maxH, minCell);
     const N = W * H, F32 = () => new Float32Array(N);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
@@ -97,7 +108,10 @@ const FireSim = (() => {
       div[i] = -0.5 * (u[i + 1] - u[i - 1] + v[i + W] - v[i - W]);
     // Open on every side (p = 0 round the edge): gas leaves at the top and
     // air is drawn in at the root and sides. Warm-started from last step.
-    for (let k = 0; k < JACOBI; k++)
+    // A coarse grid (a crowd of small fires) settles with fewer passes: the
+    // detail they'd add is below a screen pixel there.
+    const it = s.cs > MIN_CELL * 1.5 ? 8 : JACOBI;
+    for (let k = 0; k < it; k++)
       for (let y = 1; y < H - 1; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++)
         p[i] = (div[i] + p[i - 1] + p[i + 1] + p[i - W] + p[i + W]) * 0.25;
     for (let y = 1; y < H - 1; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++) {
@@ -205,21 +219,42 @@ const FireSim = (() => {
   // build() → { box, sources, maxW?, maxH? } (world px) is only called to
   // make one. Returns null when the caller should draw its own flames.
   // o (optional): { cap: grids at most, perFrame: new grids a frame,
-  // cold: start from nothing (a fire catching) instead of run ahead }.
+  // cold: start from nothing (a fire catching) instead of run ahead,
+  // minCell: world px per cell at least (coarser grids for a crowd of fires;
+  // a grid much coarser than asked for, made while zoomed out, is remade
+  // finer when the budget allows) }. A caller that sets its own cap (the
+  // intro) isn't held to the cell budget.
   function get(key, build, o) {
     const now = performance.now();
     if (now !== _frame) {
       _frame = now; _made = 0;
-      for (const [k, s] of pool) if (now - s.used > FREE_AFTER) pool.delete(k);
+      for (const [k, s] of pool) if (now - s.used > FREE_AFTER) _drop(k);
     }
+    const cap = (o && o.cap) || _cap(), cells = o && o.cap ? Infinity : _cells();
+    const want = Math.max(MIN_CELL, (o && o.minCell) || 0);
     let s = pool.get(key);
+    // Zoomed in on a fire whose grid was made coarse for a crowd: remake it
+    // finer, if there's room for the finer one (the old one's cells count as
+    // freed). Otherwise it keeps its coarse grid.
+    if (s && s.cs > want * 2.2 && _made < ((o && o.perFrame) || 1) && !(now - s.triedAt < 2000)
+        && _cellsUsed - s.N + s.N * (s.cs / want) ** 2 <= cells * 1.1) {
+      const b = build(), d = b && b.sources.length ? _dims(b.box, b.maxW, b.maxH, want) : null;
+      const n = d && _cellsUsed - s.N + d.W * d.H <= cells ? _make(b.box, b.sources, b.scale || 1, b.maxW, b.maxH, want) : null;
+      _made++;
+      if (n) {
+        n.cold = s.cold; _drop(key); pool.set(key, n); _cellsUsed += n.N; s = n;
+      } else s.triedAt = now;      // no room yet: try again in a while
+    }
     if (!s) {
-      if (pool.size >= ((o && o.cap) || _cap()) || _made >= ((o && o.perFrame) || 1) || typeof FireFx === 'undefined' || !FireFx.ramp) return null;
+      if (pool.size >= cap || _made >= ((o && o.perFrame) || 1) || typeof FireFx === 'undefined' || !FireFx.ramp) return null;
       const b = build();
       if (!b || !b.sources.length) return null;
-      s = _make(b.box, b.sources, b.scale || 1, b.maxW, b.maxH);
+      const d = _dims(b.box, b.maxW, b.maxH, want);
+      if (_cellsUsed + d.W * d.H > cells) return null;
+      s = _make(b.box, b.sources, b.scale || 1, b.maxW, b.maxH, want);
       s.cold = !!(o && o.cold);
       pool.set(key, s);
+      _cellsUsed += s.N;
       _made++;
     }
     s.used = now;
@@ -256,6 +291,6 @@ const FireSim = (() => {
     ctx.imageSmoothingEnabled = sm; if (sq) ctx.imageSmoothingQuality = sq;
   }
 
-  function release(key) { pool.delete(key); }
-  return { get, draw, release, size: () => pool.size };
+  function release(key) { _drop(key); }
+  return { get, draw, release, size: () => pool.size, cells: () => _cellsUsed };
 })();
