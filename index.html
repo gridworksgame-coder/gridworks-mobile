@@ -5946,7 +5946,7 @@ const MenuTheme = (() => {
     // seconds while the track was still loading.)
     if (skip && !released) {
       const hit = [...menu.querySelectorAll('.menu-buttons .menu-btn')].find(b => {
-        if (b.offsetParent === null || parseFloat(getComputedStyle(b).opacity) < 0.5) return false;
+        if (!window._menuBtnVisible(b)) return false;
         const r = b.getBoundingClientRect();
         return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
       });
@@ -6053,6 +6053,26 @@ const StudioIntro = (() => {
 })();
 
 // ── A click on a menu button always counts ─────────────────────────
+// A main-menu button takes no click, tap, key or pad press until it can be
+// seen: not under the studio card, not while it is still invisible at the
+// start of its fade-in, and not partway through it (2026-12-05: a click
+// where a button was about to appear used to press it). Visible = laid
+// out, the studio card gone, and its opacity times its parents' at 0.9+.
+function _menuBtnVisible(b) {
+  if (!b || b.offsetParent === null) return false;
+  const intro = document.getElementById('studio-intro');
+  if (intro && !intro.classList.contains('si-out')) return false;
+  let op = 1;
+  for (let n = b; n && n !== document.body; n = n.parentElement) op *= parseFloat(getComputedStyle(n).opacity);
+  return op >= 0.9;
+}
+window._menuBtnVisible = _menuBtnVisible;
+// Keyboard Enter / Space and a controller's A arrive as clicks too.
+window.addEventListener('click', e => {
+  const b = e.target && e.target.closest && e.target.closest('#main-menu .menu-buttons .menu-btn');
+  if (b && !_menuBtnVisible(b)) { e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
+
 // While the studio card or the title cue holds the menu, its buttons take
 // no clicks (title-hold) and the first click only skipped ahead, so
 // "Continue" or "Game Modes" seemed to do nothing, for up to ~13 s when the
@@ -6064,7 +6084,7 @@ window.addEventListener('pointerdown', e => {
   const menu = document.getElementById('main-menu');
   if (!menu || !(menu.classList.contains('title-hold') || menu.classList.contains('intro-hold'))) return;
   const hit = [...menu.querySelectorAll('.menu-buttons .menu-btn')].find(b => {
-    if (b.offsetParent === null) return false;
+    if (!_menuBtnVisible(b)) return false;   // not on screen yet: the click is not for it
     const r = b.getBoundingClientRect();
     return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   });

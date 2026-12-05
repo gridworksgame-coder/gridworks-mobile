@@ -1783,7 +1783,7 @@ const IntroCinematic = (() => {
   // the art and the wordmark replays its letter-slam as it appears.
   // They always play out in full: no click, key or pad button moves them on
   // or skips them (the cinematic after them can still be skipped).
-  const CARD_S    = [4.4, 8.9];   // how long each card is up, fades included
+  const CARD_S    = [6.4, 8.9];   // how long each card is up, fades included (the studio card 2 s longer, 2026-12-05: it felt cut short after the loading screen)
   const CARD_FADE = 0.9;
   let titles = null;              // { el, cards, idx, timer, done }
 
