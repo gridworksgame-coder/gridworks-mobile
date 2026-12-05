@@ -2267,18 +2267,34 @@ const PipeFill = (() => {
     if (!loaded) filling.add(p);
     return s;
   }
+  // How often every pipe is looked at for a new or changed line (real
+  // seconds): one logic tick. See step().
+  const SCAN_SECS = 0.1;
+  let scanAt = 0;
   return {
     // Once a frame, before pipes draw.
     step() {
       const now = performance.now() / 1000, real = now;   // real: the orient timer below (was undefined here: ReferenceError every frame)
-      const dt = Math.min(0.1, Math.max(0, now - (lastNow || now)));
+      const realDt = Math.max(0, now - (lastNow || now));
+      const dt = Math.min(0.1, realDt);
       lastNow = now;
-      // New or changed lines. Every frame: a logic tick is spread over
-      // several frames (game_loop.js), and the flags are cleared and set
-      // again partway through one, so a once-a-tick look could land between.
+      // New or changed lines. A share of the pipes each frame, sized so every
+      // pipe is looked at at least once per logic tick of real time: at 60 fps
+      // a sixth of them a frame, below 10 fps all of them. Reading a pipe's
+      // fluid flags is ~0.4 us, and every pipe every frame was 1.5 ms of each
+      // frame on Pierce City (4,000 pipes). A pipe on screen doesn't wait for
+      // its turn: partial() starts it the moment it is drawn carrying
+      // something. (Looked at during the tick, not once at its end: a logic
+      // tick is spread over several frames (game_loop.js), and a pipe's flags
+      // can drop for a part while its line re-settles; dryAt rides that out.)
       if (typeof allPipes === 'function') {
         const loaded = loadGrace();
-        for (const p of allPipes()) {
+        const list = allPipes(), n = list.length;
+        const count = realDt > 0 ? Math.min(n, Math.ceil(n * realDt / SCAN_SECS)) : n;
+        if (scanAt >= n) scanAt = 0;
+        for (let k = 0; k < count; k++) {
+          const p = list[scanAt];
+          if (++scanAt >= n) scanAt = 0;
           const f = fluidOf(p);
           let s = st.get(p);
           if (!f) {
