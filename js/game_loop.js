@@ -1049,7 +1049,10 @@ const GameLoop = (() => {
     } else if (!_minimized && !_mapUp && (!_fishingMinigame || now - _lastWorldRenderT >= 66)) {
       _lastWorldRenderT = now;
       const _t0 = performance.now();
-      RenderSystem.render(animT, InputManager.state);
+      // Under the load screen, note the sprites each frame still wants
+      // (ArtLoad.frame, render_core.js): it lifts once they are all in.
+      if (typeof LoadScreen !== 'undefined' && LoadScreen.isOn() && ArtLoad.frame) ArtLoad.frame(() => RenderSystem.render(animT, InputManager.state));
+      else RenderSystem.render(animT, InputManager.state);
       CameraReprojection.rendered();
       TutorialSystem.drawWorldHighlight(animT);
       PerfMonitor.record('RenderSystem.render', performance.now() - _t0);

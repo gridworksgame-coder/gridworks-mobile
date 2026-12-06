@@ -1605,7 +1605,98 @@ function _maxFootprint() {
   return (_maxFootprintCache = { w, h });
 }
 
+/* ── Holding a building back until its sprites are in (2026-12-06) ──────
+   Pierce: the old painted look showed for up to 2 s before the rendered
+   sprite popped in, worse on a ROG Ally. The load screen covers the first
+   frames now (LoadScreen.done waits on ArtLoad), so this is for a building
+   first drawn after that: one just placed, one scrolled to, a placement
+   ghost. Its first draw is a dry run into a 1×1 scratch canvas; if that run
+   started a sprite loading or found one still loading (ArtLoad.collect) the
+   building isn't drawn at all until those are in, rather than drawing the
+   painted fallback (4 s at most, then it draws whatever it has). Once a
+   kind of building (type, subtype, business, facing) has drawn with all its
+   sprites in, others of that kind skip the dry run. Only buildings on the
+   map and ghosts: icons and other one-off bakes draw straight away as
+   before. Off while image fills are switched off (the painted look is then
+   what is wanted). */
+const ArtHold = (() => {
+  const ok = new WeakSet(), wait = new WeakMap(), kindsOk = new Set();
+  const MAX_MS = 4000;
+  let scratch = null;
+  const kindOf = (e) => e.type + '|' + (e.commercialSubtype || '') + '|' + (e.businessName || '') + '|' + (e._rotation || 0) + (e._ghost ? 'g' : '');
+  function dry(draw) {
+    if (!scratch) { const c = document.createElement('canvas'); c.width = c.height = 1; scratch = c.getContext('2d'); }
+    const main = ctx;
+    scratch.setTransform(1, 0, 0, 1, 0, 0); scratch.globalAlpha = 1;
+    ctx = scratch;
+    // Every layer ('all'): a layer drawn only in one phase (the trees over
+    // a plant, 'over') still has its sprites asked for.
+    try { return ArtLoad.collect(() => { scratch.save(); try { SplitPhase.run('all', draw); } finally { scratch.restore(); } }); }
+    catch (_e) { return []; }
+    finally { ctx = main; }
+  }
+  // Draw e now? (false: hold it back this frame)
+  function pass(e, draw) {
+    if (typeof ArtLoad === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return true;
+    if (!e._ghost && !(typeof GridManager !== 'undefined' && GridManager.getEntity(e.col, e.row) === e)) return true;
+    const k = kindOf(e);
+    if (kindsOk.has(k)) { ok.add(e); return true; }
+    // Behind the load screen it is drawn as it is, but still dry-run: the
+    // frame being drawn (ArtLoad.frame) collects what the dry run asks for,
+    // every layer of it, and the screen stays up until those are in.
+    const loading = typeof LoadScreen !== 'undefined' && LoadScreen.isOn();
+    const now = performance.now(), w = !loading && wait.get(e);
+    if (w && now - w.t0 < MAX_MS && w.ims.some(im => im._artLoading)) return false;
+    const ims = dry(draw);
+    if (!ims.length) { ok.add(e); kindsOk.add(k); wait.delete(e); return true; }
+    if (loading) return true;
+    if (w && now - w.t0 >= MAX_MS) { ok.add(e); wait.delete(e); return true; }
+    wait.set(e, { ims, t0: w ? w.t0 : now });
+    return false;
+  }
+  return { isOk: (e) => ok.has(e), pass, dry };
+})();
+
+/* ── Loading the unlocked buildings' sprites in the background ──────────
+   So a building the player can place already has its sprites when it is
+   placed (ArtHold would otherwise hide it for the moment they take). One
+   unlocked type at a time, a dry run of its ghost into the scratch canvas,
+   while nothing else is loading and the load screen is down. Only unlocked
+   types: all of img/ is over 700 MB. A type unlocked later is picked up on
+   the next pass. */
+const ArtPreload = (() => {
+  const done = new Set();
+  let types = null;
+  function tick() {
+    setTimeout(tick, 400);
+    if (typeof ArtLoad === 'undefined' || ArtLoad.pending > 0 || document.hidden) return;
+    if (typeof LoadScreen !== 'undefined' && LoadScreen.isOn()) return;
+    if (typeof Progression === 'undefined' || !Progression.isUnlocked || typeof Entity === 'undefined') return;
+    if (!types) types = [...new Set(Object.values(T))].filter(v => EntityDefs[v]);
+    for (const type of types) {
+      if (done.has(type)) continue;
+      let un = false;
+      try { un = Progression.isUnlocked(type); } catch (_e) {}
+      if (!un) continue;
+      done.add(type);
+      try {
+        const e = new Entity(type, 0, 0);
+        if (e.def === EntityDefs[type]) e.def = { ...EntityDefs[type] };
+        e.powered = false; e._ghost = true; e._bpPreview = true;
+        ArtHold.dry(() => renderEntityAt(e, 0, 0, 0));
+      } catch (_e) {}
+      return;   // one type a tick
+    }
+  }
+  setTimeout(tick, 1500);
+  return { get done() { return done.size; } };
+})();
+
 function renderEntityAt(e, x, y, t) {
+  if (!ArtHold.isOk(e) && !ArtHold.pass(e, () => _renderEntityAtNow(e, x, y, t))) return;
+  _renderEntityAtNow(e, x, y, t);
+}
+function _renderEntityAtNow(e, x, y, t) {
   // Nuked buildings are drawn as ruins in place of their sprite.
   if (e._irreparable) { LightningDamageSystem.renderRuin(ctx, e, x, y, t); return; }
   const et = e.type;

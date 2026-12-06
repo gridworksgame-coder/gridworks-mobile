@@ -14,8 +14,22 @@ const RenderSystem = {};
 // image under img/ bumps ArtLoad.version when it finishes loading, whichever
 // loader asked for it; the build-menu icons (render_icons.js) rebuild
 // any made while sprites were still loading.
+//
+// Since 2026-12-06 nothing is meant to show the painted fallback at all:
+//   - an image counts as in only once it is decoded (img.decode()), so the
+//     first draw of it doesn't stall a weak machine (ROG Ally) either;
+//   - the load screen stays up until the frames drawn under it stop asking
+//     for images that aren't in (game_loop.js renders through frame() while
+//     it is up; LoadScreen.done waits on needAt). Only what the frames ask
+//     for: the build bar's icon thumbnails load art for every type, and
+//     waiting for those too took seconds;
+//   - a building first drawn after that (placed, scrolled to, a ghost) is
+//     held back until its sprites are in (ArtHold in render_main_loop.js):
+//     its first draw is a dry run into a scratch canvas, and collect()
+//     reports the images that draw started or found still loading;
+//   - the unlocked buildings' sprites load in the background (ArtPreload).
 const ArtLoad = (() => {
-  let version = 0, pending = 0;
+  let version = 0, pending = 0, collecting = null, needAt = -Infinity;
   const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
   if (d && d.set) {
     Object.defineProperty(HTMLImageElement.prototype, 'src', {
@@ -23,16 +37,55 @@ const ArtLoad = (() => {
       get() { return d.get.call(this); },
       set(v) {
         if (typeof v === 'string' && /(^|\/)img\/[^?]*\.png/.test(v) && !this._artHooked) {
-          this._artHooked = true; pending++;
-          const done = ok => { pending--; if (ok) version++; };
-          this.addEventListener('load', () => done(true), { once: true });
+          this._artHooked = true; this._artLoading = true; pending++;
+          if (collecting) collecting.push(this);
+          let fin = false;
+          const done = ok => {
+            if (fin) return; fin = true; this._artLoading = false; pending--; if (ok) version++;
+            // One a frame was waiting for arriving is activity too: the
+            // frames after it draw (and re-bake) with it, and may ask for more.
+            if (this._artNeeded) needAt = performance.now();
+          };
+          this.addEventListener('load', () => {
+            // Decoded before it counts; a browser without decode(), or one
+            // that refuses it, counts it as loaded (it still draws).
+            if (typeof this.decode === 'function') this.decode().then(() => done(true), () => done(true));
+            else done(true);
+          }, { once: true });
           this.addEventListener('error', () => done(false), { once: true });
         }
         d.set.call(this, v);
       },
     });
   }
-  return { get version() { return version; }, get pending() { return pending; } };
+  // A loader asking whether an image is in reads complete / naturalWidth:
+  // during collect() a read of one still loading is noted too, so a building
+  // whose sprites another one already asked for still waits for them.
+  for (const k of ['complete', 'naturalWidth']) {
+    const g = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, k);
+    if (!g || !g.get) continue;
+    Object.defineProperty(HTMLImageElement.prototype, k, {
+      configurable: true, enumerable: g.enumerable,
+      get() { if (collecting && this._artLoading) collecting.push(this); return g.get.call(this); },
+    });
+  }
+  // Runs fn, returning the img/ images it started loading or read while
+  // they were still loading (empty: everything it drew was in).
+  function collect(fn) {
+    const prev = collecting, got = [];
+    collecting = got;
+    try { fn(); } finally { collecting = prev; }
+    if (prev) for (const im of got) prev.push(im);
+    return got;
+  }
+  // A frame drawn through here notes when it last wanted an image not in.
+  function frame(fn) {
+    const got = collect(fn);
+    if (!got.length) return;
+    needAt = performance.now();
+    for (const im of got) im._artNeeded = true;
+  }
+  return { get version() { return version; }, get pending() { return pending; }, get needAt() { return needAt; }, collect, frame };
 })();
 
 

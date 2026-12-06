@@ -184,15 +184,26 @@ const LoadScreen = (() => {
   // before lifting the screen, so it lifts onto a finished picture rather
   // than onto a stall. Frames count as settled after three in a row come in
   // under 150 ms (a slow machine never gets much better), or after 6 s.
+  // And not before the sprites are in (2026-12-06, Pierce: the old painted
+  // buildings showed for up to 2 s before the rendered ones popped in, longer
+  // on a ROG Ally): the frames drawn under it note when one last wanted a
+  // sprite that wasn't loaded and decoded yet (ArtLoad.frame, render_core.js),
+  // and six frames in a row and 400 ms have to pass with none wanted, since
+  // a sprite arriving can make the next frame ask for more, and the building
+  // bitmaps re-bake from the sprites that came in (BuildingSpriteCache, at
+  // most every 150 ms). A machine that never gets there lifts at 20 s.
   function done() {
     if (!el || !el.classList.contains('on')) { try { sessionStorage.removeItem(KEY); } catch (_e) {} return; }
     setStage(3);
     const t0 = performance.now();
-    let last = t0, good = 0, n = 0;
+    let last = t0, good = 0, n = 0, artIn = 0;
+    const AL = typeof ArtLoad !== 'undefined' && ArtLoad.frame ? ArtLoad : null;
     const step = (t) => {
       const dt = t - last; last = t; n++;
       good = dt < 150 ? good + 1 : 0;
-      if ((n > 2 && good >= 3) || t - t0 > 6000) { hide(); return; }
+      artIn = !AL || performance.now() - AL.needAt > 400 ? artIn + 1 : 0;
+      const settled = n > 2 && good >= 3 && artIn >= 6;
+      if (settled || t - t0 > 20000 || (artIn >= 6 && t - t0 > 6000)) { hide(); return; }
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
