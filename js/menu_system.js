@@ -386,21 +386,33 @@ const MenuSystem = (() => {
     showToast('Save exported ✓', '#50e890', '#001a08', '#003018');
   }
 
-  // Exports whatever slot is currently active in-game (used from the pause menu).
-  function exportCurrentGame() {
+  // Exports the world as it is right now (used from the pause menu). A bare
+  // save() writes the world's Quicksave file, which is usually NOT the slot
+  // the world was loaded from, so the file exported is the one that save just
+  // wrote. Exporting getCurrentSlot() instead handed the player whatever file
+  // they had loaded, minutes or hours out of date. readSlotText reads a save
+  // folder file too; exportSlotRaw only knew browser storage, so on desktop
+  // Export found nothing at all.
+  async function exportCurrentGame() {
     if (Difficulty.permadeath()) { showToast('☠ Permadeath world: saves can\'t be exported', '#ff8a70', '#180600', '#602010'); return; }
-    SaveSystem.save();
-    const id = SaveSystem.getCurrentSlot();
+    const saved = SaveSystem.save();
+    const id = saved ? (SaveSystem.getQuickSlot() || SaveSystem.getCurrentSlot()) : SaveSystem.getCurrentSlot();
     if (!id) { showToast('No save data to export', '#ff4444', '#0a0000', '#3a0000'); return; }
-    downloadSlotRaw(SaveSystem.exportSlotRaw(id), { cityName: CityInfo.getCityName() });
+    try { await SaveSystem.flushNow(); } catch (_e) {}
+    let raw = null;
+    try { raw = await SaveSystem.readSlotText(id); } catch (_e) {}
+    if (!saved && raw) showToast('Could not save first: exported your last save instead', '#ffd060', '#1a1400', '#5a4400');
+    downloadSlotRaw(raw, { cityName: CityInfo.getCityName() });
   }
 
   // Exports a specific slot from the main menu's slot list, without touching
   // the live game (there may not even be one running).
-  function exportSlotFromMenu(id) {
+  async function exportSlotFromMenu(id) {
     const meta = SaveSystem.listSlots().find(s => s.id === id);
     if (meta && meta.permadeath) { showToast('☠ Permadeath world: saves can\'t be exported', '#ff8a70', '#180600', '#602010'); return; }
-    downloadSlotRaw(SaveSystem.exportSlotRaw(id), meta);
+    let raw = null;
+    try { raw = await SaveSystem.readSlotText(id); } catch (_e) {}
+    downloadSlotRaw(raw, meta);
   }
 
   // An import that has to be opened on a different map size is carried across
