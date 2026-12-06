@@ -47,6 +47,19 @@ const ZoneRequestSystem = (() => {
   };
   const SCHEDULE_MIN  = 60;   // s after threshold met before request can fire
   const SCHEDULE_RAND = 60;   // + random 0..this
+  // Later items wait much longer, each zone its own random time, so towers
+  // and hubs are asked for here and there over the next hour rather than by
+  // every zone in turn the moment they unlock (Pierce, 2026-12-06).
+  // [min, rand] seconds.
+  const SCHEDULE_FOR_TYPE = {
+    [T.CELLTOWER]: [900, 2700],    // 15-60 min
+    [T.FIBERHUB]:  [900, 2700],
+    [T.EVCHARGER]: [300, 900],     // 5-20 min
+  };
+  function scheduleDelay(itemType) {
+    const s = SCHEDULE_FOR_TYPE[itemType];
+    return s ? s[0] + Math.random() * s[1] : SCHEDULE_MIN + Math.random() * SCHEDULE_RAND;
+  }
   // Each zone+type counts down on its own, so a zone that qualifies for
   // several items at once used to ask for them back to back. A new request
   // also waits until GAP_MIN..GAP_MIN+GAP_RAND s after the last one fired
@@ -396,13 +409,15 @@ const ZoneRequestSystem = (() => {
             const sig = `${zoneKey}:${zoneSig(rect)}:${itemType}`;
             let s = scheduled.get(sig);
             if (s === undefined) {
-              s = SCHEDULE_MIN + Math.random() * SCHEDULE_RAND;
+              s = scheduleDelay(itemType);
               scheduled.set(sig, s);
             }
             s -= scanDt;
             if (s > 0) { scheduled.set(sig, s); continue; }
-            // Due, but too soon after the last request: hold until the gap is up.
-            if (_gapLeft > 0) { scheduled.set(sig, 0); continue; }
+            // Due, but too soon after the last request: wait a fresh random
+            // while. Holding at 0 lined every due zone up to ask one after
+            // another the moment the gap opened.
+            if (_gapLeft > 0) { scheduled.set(sig, 60 + Math.random() * 300); continue; }
 
             // Fire, at a spot it can actually be built on. A zone boxed in
             // on every side asks again in a while rather than ask for

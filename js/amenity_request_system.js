@@ -10,6 +10,8 @@ const AmenityRequestSystem = (() => {
   const REQUESTABLE = [T.LAMP, T.CAMERA];
 
   let lastRequestFiredAt = 0;  // elapsed seconds since last amenity request fired
+  let nextGap = 0;              // how long after it the next may fire (rolled each time)
+  let lastType = null;          // what the last request asked for
   let elapsedTime = 0;          // total elapsed game time
   let totalFulfilled = 0;       // total amenity requests fulfilled
 
@@ -17,19 +19,34 @@ const AmenityRequestSystem = (() => {
     return REQUESTABLE.some(t => Progression.isUnlocked(t));
   }
 
+  // Is there already an amenity of `type` beside building e?
+  function hasNearby(type, e) {
+    for (const nb of EntityRegistry.getByType(type)) {
+      if (distFootprintToEntity(nb.col, nb.row, nb.width || 1, nb.height || 1, e) <= FULFIL_RADIUS) return true;
+    }
+    return false;
+  }
+
+  // What building e asks for: only something it doesn't already have beside
+  // it, and leaning away from whatever the last request was, so the asks
+  // don't all come out the same (Pierce, 2026-12-06). null when it has
+  // everything that is unlocked.
   function pickRequestType(entity) {
     const isComInd = entity && (entity.type === T.COMMERCIAL || entity.isIndustrial || entity.type === T.INDUSTRIAL);
-    const available = REQUESTABLE.filter(t => Progression.isUnlocked(t));
+    const available = REQUESTABLE.filter(t => Progression.isUnlocked(t) && !hasNearby(t, entity));
     if (!available.length) return null;
     // Commercial/industrial buildings request cameras much more often;
     // residential keeps the original 2x camera weighting.
     const cameraWeight = isComInd ? 6 : 2;
-    const pool = [];
-    for (const t of available) {
-      pool.push(t);
-      if (t === T.CAMERA) for (let i = 1; i < cameraWeight; i++) pool.push(t);
-    }
-    return pool[Math.floor(Math.random() * pool.length)];
+    let total = 0;
+    const w = available.map(t => {
+      let x = t === T.CAMERA ? cameraWeight : 1;
+      if (t === lastType && available.length > 1) x /= 3;
+      total += x; return x;
+    });
+    let r = Math.random() * total;
+    for (let i = 0; i < available.length; i++) { if ((r -= w[i]) < 0) return available[i]; }
+    return available[available.length - 1];
   }
 
   // Wording for the notification cards, keyed by what was actually asked for.
@@ -45,8 +62,26 @@ const AmenityRequestSystem = (() => {
   // diagonal neighbour is 1 away too): 1 = the ring of tiles touching it.
   const FULFIL_RADIUS  = 1;
   const MAX_ACTIVE     = 1;    // max 1 active amenity request at a time
-  const MIN_GLOBAL_GAP = 444;  // minimum ~7.4 min between any two requests firing (46% slower)
-  const GAP_SCALE_PER_CUSTOMER = 60; // each customer building beyond the first 5 stretches the global gap by this many seconds, so requests don't bunch up as the city grows
+  // Time between any two requests: random each time, GAP_MIN..GAP_MIN+GAP_RAND.
+  // It used to grow a minute for every customer building past 5 with no cap,
+  // so a big city went hours without one (Pierce, 2026-12-06).
+  const GAP_MIN  = 360;        // 6 min
+  const GAP_RAND = 540;        // + 0..9 min
+  // A building asks once, then again after REASK_MIN..+REASK_RAND, for what
+  // it still lacks, until it has both a lamp and a camera beside it.
+  const REASK_MIN  = 2400;     // 40 min
+  const REASK_RAND = 4800;     // + 0..80 min
+  const rollGap = () => GAP_MIN + Math.random() * GAP_RAND;
+  // A request closed (answered, expired, or already covered): ask again later,
+  // or never if there is nothing left it could ask for.
+  function settle(e) {
+    e._amenityType = undefined;
+    if (!REQUESTABLE.some(t => Progression.isUnlocked(t) && !hasNearby(t, e))
+        && REQUESTABLE.every(t => Progression.isUnlocked(t))) { e._amenityDone = true; return; }
+    e._amenityDone = false;
+    e._amenityRequested = false;
+    e._amenityDelay = REASK_MIN + Math.random() * REASK_RAND;
+  }
 
   // Min distance from any tile of a w×h footprint at (col,row) to any tile of
   // entity e. Multi-tile amenities count as near a house when any part of
@@ -69,6 +104,51 @@ const AmenityRequestSystem = (() => {
       for (let dc = 0; dc < ew; dc++)
         minD = Math.min(minD, Math.max(Math.abs(col - (e.col+dc)), Math.abs(row - (e.row+dr))));
     return minD;
+  }
+
+  // Fire building e's request now. False when a lamp / camera beside it
+  // already covers it (settled quietly, no card).
+  function _fire(e) {
+    // Only something it doesn't already have beside it (pickRequestType).
+    const reqType = pickRequestType(e);
+    if (!reqType) { settle(e); return false; }
+    e._amenityRequested = true;
+    e._amenityType = reqType;
+    lastType = reqType;
+    {
+      requests.push({
+        entity: e,
+        amenityType: reqType,
+        timer: 0,
+        penaltyActive: false,
+        fulfilled: false,
+        expired: false,
+      });
+      const name      = e.businessName || e.def?.label || 'A resident';
+      const amenLabel = amenityLabel(reqType);
+      const _jumpToEntity = () => {
+        // The building is in the player's own city: from a contract
+        // site, go home first (a no-op when already there).
+        if (typeof ContractSystem !== 'undefined') ContractSystem.returnHome();
+        const wx = (e.col + (e.width  || 1) * 0.5) * TILE;
+        const wy = (e.row + (e.height || 1) * 0.5) * TILE;
+        Camera.recentreOn(wx, wy);
+        SFX.click();
+      };
+      try { SFX.amenityRequest?.(); } catch (_e) {}
+      const _newReq = requests[requests.length - 1];
+      _newReq.jumpToEntity = _jumpToEntity;
+      _newReq.notifId = NotificationStack.push({
+        icon: reqType === T.CAMERA ? '📷' : '💡',
+        title: name,
+        message: `Wants a ${amenLabel} nearby; click to jump there`,
+        color: '#f0c040',
+        border: '#604010',
+        onClick: _jumpToEntity,
+        glow: true,
+      });
+    }
+    return true;
   }
 
   return {
@@ -98,12 +178,16 @@ const AmenityRequestSystem = (() => {
       // (was a full ROWS×COLS grid scan every tick — swapped to EntityRegistry
       // so cost scales with # of customer buildings, not map size)
       const lampUnlocked = isAnyRequestableUnlocked();
-      let customerCount = 0;
-      for (const custType of CUSTOMER_TYPES) customerCount += EntityRegistry.getByType(custType).size;
-      const minGlobalGap = MIN_GLOBAL_GAP + Math.max(0, customerCount - 5) * GAP_SCALE_PER_CUSTOMER;
+      if (!nextGap) nextGap = rollGap();
+      const ready = [];   // buildings whose wait is up, asking this tick
       for (const custType of CUSTOMER_TYPES) {
         for (const e of EntityRegistry.getByType(custType)) {
-          if (e._amenityDone) continue;
+          if (e._amenityDone) {
+            // Saved under the old ask-once rule: once, see whether it still
+            // lacks something, and if so let it ask again in a while.
+            if (e._amenityRecheck && lampUnlocked) { e._amenityRecheck = false; settle(e); }
+            if (e._amenityDone) continue;
+          }
 
           if (e._amenityRequested === undefined && lampUnlocked) {
             e._amenityRequested = false;
@@ -137,62 +221,24 @@ const AmenityRequestSystem = (() => {
           if (e._amenityRequested !== false) continue;
 
           e._amenityDelay -= dt;
-          if (e._amenityDelay <= 0) {
-            // Enforce global cap and minimum gap between requests
-            const activeCount = requests.filter(r => !r.fulfilled && !r.expired).length;
-            if (activeCount >= MAX_ACTIVE) { e._amenityDelay = 60; continue; }
-            if (elapsedTime - lastRequestFiredAt < minGlobalGap) { e._amenityDelay = 30; continue; }
-            lastRequestFiredAt = elapsedTime;
-            e._amenityRequested = true;
-            // Check if qualifying amenity already exists nearby
-            const reqType = pickRequestType(e) || T.LAMP;
-            e._amenityType = reqType;
-            // Was a full ROWS×COLS scan — reqType is always T.LAMP or T.CAMERA,
-            // so EntityRegistry.getByType gives us just those few candidates.
-            let alreadyFulfilled = false;
-            for (const nb of EntityRegistry.getByType(reqType)) {
-              if (distFootprintToEntity(nb.col, nb.row, nb.width || 1, nb.height || 1, e) <= FULFIL_RADIUS) { alreadyFulfilled = true; break; }
-            }
-            if (alreadyFulfilled) {
-              e._amenityDone = true;
-              e.satisfaction = Math.min(100, e.satisfaction + FULFIL_BOOST);
-            } else {
-              requests.push({
-                entity: e,
-                amenityType: reqType,
-                timer: 0,
-                penaltyActive: false,
-                fulfilled: false,
-                expired: false,
-              });
-              const name      = e.businessName || e.def?.label || 'A resident';
-              const amenLabel = amenityLabel(reqType);
-              const _jumpToEntity = () => {
-                // The building is in the player's own city: from a contract
-                // site, go home first (a no-op when already there).
-                if (typeof ContractSystem !== 'undefined') ContractSystem.returnHome();
-                const wx = (e.col + (e.width  || 1) * 0.5) * TILE;
-                const wy = (e.row + (e.height || 1) * 0.5) * TILE;
-                Camera.recentreOn(wx, wy);
-                SFX.click();
-              };
-              try { SFX.amenityRequest?.(); } catch (_e) {}
-              const _newReq = requests[requests.length - 1];
-              _newReq.jumpToEntity = _jumpToEntity;
-              _newReq.notifId = NotificationStack.push({
-                icon: reqType === T.CAMERA ? '📷' : '💡',
-                title: name,
-                message: `Wants a ${amenLabel} nearby; click to jump there`,
-                color: '#f0c040',
-                border: '#604010',
-                onClick: _jumpToEntity,
-                glow: true,
-              });
-            }
-          }
+          if (e._amenityDelay <= 0) ready.push(e);
         }
       }
 
+      // Who asks next. This used to fire for the first ready building the
+      // loop above met, and it walks houses before shops and industry: in
+      // any town with a few houses one was always ready, so commercial and
+      // industrial buildings never got to ask (Pierce, 2026-12-06). Now a
+      // ready building is picked at random from all of them. One whose ask
+      // is already covered by a lamp / camera beside it is settled quietly
+      // and the next one is tried, instead of using up the gap with no card.
+      const activeCount = requests.filter(r => !r.fulfilled && !r.expired).length;
+      if (ready.length && activeCount < MAX_ACTIVE && elapsedTime - lastRequestFiredAt >= nextGap) {
+        while (ready.length) {
+          const e = ready.splice(Math.floor(Math.random() * ready.length), 1)[0];
+          if (_fire(e)) { lastRequestFiredAt = elapsedTime; nextGap = rollGap(); break; }
+        }
+      }
       // Tick active requests
       for (let i = requests.length - 1; i >= 0; i--) {
         const req = requests[i];
@@ -234,7 +280,7 @@ const AmenityRequestSystem = (() => {
         if (req.timer >= TOTAL_TTL) {
           req.expired = true;
           req.entity.satisfaction = Math.max(0, req.entity.satisfaction - EXPIRY_HIT);
-          req.entity._amenityDone = true;
+          settle(req.entity);          // it still wants one: asks again later
           if (req.notifId) NotificationStack.dismiss(req.notifId);
           requests.splice(i, 1);
         }
@@ -250,7 +296,7 @@ const AmenityRequestSystem = (() => {
         if (req.amenityType !== type) continue;
         if (distFootprintToEntity(col, row, w, h, req.entity) <= FULFIL_RADIUS) {
           req.fulfilled = true;
-          req.entity._amenityDone = true;
+          settle(req.entity);          // later it may ask for what it still lacks
           // Which amenity answered it, so only this property thanks that one
           // (CitizenChatter's "the {name} we asked for" lines). Not saved: the
           // news it feeds lasts a game day or so.
@@ -297,6 +343,7 @@ const AmenityRequestSystem = (() => {
       if (data._amenityRequested !== undefined) entity._amenityRequested = data._amenityRequested;
       if (data._amenityDelay     !== undefined) entity._amenityDelay     = data._amenityDelay;
       if (data._amenityDone      !== undefined) entity._amenityDone      = data._amenityDone;
+      if (entity._amenityDone) entity._amenityRecheck = true;   // see tick()
       if (data._amenityType      !== undefined) entity._amenityType      = data._amenityType;
       // Legacy per-property EV flags from older saves are ignored — chargers
       // are zone-requested now (ZoneRequestSystem).
