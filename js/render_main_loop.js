@@ -2764,6 +2764,8 @@ RenderSystem.render = function (t, inputState) {
 
       // 5b0a. A building site's handover dust, over the finished building.
       ConstructionSystem.renderFinishFx(ctx, t);
+      // Move-ins over the houses, so the front path doesn't cover the movers (zone_moments.js).
+      if (typeof ZoneMoments !== 'undefined' && ZoneMoments.renderOver) ZoneMoments.renderOver(ctx);
 
       // 5b1. Drone network outline, only while a port's panel is open — a
       // permanent 220-tile square per port would be map clutter in a city
