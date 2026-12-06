@@ -9994,7 +9994,13 @@ function _indDdArt(e, px, py, t, L, base) {
   if (open && night) _indGlowAt(F, (L.case[0] + L.case[1]) / 2, L.case[2], 0.9, 2.0, '255,190,150', 0.35);
   // sprinkles orbiting the turning ring; brushes sparking in a rush
   { const [cx, y, cz, R, r] = L.ring, spin = on ? t * (rush ? 3.2 : open ? 0.8 : 0.25) : 0, cols = ['#fff066', '#66d8ff', '#ffffff', '#7ee07e', '#ff6a4a'];
-    for (let k = 0; k < 22; k++) { const a = spin + k / 22 * Math.PI * 2, rr = R + ((k * 7) % 5 - 2) / 5 * r, [sx, sy] = P(cx + Math.cos(a) * rr, y, cz + Math.sin(a) * rr);
+    // Each sprinkle sits on the icing's curved face, not on one flat plane in
+    // front of it: off the tube's crest the surface curves back, and a plane
+    // left the edge sprinkles floating in front, where the top-down view
+    // dropped them below the doughnut (Pierce). The icing tube: centre 0.6
+    // behind y (the crest), radius 0.58 (build_dd in render_industrial.py).
+    for (let k = 0; k < 22; k++) { const a = spin + k / 22 * Math.PI * 2, d = ((k * 7) % 5 - 2) / 5 * r * 0.8, rr = R + d,
+      sy_ = y + 0.6 - Math.sqrt(Math.max(0, 0.58 * 0.58 - d * d)) - 0.01, [sx, sy] = P(cx + Math.cos(a) * rr, sy_, cz + Math.sin(a) * rr);
       ctx.save(); ctx.translate(sx, sy); ctx.rotate(a * 1.7 + k); ctx.fillStyle = cols[k % 5]; ctx.fillRect(-0.09 * M, -0.03 * M, 0.18 * M, 0.06 * M); ctx.restore(); }
     if (on && (night || rush)) { const [ox, oy] = P(cx, y, cz); ctx.strokeStyle = `rgba(255,110,190,${open ? 0.9 : 0.35})`; ctx.lineWidth = 0.07 * M;
       ctx.beginPath(); ctx.ellipse(ox, oy, (R + r + 0.05) * M, (R + r + 0.05) * TN * M, 0, 0, Math.PI * 2); ctx.stroke(); if (night) _indGlowAt(F, cx, y, cz, 3.0, '255,110,190', rush ? 0.42 : 0.26); }

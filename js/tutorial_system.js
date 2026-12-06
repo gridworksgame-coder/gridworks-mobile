@@ -331,8 +331,8 @@ const TutorialSystem = (() => {
           // Names what actually knocked the wire out (weather_events.js
           // _markFault, lightning fire): it used to blame a storm every time,
           // even for a fault in fog, a heat wave or a dead calm.
-          text: () => _wireFaultCause() + "\n\nClick the red cable and hit Repair Cable, or Repair All Faults to fix them all.",
-          more: () => _wireFaultCause() + "\n\nClick the red faulted cable and hit Repair Cable, or click any cable and use Repair All Faults to fix every broken cable at once.\n\nRepairs cost money per cable, 25% less with a Monitoring Station.",
+          text: () => _wireFaultCause() + "\n\n" + "Click the red cable. Repair Cable sends a paid crew (it stays down until they arrive), or Fix manually to splice it yourself: it's back at once and costs up to half as much.",
+          more: () => _wireFaultCause() + "\n\n" + "Click the red faulted cable and pick one:\n\nREPAIR CABLE sends a crew. You pay now and the cable stays down, with everything past it dark, until they arrive (under an hour of game time). Repair All Faults sends one to every broken cable.\n\nFIX MANUALLY opens the splice: join each strand to the same colour on the other side before the clock runs out. The cable is back at once, and a good splice takes up to half off the bill.\n\nRepairs cost more as your income grows, and 25% less with a Monitoring Station.",
           subject: [T.WIRE],
           manual: true,
           highlightWorld: () => _findFirstFaultedWire(),

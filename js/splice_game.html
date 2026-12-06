@@ -352,6 +352,25 @@ if (EMBED) {
 const toGame = msg => { if (EMBED) try { parent.postMessage(Object.assign({ gwSplice: '' }, msg), '*'); } catch {} };
 const closeToGame = () => toGame({ gwSplice: 'close' });
 // The game answers 'next' with the next cable of a run.
+// A controller: the game's virtual cursor lives in the parent page, which
+// can't dispatch into this frame, so it posts each mouse event and key here
+// (gamepad_input.js) and they are replayed on what is under the point.
+if (EMBED) addEventListener('message', ev => {
+  const d = ev.data;
+  if (ev.source !== parent || !d || !d.gwPad) return;
+  if (d.gwPad === 'key') {
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent(d.type, { key: d.key, code: d.key, bubbles: true, cancelable: true }));
+    return;
+  }
+  const el = document.elementFromPoint(d.x, d.y) || document.body;
+  const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: d.x, clientY: d.y, screenX: d.x, screenY: d.y, button: d.button || 0, buttons: d.buttons || 0 };
+  // Pointer capture doesn't hold for replayed events, so a drag keeps going
+  // to the canvas it started on.
+  const tgt = d.type.startsWith('pointer') && G.drag ? cv : el;
+  if (d.type.startsWith('pointer')) tgt.dispatchEvent(new PointerEvent(d.type, { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+  else if (d.type === 'wheel') tgt.dispatchEvent(new WheelEvent(d.type, { ...init, deltaX: d.deltaX, deltaY: d.deltaY }));
+  else tgt.dispatchEvent(new MouseEvent(d.type, init));
+});
 if (EMBED) addEventListener('message', ev => {
   const d = ev.data;
   if (ev.source !== parent || !d || d.gwSplice !== 'load') return;

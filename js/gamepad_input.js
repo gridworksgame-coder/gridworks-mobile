@@ -219,6 +219,14 @@ const GamepadInput = (() => {
       clientX: cx, clientY: cy, screenX: cx, screenY: cy,
       button, buttons: heldMouse, shiftKey: shiftHeld, ...extra,
     };
+    // An embedded page (the cable splice mini-game) can't be reached by
+    // events dispatched out here: hand it the event, in its own coordinates,
+    // and it replays it on whatever is under that point (splice_game.html).
+    if (target.tagName === 'IFRAME' && target.contentWindow) {
+      const r = target.getBoundingClientRect();
+      try { target.contentWindow.postMessage({ gwPad: 'mouse', type, x: cx - r.left, y: cy - r.top, button, buttons: heldMouse, deltaX: extra.deltaX || 0, deltaY: extra.deltaY || 0 }, '*'); } catch (_e) {}
+      return;
+    }
     if (type.startsWith('pointer')) {
       target.dispatchEvent(new PointerEvent(type, { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
     } else if (type === 'wheel') {
@@ -231,6 +239,10 @@ const GamepadInput = (() => {
                       ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight' };
   function key(type, k) {
     const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+    if (target.tagName === 'IFRAME' && target.contentWindow) {   // see mouse(): the frame replays it
+      try { target.contentWindow.postMessage({ gwPad: 'key', type, key: k }, '*'); } catch (_e) {}
+      return;
+    }
     target.dispatchEvent(new KeyboardEvent(type, {
       key: k, code: KEY_CODES[k] || (/^\d$/.test(k) ? 'Digit' + k : ''), shiftKey: shiftHeld, bubbles: true, cancelable: true, composed: true,
     }));

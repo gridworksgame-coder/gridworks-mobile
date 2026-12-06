@@ -3830,43 +3830,8 @@ RenderSplit.register(T.BEACON, {
   },
 });
 
-// ── Amenity feed ──────────────────────────────────────────────────────
-// Street lamps and security cameras draw from a cable beside them without a
-// connection of their own, so the cable runs past them (_wireSkipsNeighbour).
-// A thin service lead runs from that cable's hub to the foot of the post, so
-// you can see where the power comes from (Pierce). (bx, by): the post's foot.
-function _amenityFeed(e, bx, by) {
-  if (e.col === undefined || Camera.zoom <= 0.35 || typeof GridManager === 'undefined') return;
-  let n = null, dc = 0, dr = 0;
-  for (const [c, r] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
-    const m = GridManager.getEntity(e.col + c, e.row + r);
-    if (m && (m.type === T.WIRE || m.type === T.POLE)) { n = m; dc = c; dr = r; break; }
-  }
-  if (!n) return;
-  const ncx = (n.col + 0.5) * TILE, ncy = (n.row + 0.5) * TILE;
-  const path = new Path2D();
-  path.moveTo(ncx, ncy);
-  if (dc) { path.lineTo(bx - dc * 3, ncy); path.quadraticCurveTo(bx, ncy, bx, ncy + Math.sign(by - ncy) * 3); }
-  else    { path.lineTo(ncx, by - dr * 3);  path.quadraticCurveTo(ncx, by, ncx + Math.sign(bx - ncx) * 3, by); }
-  path.lineTo(bx, by);
-  const W = WIRE_THIN, live = !!e.powered && !!n.powered;
-  ctx.save();
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  if (Camera.zoom > 0.5) { ctx.save(); ctx.translate(1.6, 2.4); ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 2.6 * W; ctx.stroke(path); ctx.restore(); }
-  ctx.strokeStyle = '#121518'; ctx.lineWidth = 2.4 * W; ctx.stroke(path);
-  ctx.strokeStyle = 'rgba(220,228,236,0.22)'; ctx.lineWidth = 0.7 * W;
-  ctx.save(); ctx.translate(-0.5 * W, -0.6 * W); ctx.stroke(path); ctx.restore();
-  if (live && Camera.zoom > 0.5) {
-    ctx.setLineDash([1.5, 8]); ctx.lineDashOffset = -((typeof performance !== 'undefined' ? performance.now() : 0) / 1000 * 14);
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.7 * W; ctx.stroke(path);
-    ctx.setLineDash([]);
-  }
-  ctx.restore();
-}
-
 function renderCamera(e, px, py, t) {
     const _amC = _amOK(e, 'cam', 1, 1, ['am_cam', 'am_camh_0']);
-    { const b = _amC ? _anFrame(e, px, py).P(0, 0, 0) : [px + TILE * 0.5, py + TILE * 0.86]; _amenityFeed(e, b[0], b[1]); }
     if (_amC) return _amCam(e, px, py, t);
     // Security Camera — a steel CCTV pole on a bolted base plate with a
     // junction box and CCTV warning plate, and a bracket arm carrying a
@@ -4306,7 +4271,6 @@ function _renderEVChargerPost(e, px, py, t) {
 
 function renderLamp(e, px, py, t) {
     const _amL = _amOK(e, 'lamp', 1, 1, ['am_lamp']);
-    { const b = _amL ? _anFrame(e, px, py).P(0, 0, 0) : [px + TILE * 0.5, py + TILE * 0.86]; _amenityFeed(e, b[0], b[1]); }
     if (_amL) return _amLamp(e, px, py, t);
     // Street Light — a galvanised steel pole on a bolted base plate, with a
     // curved mast arm carrying a cobra-head luminaire and its photocell. It
