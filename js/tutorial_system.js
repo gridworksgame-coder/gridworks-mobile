@@ -222,8 +222,8 @@ const TutorialSystem = (() => {
           // player reading about a board they cannot open. Dismissable, so a
           // player who wants no contract work can close it for good.
           dismissable: true,
-          text: "Companies around the world pay contractors to build power. That\'s you.\n\nUnlock and place a Communications Beacon to hear from them. It\'s expensive and always draws power.",
-          more: "Companies around the world will pay a contractor to build generation, run lines and restore supply. That contractor is you.\n\nUnlock a Communications Beacon at a Research Station and place it to hear from them. It\'s expensive and draws power constantly, so make it pay.",
+          text: "Companies around the world will offer you contracts to build power for them.\n\nUnlock and place a Communications Beacon to hear from them. It\'s expensive and always draws power.",
+          more: "Companies around the world will offer you contracts to build generation, run lines and restore supply for them.\n\nUnlock a Communications Beacon at a Research Station and place it to hear from them. It\'s expensive and draws power constantly, so make it pay.",
           subject: [T.BEACON],
           highlight: T.BEACON,
           check: () => EntityRegistry.getByType(T.BEACON).size > 0,
@@ -231,8 +231,8 @@ const TutorialSystem = (() => {
         {
           // Shown once the beacon exists. Dismissed with Continue, since
           // it is the player's to read at their own pace.
-          text: "Click your beacon and choose OPEN CONTRACT BOARD. Each offer lists the client, site, scope and pay.\n\nMost clients fund the equipment up front. FIXED BID jobs don\'t: you pay, and are repaid with a bigger margin.",
-          more: "Click your beacon and choose OPEN CONTRACT BOARD.\n\nEach offer lists client, site, scope and pay. Most clients fund the equipment up front: build under budget and keep the difference, plus your margin, paid on sign-off.\n\nFIXED BID jobs pay no advance: you buy the kit and are repaid with a bigger margin on sign-off, so make sure you can afford it.\n\nOffers expire after a few days. The board holds ten, you can run three at once, and accepting takes you to the site.",
+          text: "Click your beacon and choose SEARCH FOR AVAILABLE CONTRACTS. In about a day it turns up one to five offers on its CONTRACT BOARD.\n\nMost clients fund the equipment up front. FIXED BID jobs don't: you pay, and are repaid with a bigger margin.",
+          more: "Click your beacon and choose SEARCH FOR AVAILABLE CONTRACTS. The search draws 12 kW (3 kW on standby) and finds one to five offers, usually two or three, in about a day. They wait on the beacon's CONTRACT BOARD.\n\nEach offer lists client, site, scope and pay. Most clients fund the equipment up front: build under budget and keep the difference, plus your margin, paid on sign-off.\n\nFIXED BID jobs pay no advance: you buy the kit and are repaid with a bigger margin on sign-off, so make sure you can afford it.\n\nOffers expire after a few days. The board holds ten, you can run three at once, and accepting takes you to the site.",
           subject: [T.BEACON],
           manual: true,
         },
@@ -242,8 +242,8 @@ const TutorialSystem = (() => {
           // they are still standing at home. Dismissable rather than
           // manual: its Continue closes the card but leaves the sequence
           // parked here until the player actually reaches a site.
-          text: "Open your beacon and run a sweep to find work. It takes about a day and turns up one to five offers.",
-          more: "Work doesn\'t come to you: open your beacon and run a sweep. It draws 12 kW while searching (3 kW on standby) and finds one to five offers, usually two or three, in about a day.",
+          text: "When your search turns up offers, click your beacon and choose OPEN CONTRACT BOARD. Accept one to travel to its site.",
+          more: "Work doesn't come to you: the beacon has to search for it. Once offers come in (about a day), click your beacon and choose OPEN CONTRACT BOARD, then accept one to travel to its site. No luck? Search again.",
           subject: [T.BEACON],
           dismissable: true,
           check: () => typeof ContractSystem !== 'undefined' && ContractSystem.isAtSite(),

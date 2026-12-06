@@ -326,8 +326,19 @@ const WireReach = (() => {
   }
   // Just the straight-in depth, for a caller with no use for the turn.
   const depth = (n, sx, sy, dc, dr) => reach(n, sx, sy, dc, dr).d;
+  // Is world point (x, y) on n's solid paint? null until n has been measured
+  // (reach() measures it). Used by service drops to keep their wall clamp on
+  // the building as they lift it up the wall.
+  function solidAt(n, x, y) {
+    const c = _cache.get(n);
+    if (!c || !c.m) return null;
+    const { data, sw, sh, sc, px, py } = c.m;
+    const ix = Math.round((x - px + MARGIN) * sc), iy = Math.round((y - py + MARGIN) * sc);
+    if (ix < 0 || iy < 0 || ix >= sw || iy >= sh) return false;
+    return data[(iy * sw + ix) * 4 + 3] >= SOLID_ALPHA;
+  }
 
-  return { depth, reach };
+  return { depth, reach, solidAt };
 })();
 
 // Sockets queued by renderWire this frame, flat as [x, y, dc, dr, led, ...].
@@ -2320,7 +2331,20 @@ function towerTips(e) {
 // hl: the span is on the hovered wire network, so its conductors get the
 // same pulsing glow as the cables on the ground: light green when live,
 // white otherwise (see _overheadHl).
-function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1, hl = false) {
+// The heaviest load on a span's parts (its poles and any cable strung under
+// it), as a fraction of the network's rating: the same figure the ground
+// cables glow hot on (_wireHeat), so an unprotected line overheats overhead
+// too (Pierce).
+function _spanLoad(ents) {
+  let lp = 0;
+  for (const e of ents) {
+    if (!e || !(e.load > 0)) continue;
+    const thr = e._effectiveThreshold || EntityDefs[T.WIRE].throughput;
+    if (thr > 0) lp = Math.max(lp, e.load / thr);
+  }
+  return Math.min(1, lp);
+}
+function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1, hl = false, loadPct = 0) {
   const zoom = Camera.zoom, lw = Math.max(1.2, 1.0 / zoom) * lwMul, detail = zoom > 0.5;
   const A = [...TA.c.slice(0, TB.c.length), ...TA.g.slice(0, TB.g.length)];
   const B = [...TB.c.slice(0, TA.c.length), ...TB.g.slice(0, TA.g.length)];
@@ -2346,6 +2370,23 @@ function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1, hl = false) {
     }
   }
   ctx.setLineDash([]);
+  // Overheating (load in the at-risk band, 0.8+): the conductors glow hot,
+  // orange into red and pulsing faster the nearer they are to tripping,
+  // like the cables on the ground (renderWirePass).
+  if (live && loadPct >= _WIRE_HOT) {
+    const h = _wireHeat(loadPct), p = 0.5 + 0.5 * Math.sin(t * (4 + 10 * h));
+    const k = Math.min(1, (loadPct - _WIRE_HOT) / 0.15), col = `rgb(255,${Math.round(150 * (1 - k))},0)`;
+    const cond = new Path2D();
+    for (let i = 0; i < nC; i++) {
+      const [x0, y0] = A[i], [x1, y1] = B[i];
+      cond.moveTo(x0, y0); cond.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + sag, x1, y1);
+    }
+    ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = col;
+    if (detail) { ctx.globalAlpha = 0.22 + 0.3 * h * p; ctx.lineWidth = lw * 3.2; ctx.stroke(cond); }
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.45 + 0.4 * h - 0.15 * p * h; ctx.lineWidth = lw * 1.1; ctx.stroke(cond);
+    ctx.restore();
+  }
   if (hl) _overheadHl(A, B, nC, sag, lw, live, t);
 }
 // Network highlight on an overhead line: each conductor (not the earth
@@ -2372,11 +2413,27 @@ const _onHoverNet = (a, b) => _wireHighlightNetId >= 0 && (a.networkId === _wire
 // to about eave height for the building's size. Same states as a span.
 function _drawServiceDrop(a, b, path, at, t, vx0, vx1, vy0, vy1) {
   const [wc, wr, bc, br] = at;
-  const gx = (wc + 0.5 + (bc - wc) * 0.5) * TILE, gy = (wr + 0.5 + (br - wr) * 0.5) * TILE;
+  let gx = (wc + 0.5 + (bc - wc) * 0.5) * TILE, gy = (wr + 0.5 + (br - wr) * 0.5) * TILE;
   const ax = (a.col + (a.width || 1) / 2) * TILE, ay = (a.row + (a.height || 1)) * TILE;
   if (Math.max(ax, gx) < vx0 || Math.min(ax, gx) > vx1 || Math.max(ay, gy) < vy0 || Math.min(ay, gy) - 2 * TILE > vy1) return;
   const size = Math.max(b.width || 1, b.height || 1);
-  const lift = TILE * (0.5 + 0.12 * Math.min(5, size));
+  let lift = TILE * (0.5 + 0.12 * Math.min(5, size));
+  // Onto the building itself, not the plot line: a lot of buildings are
+  // drawn smaller than their footprint (a wind turbine's tower stands well
+  // in from its plot edge), and a drop clamped to a point in the air beside
+  // the model read as not connected (Pierce). Run in to where its art starts
+  // (WireReach, as the ground cables do), then lift up the wall only as far
+  // as there is wall: never off the top of the art.
+  const dc = bc - wc, dr = br - wr;
+  const rc = WireReach.reach(b, gx, gy, dc, dr);
+  if (rc.d || rc.l) {
+    gx += dc * rc.d - dr * rc.l; gy += dr * rc.d + dc * rc.l;
+    if (WireReach.solidAt(b, gx, gy) !== null) {
+      let L = 0;
+      while (L < lift && WireReach.solidAt(b, gx, gy - L - 1)) L++;
+      lift = Math.max(0, L - 2);
+    }
+  } else if (WireReach.solidAt(b, gx, gy) !== null) lift = 0;   // measured and nothing there: stay at the edge
   const tips = towerTips(a).c;
   let tip = tips[0], best = Infinity;
   for (const p of tips) { const dd = Math.abs(p[0] - gx); if (dd < best) { best = dd; tip = p; } }
@@ -2387,7 +2444,7 @@ function _drawServiceDrop(a, b, path, at, t, vx0, vx1, vy0, vy1) {
     if (w.outOfRange) state = 'stranded';
     else if (!w.powered && state === 'live') state = 'dead';
   }
-  _drawOverheadSpan({ c: [tip], g: [] }, { c: [[gx, gy - lift]], g: [] }, [ax, ay, gx, gy], state, t, 0.6, _onHoverNet(a, path[0] || b));
+  _drawOverheadSpan({ c: [tip], g: [] }, { c: [[gx, gy - lift]], g: [] }, [ax, ay, gx, gy], state, t, 0.6, _onHoverNet(a, path[0] || b), _spanLoad([a, ...path]));
   // the clamp on the wall
   if (Camera.zoom > 0.5) { ctx.fillStyle = '#2a2e34'; ctx.beginPath(); ctx.arc(gx, gy - lift, Math.max(1.2, 1.6 / Camera.zoom), 0, Math.PI * 2); ctx.fill(); }
 }
@@ -2409,7 +2466,7 @@ function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
       else if (!w.powered && state === 'live') state = 'dead';
     }
     const poles = (a.type === T.POLE) + (b.type === T.POLE);
-    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, poles === 2 ? 0.7 : 0.85, _onHoverNet(a, b));
+    _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, poles === 2 ? 0.7 : 0.85, _onHoverNet(a, b), _spanLoad([a, b, ...path]));
   }
   ctx.restore();
 }
@@ -3773,8 +3830,44 @@ RenderSplit.register(T.BEACON, {
   },
 });
 
+// ── Amenity feed ──────────────────────────────────────────────────────
+// Street lamps and security cameras draw from a cable beside them without a
+// connection of their own, so the cable runs past them (_wireSkipsNeighbour).
+// A thin service lead runs from that cable's hub to the foot of the post, so
+// you can see where the power comes from (Pierce). (bx, by): the post's foot.
+function _amenityFeed(e, bx, by) {
+  if (e.col === undefined || Camera.zoom <= 0.35 || typeof GridManager === 'undefined') return;
+  let n = null, dc = 0, dr = 0;
+  for (const [c, r] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
+    const m = GridManager.getEntity(e.col + c, e.row + r);
+    if (m && (m.type === T.WIRE || m.type === T.POLE)) { n = m; dc = c; dr = r; break; }
+  }
+  if (!n) return;
+  const ncx = (n.col + 0.5) * TILE, ncy = (n.row + 0.5) * TILE;
+  const path = new Path2D();
+  path.moveTo(ncx, ncy);
+  if (dc) { path.lineTo(bx - dc * 3, ncy); path.quadraticCurveTo(bx, ncy, bx, ncy + Math.sign(by - ncy) * 3); }
+  else    { path.lineTo(ncx, by - dr * 3);  path.quadraticCurveTo(ncx, by, ncx + Math.sign(bx - ncx) * 3, by); }
+  path.lineTo(bx, by);
+  const W = WIRE_THIN, live = !!e.powered && !!n.powered;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (Camera.zoom > 0.5) { ctx.save(); ctx.translate(1.6, 2.4); ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 2.6 * W; ctx.stroke(path); ctx.restore(); }
+  ctx.strokeStyle = '#121518'; ctx.lineWidth = 2.4 * W; ctx.stroke(path);
+  ctx.strokeStyle = 'rgba(220,228,236,0.22)'; ctx.lineWidth = 0.7 * W;
+  ctx.save(); ctx.translate(-0.5 * W, -0.6 * W); ctx.stroke(path); ctx.restore();
+  if (live && Camera.zoom > 0.5) {
+    ctx.setLineDash([1.5, 8]); ctx.lineDashOffset = -((typeof performance !== 'undefined' ? performance.now() : 0) / 1000 * 14);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.7 * W; ctx.stroke(path);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
 function renderCamera(e, px, py, t) {
-    if (_amOK(e, 'cam', 1, 1, ['am_cam', 'am_camh_0'])) return _amCam(e, px, py, t);   // rendered (end of this file)
+    const _amC = _amOK(e, 'cam', 1, 1, ['am_cam', 'am_camh_0']);
+    { const b = _amC ? _anFrame(e, px, py).P(0, 0, 0) : [px + TILE * 0.5, py + TILE * 0.86]; _amenityFeed(e, b[0], b[1]); }
+    if (_amC) return _amCam(e, px, py, t);
     // Security Camera — a steel CCTV pole on a bolted base plate with a
     // junction box and CCTV warning plate, and a bracket arm carrying a
     // bullet camera under its sunshield. Powered, the camera slowly pans
@@ -4212,7 +4305,9 @@ function _renderEVChargerPost(e, px, py, t) {
   }
 
 function renderLamp(e, px, py, t) {
-    if (_amOK(e, 'lamp', 1, 1, ['am_lamp'])) return _amLamp(e, px, py, t);   // rendered (end of this file)
+    const _amL = _amOK(e, 'lamp', 1, 1, ['am_lamp']);
+    { const b = _amL ? _anFrame(e, px, py).P(0, 0, 0) : [px + TILE * 0.5, py + TILE * 0.86]; _amenityFeed(e, b[0], b[1]); }
+    if (_amL) return _amLamp(e, px, py, t);
     // Street Light — a galvanised steel pole on a bolted base plate, with a
     // curved mast arm carrying a cobra-head luminaire and its photocell. It
     // only lights dusk to dawn (DemandCurves) and only when powered; lit, the
