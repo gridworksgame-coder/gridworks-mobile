@@ -158,7 +158,12 @@ function renderCornerStore(e, px, py, W, H, t) {
     const fruit = [['#d83a3a', '#e84a4a'], ['#f09a20', '#f8b040'], ['#5aa040', '#78c050'], ['#f0d040', '#f8e060']];
     for (let c = 0; c < 4; c++) {
       R(9.5 + c * 6.4, 57, 5.8, 3.4, L('#9a7a4a', '#4a3a24', '#221a10'));
-      for (let f = 0; f < 4; f++) dot(10.8 + c * 6.4 + f * 1.3, 56.8 - (f % 2) * 0.6, 0.9, fruit[c][f % 2]);
+      // heaped two deep: a back row peeking over the front, each with a dark rim and a highlight
+      for (let f = 0; f < 7; f++) { const back = f < 3, fx = 10.4 + c * 6.4 + (back ? 0.7 + f * 1.4 : (f - 3) * 1.4), fy = back ? 55.9 : 56.9;
+        dot(fx, fy, 0.85, 'rgba(0,0,0,0.25)');
+        dot(fx, fy - 0.1, 0.75, fruit[c][f % 2]);
+        if (detail) dot(fx - 0.3, fy - 0.4, 0.25, 'rgba(255,255,255,0.55)'); }
+      if (detail && c % 2 === 0) dot(11.4 + c * 6.4, 55.3, 0.4, '#3a8a3a');   // a leaf
     }
   }
   RR(38, 57, 7, 6, 0.8, L('#e8eef2', '#6a6e72', '#2a2c2e'));               // ice chest

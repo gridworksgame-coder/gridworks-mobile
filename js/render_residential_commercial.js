@@ -8820,6 +8820,219 @@ function _indOverImage(key, im, L) {
   (L.platSigns || []).forEach(p => { if (p.length >= 5 && typeof p[3] === 'number' && p[3] > p[0]) cut(X(p[0]), Y(p[1], p[4]), X(p[3]), Y(p[1], p[2]), 2); else if (Array.isArray(p) && p.length === 3) { const [x, y, z] = p; cut(X(x), Y(y, z + 0.5), X(x + 1.5), Y(y, z - 0.1), 2); } });
   _indOverCut.set(key, c); return c;
 }
+// ── Goods: the produced items the live layers move about ──────────────
+// (Pierce, 2026-12-06: the corner shops' produce, the smelter's ingots and
+// every property's moving product were flat dots and squares.) Each painter
+// takes the art frame F ({P, M}) and a position in the art's metres, and
+// draws the item in the sprites' projection: a box shows its front (south)
+// face and, above it, its top; light from the upper left. Below zoom
+// _G_FINE the fine work (labels, straps, rings) is left out.
+const _G_FINE = 0.9;
+function _gRGB(c) {
+  if (Array.isArray(c)) return c;
+  if (c[0] === '#') { const n = parseInt(c.length === 4 ? c.replace(/#(.)(.)(.)/, '$1$1$2$2$3$3') : c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  const m = c.match(/[\d.]+/g); return m ? m.slice(0, 3).map(Number) : [128, 128, 128];
+}
+// c lightened (f > 1) or darkened (f < 1), optional alpha
+function _gc(c, f = 1, a = 1) {
+  const [r, g, b] = _gRGB(c), k = v => Math.max(0, Math.min(255, Math.round(f >= 1 ? v + (255 - v) * (f - 1) : v * f)));
+  return a >= 1 ? `rgb(${k(r)},${k(g)},${k(b)})` : `rgba(${k(r)},${k(g)},${k(b)},${a.toFixed(3)})`;
+}
+const _gFine = () => Camera.zoom > _G_FINE;
+// screen rects of a box (x, y, z: centre of its base; w x d x h)
+function _gFaces(F, x, y, z, w, d, h) {
+  const { P } = F, [ax, ay] = P(x - w / 2, y - d / 2, z + h), [bx, by] = P(x + w / 2, y - d / 2, z), [, ty] = P(x, y + d / 2, z + h);
+  return { x0: ax, x1: bx, fy0: ay, fy1: by, ty0: ty };   // front: x0..x1, fy0..fy1; top: x0..x1, ty0..fy0
+}
+// A plain box: front shaded, top lit, a crisp top edge, a soft contact shadow.
+function _gBox(F, x, y, z, w, d, h, col, o = {}) {
+  const { M } = F, f = _gFaces(F, x, y, z, w, d, h), W = f.x1 - f.x0, a = o.a == null ? 1 : o.a;
+  if (o.shadow !== false && z < 0.6) { ctx.fillStyle = `rgba(0,0,0,${(0.22 * a).toFixed(3)})`; ctx.fillRect(f.x0 + 0.05 * M, f.fy1 - 0.02 * M, W + 0.06 * M, 0.06 * M); }
+  ctx.fillStyle = _gc(col, o.front || 0.8, a); ctx.fillRect(f.x0, f.fy0, W, f.fy1 - f.fy0);
+  ctx.fillStyle = _gc(col, o.top || 1.12, a); ctx.fillRect(f.x0, f.ty0, W, f.fy0 - f.ty0);
+  if (_gFine()) {
+    ctx.fillStyle = _gc(col, 1.35, 0.8 * a); ctx.fillRect(f.x0, f.fy0 - 0.012 * M, W, 0.024 * M);          // lit edge
+    ctx.fillStyle = `rgba(0,0,0,${(0.18 * a).toFixed(3)})`; ctx.fillRect(f.x1 - 0.03 * M, f.ty0, 0.03 * M, f.fy1 - f.ty0);   // shade side
+  }
+  return f;
+}
+// A cardboard carton: tape along the top, a printed label, a darker fold line.
+function _gCarton(F, x, y, z, w, d, h, col = '#c89a62', o = {}) {
+  const { M } = F, f = _gBox(F, x, y, z, w, d, h, col, o), W = f.x1 - f.x0, a = o.a == null ? 1 : o.a;
+  if (!_gFine()) return f;
+  ctx.fillStyle = _gc(col, 0.92, 0.9 * a); ctx.fillRect(f.x0, (f.ty0 + f.fy0) / 2 - 0.01 * M, W, 0.02 * M);  // flap join
+  ctx.fillStyle = `rgba(232,220,190,${(0.85 * a).toFixed(3)})`; ctx.fillRect(f.x0 + W * 0.42, f.ty0, W * 0.16, f.fy0 - f.ty0 + (f.fy1 - f.fy0) * 0.3);   // tape
+  if (o.label !== false) { ctx.fillStyle = o.label || `rgba(245,245,240,${(0.9 * a).toFixed(3)})`; ctx.fillRect(f.x0 + W * 0.12, f.fy0 + (f.fy1 - f.fy0) * 0.45, W * 0.3, (f.fy1 - f.fy0) * 0.32);
+    ctx.fillStyle = `rgba(30,30,30,${(0.5 * a).toFixed(3)})`; ctx.fillRect(f.x0 + W * 0.15, f.fy0 + (f.fy1 - f.fy0) * 0.55, W * 0.22, 0.012 * M); }
+  return f;
+}
+// A wooden pallet; returns the deck height for what sits on it.
+function _gPallet(F, x, y, z, w, d, o = {}) {
+  const { M } = F, h = 0.14, f = _gFaces(F, x, y, z, w, d, h), W = f.x1 - f.x0, a = o.a == null ? 1 : o.a;
+  ctx.fillStyle = `rgba(0,0,0,${(0.2 * a).toFixed(3)})`; ctx.fillRect(f.x0 + 0.05 * M, f.fy1 - 0.02 * M, W + 0.06 * M, 0.06 * M);
+  ctx.fillStyle = `rgba(150,112,66,${a})`; ctx.fillRect(f.x0, f.ty0, W, f.fy0 - f.ty0);                       // deck
+  ctx.fillStyle = `rgba(108,78,44,${a})`; ctx.fillRect(f.x0, f.fy0, W, (f.fy1 - f.fy0) * 0.35);              // top boards' edge
+  for (const u of [0, 0.44, 0.88]) { ctx.fillRect(f.x0 + W * u, f.fy0, W * 0.12, f.fy1 - f.fy0); }            // blocks
+  if (_gFine()) { ctx.fillStyle = `rgba(70,48,24,${(0.6 * a).toFixed(3)})`; for (let k = 1; k < 5; k++) ctx.fillRect(f.x0 + W * k / 5, f.ty0, 0.015 * M, f.fy0 - f.ty0); }
+  return z + h;
+}
+// Cartons stacked on a pallet, shrink-wrapped.
+function _gPalletLoad(F, x, y, z, w, d, h, col = '#c89a62', o = {}) {
+  const zt = _gPallet(F, x, y, z, w, d, o), rows = Math.max(1, Math.round(h / 0.3)), ch = h / rows, a = o.a == null ? 1 : o.a;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < 2; c++) _gCarton(F, x - w / 4 + c * w / 2, y, zt + r * ch, w / 2 - 0.02, d - 0.04, ch - 0.01, r % 2 ? _gc(col, 0.95) : col, { shadow: false, label: c === 0 && r === rows - 1 ? undefined : false, a });
+  if (_gFine() && o.wrap !== false) { const f = _gFaces(F, x, y, zt, w, d, h); const g = ctx.createLinearGradient(f.x0, 0, f.x1, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.3, `rgba(255,255,255,${(0.28 * a).toFixed(3)})`); g.addColorStop(0.45, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(f.x0, f.ty0, f.x1 - f.x0, f.fy1 - f.ty0); }
+}
+// A cast ingot (aluminium, steel): tapered sides, notched, a sheen on top.
+function _gIngot(F, x, y, z, len, col, o = {}) {
+  const { P, M } = F, w = o.w || 0.2, h = o.h || 0.12, a = o.a == null ? 1 : o.a, inset = w * 0.18;
+  const [ax, ay] = P(x - len / 2, y - w / 2, z), [bx] = P(x + len / 2, y - w / 2, z), [, ty] = P(x, y - w / 2 + inset, z + h), [, tby] = P(x, y + w / 2 - inset, z + h), ins = inset * M * 0.8;
+  ctx.fillStyle = `rgba(0,0,0,${(0.2 * a).toFixed(3)})`; ctx.fillRect(ax + 0.04 * M, ay - 0.01 * M, bx - ax + 0.04 * M, 0.05 * M);
+  ctx.fillStyle = _gc(col, 0.78, a); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, ay); ctx.lineTo(bx - ins, ty); ctx.lineTo(ax + ins, ty); ctx.closePath(); ctx.fill();   // sloped front
+  ctx.fillStyle = _gc(col, 1.1, a); ctx.fillRect(ax + ins, tby, bx - ax - 2 * ins, ty - tby);                                      // top
+  if (_gFine()) {
+    ctx.fillStyle = _gc(col, 1.5, 0.7 * a); ctx.fillRect(ax + ins, tby + (ty - tby) * 0.15, (bx - ax - 2 * ins) * 0.6, (ty - tby) * 0.22);   // sheen
+    ctx.fillStyle = _gc(col, 0.6, 0.8 * a); for (const u of [0.33, 0.66]) { const nx = ax + (bx - ax) * u; ctx.beginPath(); ctx.moveTo(nx - 0.03 * M, ty); ctx.lineTo(nx, ay); ctx.lineTo(nx + 0.03 * M, ty); ctx.fill(); }   // notches
+  }
+}
+// A strapped bundle of ingots (rows of ingot ends on the front face).
+function _gIngotBundle(F, x, y, z, w, d, h, col = '#d4dbe1', o = {}) {
+  const { M } = F, f = _gBox(F, x, y, z, w, d, h, col, o), W = f.x1 - f.x0, H = f.fy1 - f.fy0, a = o.a == null ? 1 : o.a;
+  if (!_gFine()) return;
+  const rows = Math.max(2, Math.round(h / 0.1)), cols = Math.max(3, Math.round(w / 0.16));
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {                                        // ingot ends
+    const cx = f.x0 + (c + 0.5 + (r % 2 ? 0.25 : -0.25)) * W / cols, cy = f.fy0 + (r + 0.5) * H / rows;
+    ctx.fillStyle = _gc(col, 0.62, a); ctx.beginPath(); ctx.moveTo(cx - W / cols * 0.4, cy + H / rows * 0.4); ctx.lineTo(cx + W / cols * 0.4, cy + H / rows * 0.4); ctx.lineTo(cx + W / cols * 0.28, cy - H / rows * 0.4); ctx.lineTo(cx - W / cols * 0.28, cy - H / rows * 0.4); ctx.fill(); }
+  for (let r = 1; r < 3; r++) { ctx.fillStyle = _gc(col, 0.95, a); ctx.fillRect(f.x0, f.ty0 + (f.fy0 - f.ty0) * r / 3 - 0.01 * M, W, 0.02 * M); }   // rows on top
+  ctx.fillStyle = `rgba(40,44,50,${(0.85 * a).toFixed(3)})`;                                                // steel straps
+  for (const u of [0.25, 0.75]) ctx.fillRect(f.x0 + W * u - 0.015 * M, f.ty0, 0.03 * M, f.fy1 - f.ty0);
+}
+// An upright steel drum: rounded shading, rolling hoops, lid with bung.
+function _gDrum(F, x, y, z, r, h, col, o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, [ax, ay] = P(x - r, y, z), [bx] = P(x + r, y, z), [, ty] = P(x, y, z + h), rx = (bx - ax) / 2, ry = r * M * 0.5;
+  ctx.fillStyle = `rgba(0,0,0,${(0.22 * a).toFixed(3)})`; ctx.beginPath(); ctx.ellipse((ax + bx) / 2 + 0.05 * M, ay, rx * 1.05, ry, 0, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createLinearGradient(ax, 0, bx, 0); g.addColorStop(0, _gc(col, 1.05, a)); g.addColorStop(0.35, _gc(col, 1.25, a)); g.addColorStop(1, _gc(col, 0.55, a));
+  ctx.fillStyle = g; ctx.fillRect(ax, ty, bx - ax, ay - ty); ctx.beginPath(); ctx.ellipse((ax + bx) / 2, ay, rx, ry, 0, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = _gc(col, 1.0, a); ctx.beginPath(); ctx.ellipse((ax + bx) / 2, ty, rx, ry, 0, 0, Math.PI * 2); ctx.fill();          // lid
+  if (_gFine()) {
+    ctx.strokeStyle = _gc(col, 0.6, a); ctx.lineWidth = 0.025 * M; ctx.beginPath(); ctx.ellipse((ax + bx) / 2, ty, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2); ctx.stroke();
+    for (const u of [0.33, 0.66]) { const yy = ty + (ay - ty) * u; ctx.beginPath(); ctx.ellipse((ax + bx) / 2, yy, rx, ry * 0.5, 0, 0, Math.PI); ctx.stroke(); }   // hoops
+    ctx.fillStyle = _gc(col, 0.5, a); ctx.beginPath(); ctx.arc((ax + bx) / 2 + rx * 0.45, ty, 0.035 * M, 0, Math.PI * 2); ctx.fill();   // bung
+    if (o.label) { ctx.fillStyle = o.label; ctx.fillRect(ax + rx * 0.5, ty + (ay - ty) * 0.4, rx, (ay - ty) * 0.2); }
+  }
+}
+// A bottle standing on a line: body, shoulder, neck, cap, optional label.
+function _gBottle(F, x, y, z, h, col, o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, [sx, sy] = P(x, y, z), [, ty] = P(x, y, z + h), r = (o.r || 0.075) * M, H = sy - ty;
+  ctx.fillStyle = `rgba(0,0,0,${(0.2 * a).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(sx + 0.04 * M, sy, r * 1.1, r * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createLinearGradient(sx - r, 0, sx + r, 0); g.addColorStop(0, _gc(col, 1.0, 0.92 * a)); g.addColorStop(0.3, _gc(col, 1.45, 0.95 * a)); g.addColorStop(1, _gc(col, 0.6, 0.92 * a));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(sx - r, sy); ctx.lineTo(sx - r, sy - H * 0.55); ctx.quadraticCurveTo(sx - r, sy - H * 0.72, sx - r * 0.4, sy - H * 0.78);
+  ctx.lineTo(sx - r * 0.4, ty + H * 0.08); ctx.lineTo(sx + r * 0.4, ty + H * 0.08); ctx.lineTo(sx + r * 0.4, sy - H * 0.78); ctx.quadraticCurveTo(sx + r, sy - H * 0.72, sx + r, sy - H * 0.55); ctx.lineTo(sx + r, sy); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = o.cap ? _gc(o.cap, 1, a) : `rgba(240,90,60,${a})`; ctx.fillRect(sx - r * 0.5, ty, r, H * 0.1);
+  if (o.label && _gFine()) { ctx.fillStyle = typeof o.label === 'string' ? _gc(o.label, 1, 0.9 * a) : `rgba(245,245,240,${(0.9 * a).toFixed(3)})`; ctx.fillRect(sx - r, sy - H * 0.48, 2 * r, H * 0.2); }
+  if (_gFine()) { ctx.fillStyle = `rgba(255,255,255,${(0.5 * a).toFixed(3)})`; ctx.fillRect(sx - r * 0.6, sy - H * 0.52, r * 0.25, H * 0.4); }   // glint
+}
+// A tin can: silver rims, a printed band.
+function _gCan(F, x, y, z, r, h, band = '#c83a32', o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, [sx, sy] = P(x, y, z), [, ty] = P(x, y, z + h), R = r * M;
+  const g = ctx.createLinearGradient(sx - R, 0, sx + R, 0); g.addColorStop(0, `rgba(200,204,210,${a})`); g.addColorStop(0.3, `rgba(245,247,250,${a})`); g.addColorStop(1, `rgba(120,124,130,${a})`);
+  ctx.fillStyle = g; ctx.fillRect(sx - R, ty, 2 * R, sy - ty);
+  if (_gFine()) { const gb = ctx.createLinearGradient(sx - R, 0, sx + R, 0); gb.addColorStop(0, _gc(band, 1.0, a)); gb.addColorStop(0.3, _gc(band, 1.3, a)); gb.addColorStop(1, _gc(band, 0.55, a));
+    ctx.fillStyle = gb; ctx.fillRect(sx - R, ty + (sy - ty) * 0.22, 2 * R, (sy - ty) * 0.56); }
+  ctx.fillStyle = `rgba(225,228,232,${a})`; ctx.beginPath(); ctx.ellipse(sx, ty, R, R * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+  if (_gFine()) { ctx.strokeStyle = `rgba(140,144,150,${a})`; ctx.lineWidth = 0.015 * M; ctx.beginPath(); ctx.ellipse(sx, ty, R * 0.8, R * 0.36, 0, 0, Math.PI * 2); ctx.stroke(); }
+}
+// Fruit and veg heaped in a crate or on a stand: shaded rounds with a
+// highlight, the odd leaf. cols: the produce in it.
+function _gProduce(F, x, y, z, w, d, cols, seed = 0, o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, n = o.n || Math.max(5, Math.round(w * d * 90)), r0 = (o.r || 0.05);
+  const items = [];
+  for (let i = 0; i < n; i++) { const u = _cmFrac(seed * 7.1 + i * 3.7), v = _cmFrac(seed * 3.3 + i * 5.9), px = x + (u - 0.5) * w * 0.9, py = y + (v - 0.5) * d * 0.9;
+    const mound = 1 - Math.min(1, Math.hypot((u - 0.5) * 2, (v - 0.5) * 2)); items.push([px, py, z + r0 + mound * r0 * 1.4, cols[i % cols.length], r0 * (0.85 + 0.3 * _cmFrac(seed + i * 1.3))]); }
+  items.sort((p, q) => q[1] - p[1] || p[2] - q[2]);                                                     // back to front
+  for (const [px, py, pz, c, r] of items) { const [sx, sy] = P(px, py, pz), R = r * M;
+    const g = ctx.createRadialGradient(sx - R * 0.35, sy - R * 0.35, R * 0.1, sx, sy, R); g.addColorStop(0, _gc(c, 1.45, a)); g.addColorStop(0.55, _gc(c, 1, a)); g.addColorStop(1, _gc(c, 0.55, a));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, R, 0, Math.PI * 2); ctx.fill(); }
+  if (_gFine() && o.leaves !== false) { ctx.fillStyle = `rgba(70,140,50,${(0.9 * a).toFixed(3)})`;
+    for (let i = 0; i < Math.max(2, n / 6); i++) { const u = _cmFrac(seed * 9.7 + i * 2.3), [sx, sy] = P(x + (u - 0.5) * w * 0.7, y + (_cmFrac(seed + i * 4.1) - 0.5) * d * 0.6, z + r0 * 2.3);
+      ctx.beginPath(); ctx.ellipse(sx, sy, r0 * 0.9 * M, r0 * 0.4 * M, u * 3, 0, Math.PI * 2); ctx.fill(); } }
+}
+// A slatted wooden crate, optionally heaped with produce.
+function _gCrate(F, x, y, z, w, d, h, produce, seed = 0, o = {}) {
+  const { M } = F, wood = o.wood || '#a8804c', f = _gBox(F, x, y, z, w, d, h, wood, o), W = f.x1 - f.x0, a = o.a == null ? 1 : o.a;
+  if (_gFine()) { ctx.fillStyle = _gc(wood, 0.55, 0.8 * a); for (const u of [0.33, 0.66]) ctx.fillRect(f.x0, f.fy0 + (f.fy1 - f.fy0) * u, W, 0.018 * M);   // slat gaps
+    ctx.fillStyle = _gc(wood, 0.4, 0.9 * a); ctx.fillRect(f.x0 + 0.02 * M, f.ty0 + 0.02 * M, W - 0.04 * M, f.fy0 - f.ty0 - 0.04 * M); }   // inside
+  if (produce) _gProduce(F, x, y, z + h * 0.7, w * 0.92, d * 0.85, produce, seed, { a, r: o.r });
+}
+// A plastic bottle crate: hand hole in the side, the caps of the bottles in rows on top.
+function _gBottleCrate(F, x, y, z, w, d, h, col, cap = '#f05a3c', o = {}) {
+  const { M } = F, f = _gBox(F, x, y, z, w, d, h, col, o), W = f.x1 - f.x0, a = o.a == null ? 1 : o.a;
+  if (!_gFine()) return;
+  ctx.fillStyle = `rgba(0,0,0,${(0.3 * a).toFixed(3)})`; ctx.fillRect(f.x0 + W * 0.35, f.fy0 + (f.fy1 - f.fy0) * 0.25, W * 0.3, (f.fy1 - f.fy0) * 0.25);
+  ctx.fillStyle = _gc(cap, 1, a); const nx = Math.max(3, Math.round(w / 0.13)), ny = 2;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) ctx.fillRect(f.x0 + (i + 0.25) * W / nx, f.ty0 + (j + 0.25) * (f.fy0 - f.ty0) / ny, W / nx * 0.5, (f.fy0 - f.ty0) / ny * 0.5);
+}
+// A baled block of recycling / paper / hay: mottled, wire bands.
+function _gBale(F, x, y, z, w, d, h, cols, seed = 0, o = {}) {
+  const { M } = F, f = _gBox(F, x, y, z, w, d, h, cols[0], o), W = f.x1 - f.x0, a = o.a == null ? 1 : o.a;
+  if (!_gFine()) return;
+  for (let i = 0; i < 14; i++) { const u = _cmFrac(seed * 5.1 + i * 2.7), v = _cmFrac(seed * 1.9 + i * 6.3), top = i % 3 === 0;
+    ctx.fillStyle = _gc(cols[1 + i % (cols.length - 1)] || cols[0], top ? 1.1 : 0.85, 0.9 * a);
+    const yy = top ? f.ty0 + v * (f.fy0 - f.ty0) * 0.8 : f.fy0 + v * (f.fy1 - f.fy0) * 0.85; ctx.fillRect(f.x0 + u * W * 0.85, yy, W * 0.15, 0.04 * M); }
+  ctx.fillStyle = `rgba(60,60,64,${(0.85 * a).toFixed(3)})`; for (const u of [0.22, 0.5, 0.78]) ctx.fillRect(f.x0 + W * u, f.ty0, 0.02 * M, f.fy1 - f.ty0);
+}
+// A log lying east-west: bark streaks, the cut end with its rings.
+function _gLog(F, x, y, z, len, r, o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, bark = o.bark || '#7a5634', cut = o.cut || '#d8b078', [ax, ay] = P(x - len / 2, y, z + r), [bx] = P(x + len / 2, y, z + r), R = r * M;
+  const g = ctx.createLinearGradient(0, ay - R, 0, ay + R); g.addColorStop(0, _gc(bark, 1.25, a)); g.addColorStop(0.45, _gc(bark, 1, a)); g.addColorStop(1, _gc(bark, 0.5, a));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(ax, ay - R, bx - ax, 2 * R, R * 0.6); ctx.fill();
+  if (_gFine()) { ctx.strokeStyle = _gc(bark, 0.6, 0.7 * a); ctx.lineWidth = 0.02 * M; ctx.beginPath();
+    for (let i = 0; i < 5; i++) { const yy = ay - R * 0.6 + i * R * 0.3, s = _cmFrac(x * 3 + i) * 0.3; ctx.moveTo(ax + (bx - ax) * s, yy); ctx.lineTo(ax + (bx - ax) * (s + 0.4), yy); } ctx.stroke(); }
+  ctx.fillStyle = _gc(cut, 1, a); ctx.beginPath(); ctx.ellipse(bx, ay, R * 0.55, R, 0, 0, Math.PI * 2); ctx.fill();
+  if (_gFine()) { ctx.strokeStyle = _gc(cut, 0.7, 0.8 * a); ctx.lineWidth = 0.012 * M; for (const k of [0.35, 0.7]) { ctx.beginPath(); ctx.ellipse(bx, ay, R * 0.55 * k, R * k, 0, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.strokeStyle = _gc(bark, 0.7, a); ctx.lineWidth = 0.03 * M; ctx.beginPath(); ctx.ellipse(bx, ay, R * 0.55, R, 0, 0, Math.PI * 2); ctx.stroke(); }
+}
+// Loose lumps (clay, ore, cullet, chips) riding a belt.
+function _gLumps(F, x, y, z, r, col, seed = 0, o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, n = o.n || 5;
+  for (let i = 0; i < n; i++) { const u = _cmFrac(seed * 3.1 + i * 7.7) - 0.5, v = _cmFrac(seed * 5.3 + i * 2.9) - 0.5, rr = r * (0.45 + 0.4 * _cmFrac(seed + i)), [sx, sy] = P(x + u * r * 2, y + v * r, z + rr), R = rr * M;
+    ctx.fillStyle = _gc(col, 0.75 + 0.35 * _cmFrac(seed * 2 + i), a); ctx.beginPath();
+    for (let k = 0; k < 6; k++) { const an = k / 6 * Math.PI * 2, q = R * (0.75 + 0.35 * _cmFrac(seed * 11 + i * 3 + k)); k ? ctx.lineTo(sx + Math.cos(an) * q, sy + Math.sin(an) * q * 0.8) : ctx.moveTo(sx + q, sy); }
+    ctx.closePath(); ctx.fill();
+    if (_gFine()) { ctx.fillStyle = _gc(col, 1.4, 0.6 * a); ctx.beginPath(); ctx.arc(sx - R * 0.3, sy - R * 0.3, R * 0.3, 0, Math.PI * 2); ctx.fill(); } }
+}
+// A fish in a raceway, seen from above, tail beating.
+function _gFish(F, x, y, z, len, dir, t, col = '#9ab0c0', o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, [sx, sy] = P(x, y, z), L = len * M, s = dir >= 0 ? 1 : -1, w = Math.sin(t * 9 + x * 5) * 0.25;
+  ctx.save(); ctx.translate(sx, sy); ctx.scale(s, 1);
+  ctx.fillStyle = _gc(col, 1, a); ctx.beginPath(); ctx.ellipse(0, 0, L * 0.38, L * 0.13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-L * 0.32, 0); ctx.lineTo(-L * 0.55, -L * (0.14 - w * 0.2)); ctx.lineTo(-L * 0.55, L * (0.14 + w * 0.2)); ctx.closePath(); ctx.fill();
+  if (_gFine()) { ctx.fillStyle = _gc(col, 0.55, a); ctx.fillRect(-L * 0.25, -L * 0.03, L * 0.5, L * 0.04); ctx.fillStyle = `rgba(20,20,20,${a})`; ctx.beginPath(); ctx.arc(L * 0.26, -L * 0.03, L * 0.025, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+// A sealed carrier pod (wafer FOUP, lift cab): rounded shell, window, lamp.
+function _gPod(F, x, y, z, w, h, col = '#e8ecf0', lamp = '#60ff90', o = {}) {
+  const { P, M } = F, a = o.a == null ? 1 : o.a, [ax, ay] = P(x - w / 2, y, z + h), [bx, by] = P(x + w / 2, y, z);
+  const g = ctx.createLinearGradient(ax, 0, bx, 0); g.addColorStop(0, _gc(col, 1.1, a)); g.addColorStop(1, _gc(col, 0.65, a));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(ax, ay, bx - ax, by - ay, Math.min(bx - ax, by - ay) * 0.3); ctx.fill();
+  if (_gFine()) { ctx.fillStyle = `rgba(40,60,80,${(0.75 * a).toFixed(3)})`; ctx.fillRect(ax + (bx - ax) * 0.2, ay + (by - ay) * 0.25, (bx - ax) * 0.6, (by - ay) * 0.3);
+    ctx.fillStyle = lamp; ctx.beginPath(); ctx.arc(bx - (bx - ax) * 0.18, by - (by - ay) * 0.22, Math.max(0.6, 0.03 * M), 0, Math.PI * 2); ctx.fill(); }
+}
+// A bundle of newspapers: stacked edges, twine cross, a masthead on top.
+function _gPapers(F, x, y, z, w, d, h, o = {}) {
+  const { M } = F, f = _gBox(F, x, y, z, w, d, h, '#e8e4d8', o), W = f.x1 - f.x0, a = o.a == null ? 1 : o.a;
+  if (!_gFine()) return;
+  ctx.fillStyle = `rgba(150,145,130,${(0.6 * a).toFixed(3)})`; for (let k = 1; k < 6; k++) ctx.fillRect(f.x0, f.fy0 + (f.fy1 - f.fy0) * k / 6, W, 0.01 * M);   // page edges
+  ctx.fillStyle = `rgba(40,40,44,${(0.85 * a).toFixed(3)})`; ctx.fillRect(f.x0 + W * 0.1, f.ty0 + (f.fy0 - f.ty0) * 0.2, W * 0.5, (f.fy0 - f.ty0) * 0.18);   // masthead
+  ctx.fillStyle = `rgba(150,110,60,${a})`; ctx.fillRect(f.x0 + W * 0.48, f.ty0, 0.02 * M, f.fy1 - f.ty0); ctx.fillRect(f.x0, (f.ty0 + f.fy0) / 2, W, 0.02 * M);   // twine
+}
+// Something flowing in a pipe or a cable: a soft glowing slug.
+function _gPulse(F, x, y, z, rgb, len = 0.35, o = {}) {
+  const { P, M } = F, [sx, sy] = P(x, y, z), a = o.a == null ? 1 : o.a;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, len * M); g.addColorStop(0, `rgba(${rgb},${(0.85 * a).toFixed(3)})`); g.addColorStop(0.35, `rgba(${rgb},${(0.35 * a).toFixed(3)})`); g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, len * M, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
 function _indTreesOver(e, px, py, key, L) {
   if (!IND_TREE_LAYERS.has(key) || !L || !L.rect || !SplitPhase.wantOver()) return;
   const im0 = IndArt.get('ind_' + key + '_tr'); if (!im0) return;
@@ -8981,8 +9194,9 @@ function _indSfArt(e, px, py, t, L, base) {
   { const [x0, x1, y0, y1, z] = L.bed, beat = on ? (t * 0.04) % 1 : 0;
     for (let b = 0; b < 7; b++) {
       const f = ((b / 7) + beat) % 1, y = y0 + (y1 - y0) * f, [ax, ay] = P(x0, y, z), [bx] = P(x1, y, z);
-      ctx.fillStyle = !on ? '#3a3634' : f < 0.25 ? hot(255, 230, 160, 0.95) : f < 0.55 ? hot(240, 120, 40, 0.95) : f < 0.8 ? '#7a3a22' : '#4a4644';
-      ctx.fillRect(ax, ay - 0.07 * M, bx - ax, 0.14 * M);
+      const bc = !on ? '#3a3634' : f < 0.25 ? '#ffe6a0' : f < 0.55 ? '#f07828' : f < 0.8 ? '#7a3a22' : '#4a4644';
+      _gIngot(F, (x0 + x1) / 2, y, z - 0.06, x1 - x0, bc, { w: 0.16, h: 0.13 });
+      if (on && f < 0.55) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = hot(255, 150, 60, 0.35 * (1 - f / 0.55)); ctx.fillRect(ax, ay - 0.16 * M, bx - ax, 0.3 * M); ctx.restore(); }
     }
     if (on) for (let q = 0; q < 3; q++) _indSmoke(F, x0 + 0.5 + q * 1.0, y0, z + 0.2, t + q * 1.7, '225,222,218', 0.3, 0.6); }
   // stack fumes, thickest during the tap
@@ -9346,7 +9560,7 @@ function _indCwArt(e, px, py, t, L, base) {
   { const [x0, x1, fy] = L.fork, k = run ? 0.5 - 0.5 * Math.cos(t * 0.35) : 0, fx = x0 + k * (x1 - x0);
     if (!on) ctx.filter = 'brightness(0.55)';
     F.draw(IndArt.get('ind_cw_fork'), L.forkRect, fx, fy); ctx.filter = 'none';
-    if (run && Math.sin(t * 0.35) > 0) { const [dx, dy] = P(fx + 0.45, fy, 0.3); ctx.fillStyle = '#2e6cb0'; ctx.beginPath(); ctx.ellipse(dx, dy, 0.17 * M, 0.12 * M, 0, 0, Math.PI * 2); ctx.fill(); } }
+    if (run && Math.sin(t * 0.35) > 0) _gDrum(F, fx + 0.45, fy, 0.12, 0.17, 0.42, '#2e6cb0', { label: '#f0c020' }); }
   // tanker on the gantry through the shift, acid running down the arm
   if (run) { F.draw(IndArt.get('ind_cw_tanker'), L.tankerRect, L.tanker[0], L.tanker[1]);
     const [ax, ay] = P(...L.fillArm); ctx.fillStyle = acid(0.5 + 0.4 * Math.sin(t * 6)); ctx.beginPath(); ctx.arc(ax, ay, 0.1 * M, 0, Math.PI * 2); ctx.fill(); }
@@ -9410,11 +9624,7 @@ function _indBpArt(e, px, py, t, L, base) {
     for (let i = 0; i < N; i++) { const d = ((i * tot / N + lt * 0.9) % tot + tot) % tot, [bx, by] = at(d), z = pts[0][2];
       const a = Math.min(1, Math.min(d, tot - d) / 0.45) * shown(bx, by);
       if (a <= 0.01) continue;
-      const [sx, sy] = P(bx, by, z), [, ty] = P(bx, by, z + 0.42);
-      ctx.fillStyle = on ? (i % 3 === 2 ? `rgba(110,190,90,${0.9 * a})` : aqua(0.9 * a)) : `rgba(60,75,80,${0.7 * a})`;
-      ctx.beginPath(); ctx.roundRect(sx - 0.08 * M, ty + 0.1 * M, 0.16 * M, sy - ty - 0.1 * M, 0.04 * M); ctx.fill(); ctx.fillRect(sx - 0.035 * M, ty, 0.07 * M, 0.12 * M);
-      ctx.fillStyle = on ? `rgba(240,90,60,${a})` : `rgba(80,50,40,${a})`; ctx.fillRect(sx - 0.045 * M, ty - 0.04 * M, 0.09 * M, 0.05 * M);
-      if (d > labelAt) { ctx.fillStyle = on ? `rgba(245,245,240,${0.85 * a})` : `rgba(90,90,90,${0.5 * a})`; ctx.fillRect(sx - 0.08 * M, ty + 0.22 * M, 0.16 * M, 0.07 * M); } } }
+      _gBottle(F, bx, by, z, 0.46, on ? (i % 3 === 2 ? '#6ebe5a' : '#5ac8dc') : '#3c4b50', { r: 0.08, a: on ? a : 0.75 * a, cap: on ? '#f05a3c' : '#50322a', label: d > labelAt ? (on ? '#f5f5f0' : '#5a5a5a') : null }); } }
   // capper plunger, labeller spool, station lamps, QC screens, packer
   { const [x, y, z] = L.cap, plunge = on ? Math.max(0, Math.sin(lt * 9)) : 0, [ax, ay] = P(x, y, z + 0.5 - plunge * 0.25);
     ctx.fillStyle = on ? '#9fb3bd' : '#3a4246'; ctx.fillRect(ax - 0.05 * M, ay, 0.1 * M, 0.35 * M); ctx.fillStyle = on ? '#d8e4ea' : '#4a5256'; ctx.fillRect(ax - 0.17 * M, ay + 0.3 * M, 0.34 * M, 0.08 * M); }
@@ -9429,7 +9639,7 @@ function _indBpArt(e, px, py, t, L, base) {
   { const cycle = on ? lt * 0.35 % 1 : 0.5, down = cycle < 0.5, k = down ? cycle * 2 : (1 - cycle) * 2, ease = k * k * (3 - 2 * k), [fx, y0, y1] = L.fork, fy = y0 + (y1 - y0) * ease;
     if (!on) ctx.filter = 'brightness(0.55)';
     F.draw(IndArt.get('ind_bp_fork'), L.forkRect, fx, fy); ctx.filter = 'none';
-    if (down && on) { const [cx, cy] = P(fx, fy - 0.6, 0.35); ctx.fillStyle = '#2a88a2'; ctx.fillRect(cx - 0.4 * M, cy - 0.2 * M, 0.8 * M, 0.4 * M); } }
+    if (down && on) { _gBottleCrate(F, fx, fy - 0.6, 0.2, 0.8, 0.5, 0.22, '#2a88a2'); _gBottleCrate(F, fx, fy - 0.6, 0.42, 0.8, 0.5, 0.22, '#1f6f86'); } }
   // the curtain-sider: reverses in, loads, drives off
   { const tc = on ? (t * 0.016 + 0.2) % 1 : 0.3, [park, out, ty] = L.truck, tE = k => k * k * (3 - 2 * k);
     const tx = tc < 0.12 ? out + (park - out) * tE(tc / 0.12) : tc < 0.72 ? park : tc < 0.88 ? park + (out - park) * tE((tc - 0.72) / 0.16) : null;
@@ -9437,7 +9647,11 @@ function _indBpArt(e, px, py, t, L, base) {
     if (tx !== null) { if (!on) ctx.filter = 'brightness(0.55)';
       F.draw(IndArt.get('ind_bp_truck'), L.truckRect, tx, ty); ctx.filter = 'none';
       if (loading) { const [ax, ay] = P(tx + 0.1, ty + 0.46, 1.3), [bx, by] = P(tx + 3.6, ty - 0.46, 1.3); ctx.fillStyle = '#20282c'; ctx.fillRect(ax, ay, bx - ax, by - ay);
-        for (let c = 0, n = Math.floor(fill * 8); c < n; c++) { const [cx] = P(tx + 0.2 + c * 0.42, 0, 0); ctx.fillStyle = c % 2 ? '#1f6f86' : '#2a88a2'; ctx.fillRect(cx, ay + 0.1 * M, 0.36 * M, by - ay - 0.2 * M); } }
+        for (let c = 0, n = Math.floor(fill * 8); c < n; c++) { const [cx] = P(tx + 0.2 + c * 0.42, 0, 0), H = by - ay - 0.2 * M, rows = 3;
+          for (let r = 0; r < rows; r++) { const y0 = ay + 0.1 * M + r * H / rows, g = ctx.createLinearGradient(cx, 0, cx + 0.36 * M, 0), col = (c + r) % 2 ? '#1f6f86' : '#2a88a2';
+            g.addColorStop(0, _gc(col, 1.15)); g.addColorStop(1, _gc(col, 0.7)); ctx.fillStyle = g; ctx.fillRect(cx, y0, 0.36 * M, H / rows - 0.02 * M);
+            ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(cx + 0.08 * M, y0 + 0.03 * M, 0.2 * M, 0.04 * M);                       // hand hole
+            if (_gFine()) { ctx.fillStyle = '#f05a3c'; for (let q = 0; q < 3; q++) ctx.fillRect(cx + (0.05 + q * 0.11) * M, y0 - 0.015 * M, 0.06 * M, 0.025 * M); } } } }
       if (on && night) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const [hx, hy] = P(tx + 5.4, ty, 0.4); _anGlow(hx, hy, 0.6 * M, '255,246,208', 0.5); ctx.restore(); } }
     // a worker carrying crates to the truck while it loads; a technician walking the line
     const person = (x, y, coat, cap, step) => { const [sx, sy] = P(x, y, 0.06); ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(sx + 0.06 * M, sy + 0.03 * M, 0.2 * M, 0.08 * M, 0, 0, Math.PI * 2); ctx.fill();
@@ -9445,7 +9659,8 @@ function _indBpArt(e, px, py, t, L, base) {
       ctx.fillStyle = '#d8b090'; ctx.beginPath(); ctx.arc(sx, sy - 0.62 * M + step, 0.12 * M, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = cap; ctx.fillRect(sx - 0.13 * M, sy - 0.74 * M + step, 0.26 * M, 0.08 * M); return [sx, sy]; };
     const [w0, w1, wy, v0, v1, vy] = L.workers;
     if (loading) { const lp = (t * 0.6) % 1, k = lp < 0.5 ? lp * 2 : (1 - lp) * 2, [sx, sy] = person(w0 + k * (w1 - w0), wy, '#ff8a20', '#f4e040', 0);
-      if (lp < 0.5) { ctx.fillStyle = '#2a88a2'; ctx.fillRect(sx + 0.08 * M, sy - 0.45 * M, 0.3 * M, 0.2 * M); } } }
+      if (lp < 0.5) { const g = ctx.createLinearGradient(sx + 0.08 * M, 0, sx + 0.38 * M, 0); g.addColorStop(0, '#3aa0bc'); g.addColorStop(1, '#1f6f86'); ctx.fillStyle = g; ctx.fillRect(sx + 0.08 * M, sy - 0.45 * M, 0.3 * M, 0.2 * M);
+        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(sx + 0.15 * M, sy - 0.42 * M, 0.16 * M, 0.035 * M); ctx.fillStyle = '#f05a3c'; for (let q = 0; q < 3; q++) ctx.fillRect(sx + (0.11 + q * 0.09) * M, sy - 0.475 * M, 0.06 * M, 0.03 * M); } } }
   if (on) { const wp = (t * 0.05) % 1, k = wp < 0.5 ? wp * 2 : 2 - wp * 2, [, , , v0, v1, vy] = L.workers; const [sx, sy] = P(v0 + k * (v1 - v0), vy, 0.06), step = Math.sin(t * 7) * 0.03 * M;
     ctx.fillStyle = '#e8f0f2'; ctx.beginPath(); ctx.roundRect(sx - 0.15 * M, sy - 0.5 * M + step, 0.3 * M, 0.5 * M, 0.08 * M); ctx.fill();
     ctx.fillStyle = '#c89870'; ctx.beginPath(); ctx.arc(sx, sy - 0.62 * M + step, 0.12 * M, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#40a0e0'; ctx.fillRect(sx - 0.13 * M, sy - 0.74 * M + step, 0.26 * M, 0.08 * M); }
@@ -9518,11 +9733,11 @@ function _indRpArt(e, px, py, t, L, base) {
     if (p < 0.3) approach = p / 0.3; else if (p < 0.6) { approach = 1; tipping = true; } else if (p < 0.9) approach = 1 - (p - 0.6) / 0.3; else continue;
     const [bx, by] = L.bays[i], dock = by - 1.75, ty = dock - (1 - approach) * 4.5;
     F.draw(IndArt.get('ind_rp_tipper'), L.tipRect, bx, ty);
-    if (tipping) for (let m = 0; m < 4; m++) { const f = (t * 1.6 * speed + m / 4) % 1; dot(bx - 0.45 + m * 0.3, by - 0.1, 1.1 - f * 0.9, 0.12, _RP_MAT[m][0]); }
+    if (tipping) for (let m = 0; m < 4; m++) { const f = (t * 1.6 * speed + m / 4) % 1; _gLumps(F, bx - 0.45 + m * 0.3, by - 0.1, 1.1 - f * 0.9, 0.08, _RP_MAT[m][0], m + i * 4, { n: 3 }); }
   }
   if (busy) for (let q = 0; q < 5; q++) { const ph = (t * 0.5 + q / 5) % 1, [, by] = L.bays[0]; dot(L.bays[0][0] + q * 0.6 - 0.4, by - 0.3, 0.3 + ph * 1.6, 0.25 + ph * 0.5, `rgba(200,205,190,${((1 - ph) * 0.18).toFixed(3)})`); }
   // the incline belt and the gallery
-  if (on) { const [a, b] = L.incline; for (let i = 0; i < 6; i++) { const f = (t * 0.25 * speed + i / 6) % 1; dot(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, 0.12, _RP_MAT[i % 4][0]); } }
+  if (on) { const [a, b] = L.incline; for (let i = 0; i < 6; i++) { const f = (t * 0.25 * speed + i / 6) % 1; _gLumps(F, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f - 0.06, 0.08, _RP_MAT[i % 4][0], i, { n: 4 }); } }
   L.gwins.forEach((w, k) => { _indWin(P, w, on ? `rgba(200,235,255,${(0.55 + 0.15 * Math.sin(t * 1.5 + k)).toFixed(3)})` : 'rgba(20,24,22,0.8)');
     if (on) { const bob = Math.sin(t * 3 * speed + k * 1.9) * 0.05, [x0, x1, y, z0] = w, [hx, hy] = P((x0 + x1) / 2, y, z0 + 0.32 + bob);
       ctx.fillStyle = '#2f5a7a'; ctx.fillRect(hx - 0.07 * M, hy, 0.14 * M, 0.26 * M); ctx.fillStyle = '#e8c8a8'; ctx.beginPath(); ctx.arc(hx, hy - 0.06 * M, 0.08 * M, 0, Math.PI * 2); ctx.fill(); } });
@@ -9530,17 +9745,17 @@ function _indRpArt(e, px, py, t, L, base) {
     dot(x0 + (x1 - x0) * l / 7, y, z, 0.07, blink ? (l % 2 ? 'rgba(80,255,130,0.95)' : 'rgba(255,80,60,0.95)') : 'rgba(30,40,34,0.8)'); } }
   // chutes into the bunkers; labels on the bunker fronts
   L.bunkers.forEach(([x, y0, z0, y1, z1, ly, lz], m) => {
-    if (on) for (let q = 0; q < 2; q++) { const f = (t * 1.2 * speed + q / 2 + m * 0.25) % 1; dot(x, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f, 0.1, _RP_MAT[m][0]); }
+    if (on) for (let q = 0; q < 2; q++) { const f = (t * 1.2 * speed + q / 2 + m * 0.25) % 1; _gLumps(F, x, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f - 0.05, 0.07, _RP_MAT[m][0], m * 2 + q, { n: 3 }); }
     _civText(F, [[x - 0.5, ly, lz - 0.1], [x + 0.5, ly, lz - 0.1], [x - 0.5, ly, lz + 0.15]], _RP_MAT[m][1], on ? '#d8e0da' : 'rgba(60,60,60,0.8)'); });
   // baler: the ram rod, bales rolling out to the stacks
   { const cyc = on ? (t * 0.9 * speed) % 1 : 0, ram = cyc < 0.22 ? cyc / 0.22 : 1 - (cyc - 0.22) / 0.78, [x, y, z] = L.ram, [ax, ay] = P(x, y, z + 0.4 * (1 - ram)), [, by] = P(x, y, z);
     ctx.fillStyle = on ? '#c8ccc8' : '#2a2c2a'; ctx.fillRect(ax - 0.08 * M, ay, 0.16 * M, Math.max(0, by - ay) + 0.02 * M); }
   if (on) { const [x0, x1, y, z] = L.outfeed, f = (t * 0.12 * speed) % 1, bx = x0 + 0.3 + f * (x1 - x0), [ax, ay] = P(bx - 0.3, y + 0.25, z + 0.5), [cx, cy] = P(bx + 0.3, y - 0.25, z);
-    ctx.fillStyle = _RP_MAT[Math.floor(t * 0.12 * speed) % 4][0]; ctx.fillRect(ax, ay, cx - ax, cy - ay); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(ax, cy - 0.12 * M, cx - ax, 0.12 * M); }
+    const m = Math.floor(t * 0.12 * speed) % 4, c = _RP_MAT[m][0]; _gBale(F, bx, y, z, 0.6, 0.5, 0.5, [c, _gc(c, 0.7), _gc(c, 1.3)], m); }
   // forklift carrying bales to the street
   if (on) { const [x0, x1, y] = L.fork, fc = (t * 0.1 * speed) % 2, out = fc < 1, pos = out ? fc : 2 - fc, fx = x0 + pos * (x1 - x0);
     F.draw(IndArt.get(out ? 'ind_rp_fork_e' : 'ind_rp_fork_w'), out ? L.forkRect : L.forkRectW, fx, y);
-    if (out) { const [ax, ay] = P(fx + 0.45, y + 0.25, 0.65), [cx, cy] = P(fx + 0.95, y - 0.25, 0.12); ctx.fillStyle = _RP_MAT[Math.floor(t * 0.05) % 4][0]; ctx.fillRect(ax, ay, cx - ax, cy - ay); } }
+    if (out) { const m = Math.floor(t * 0.05) % 4, c = _RP_MAT[m][0]; _gBale(F, fx + 0.7, y, 0.12, 0.5, 0.5, 0.5, [c, _gc(c, 0.7), _gc(c, 1.3)], m + 9, { shadow: false }); } }
   if (on && dark > 0.3) { ctx.globalCompositeOperation = 'lighter'; L.lamps.forEach(([x, y, z]) => { const [gx, gy] = P(x, y, z), [fx, fy] = P(x, y - 0.8, 0); _anGlow(fx, fy, 1.6 * M, '255,230,170', 0.18); _anGlow(gx, gy, 0.2 * M, '255,232,176', 0.9); }); ctx.globalCompositeOperation = 'source-over'; }
   _indRpMore(F, e, t, L, on, dark, speed);
   ctx.restore();
@@ -9602,7 +9817,7 @@ function _indMcArt(e, px, py, t, L, base) {
   // forklift between the doors and the crate stacks
   if (run) { const fc = (t * 0.09) % 1, path = fc < 0.5 ? fc * 2 : (1 - fc) * 2, fx = X(80 - path * 52), fy = Y(104 + path * 12), loaded = fc < 0.5;
     F.draw(IndArt.get(loaded ? 'ind_rp_fork_w' : 'ind_rp_fork_e'), loaded ? IND_ART_LAYOUT.rp.forkRectW : IND_ART_LAYOUT.rp.forkRect, fx, fy);
-    if (loaded) { const [ax, ay] = P(fx - 0.95, fy + 0.25, 0.65), [cx, cy] = P(fx - 0.45, fy - 0.25, 0.12); ctx.fillStyle = '#c8a060'; ctx.fillRect(ax, ay, cx - ax, cy - ay); } }
+    if (loaded) _gCrate(F, fx - 0.7, fy, 0.12, 0.5, 0.5, 0.5, null, 0, { wood: '#c8a060', shadow: false }); }
   // the box van reversing up to the apron
   { const tc = (t * 0.02 + 0.3) % 1; let tv = tc < 0.25 ? 162 - (tc / 0.25) * 46 : tc < 0.65 ? 116 : tc < 0.9 ? 116 + ((tc - 0.65) / 0.25) * 46 : 999;
     if (tv < 170 && on) { F.draw(IndArt.get('ind_mc_truck'), L.truckRect, X(128), Y(tv + 18));
@@ -9653,7 +9868,9 @@ function _indAlArt(e, px, py, t, L, base) {
   { const [x0, x1, y, z] = L.crane, cx = x0 + (0.5 + 0.5 * Math.sin(tt * 0.22 + seed * 6)) * (x1 - x0), [ax, ay] = P(cx + 0.3, y + 1.1, z), [bx, by] = P(cx + 0.75, y - 1.1, z);
     ctx.fillStyle = on ? '#f0b820' : '#3a3010'; ctx.fillRect(ax, ay, bx - ax, by - ay); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(ax, by - 0.08 * M, bx - ax, 0.08 * M);
     const [hx, hy] = P(cx + 0.5, y, z - 0.6); ctx.strokeStyle = '#3a3e44'; ctx.lineWidth = 0.04 * M; ctx.beginPath(); ctx.moveTo(hx, (ay + by) / 2); ctx.lineTo(hx, hy); ctx.stroke();
-    ctx.fillStyle = '#22262b'; ctx.fillRect(hx - 0.13 * M, hy, 0.26 * M, 0.2 * M);
+    { const g = ctx.createLinearGradient(hx - 0.13 * M, 0, hx + 0.13 * M, 0); g.addColorStop(0, '#3a3e44'); g.addColorStop(0.35, '#4a4e56'); g.addColorStop(1, '#16181c');   // carbon anode on its stub
+      ctx.fillStyle = '#8a8e94'; ctx.fillRect(hx - 0.02 * M, hy - 0.06 * M, 0.04 * M, 0.08 * M); ctx.fillStyle = g; ctx.fillRect(hx - 0.13 * M, hy, 0.26 * M, 0.2 * M);
+      ctx.fillStyle = '#5a5e66'; ctx.fillRect(hx - 0.13 * M, hy, 0.26 * M, 0.035 * M); }
     if (on) { const [lx, ly] = P(cx, y, z + 0.1); ctx.fillStyle = Math.sin(t * 6) > 0 ? '#ffb020' : '#6a4a10'; ctx.beginPath(); ctx.arc(lx, ly, 0.07 * M, 0, Math.PI * 2); ctx.fill(); } }
   // a worker on the walkway
   const CAST = -1.5;   // east wall of the casthouse: west of it, x < CAST, is its roof
@@ -9669,15 +9886,17 @@ function _indAlArt(e, px, py, t, L, base) {
     _indWin(P, [x0 + 0.2, x1 - 0.2, y, z0 + 0.3, z1 - 0.5], hot(f)); _indWin(P, [x0 + 0.5, x1 - 0.5, y - 0.01, z0 + 0.5, z1 - 0.8], `rgba(255,240,190,${(0.55 + 0.3 * f).toFixed(3)})`);
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; const [gx, gy] = P((x0 + x1) / 2, y, (z0 + z1) / 2); _anGlow(gx, gy, (night ? 2.4 : 1.7) * M, '255,150,60', night ? 0.5 : 0.3); ctx.restore();
     const [lx0, lx1, ly, lz] = L.launder, [ax, ay] = P(lx0, ly, lz), [bx] = P(lx1, ly, lz); ctx.fillStyle = hot(0.8); ctx.fillRect(ax, ay - 0.05 * M, bx - ax, 0.1 * M); }
-  { const [x0, x1, y, z] = L.conv; for (let i = 0; i < 9; i++) { const ph = (tt * 0.05 + i / 9) % 1, x = x0 + ph * (x1 - x0), cool = Math.min(1, ph * 1.5);
-    if (x + 0.56 <= CAST) continue;   // still inside the casthouse
-    const [ax, ay] = P(Math.max(x, CAST), y + 0.2, z + 0.12), [bx, by] = P(x + 0.56, y - 0.2, z);
-    ctx.fillStyle = on ? `rgb(${Math.round(255 - 44 * cool)},${Math.round(150 + 68 * cool)},${Math.round(70 + 152 * cool)})` : '#55585c'; ctx.fillRect(ax, ay, bx - ax, by - ay);
-    ctx.fillStyle = `rgba(255,255,255,${(0.1 + 0.25 * cool).toFixed(3)})`; ctx.fillRect(ax, ay, bx - ax, 0.06 * M); } }
+  { const [x0, x1, y, z] = L.conv, [cx0] = P(CAST, y, z); ctx.save(); ctx.beginPath(); ctx.rect(cx0, -1e6, 2e6, 2e6); ctx.clip();   // out of the casthouse wall
+    for (let i = 0; i < 9; i++) { const ph = (tt * 0.05 + i / 9) % 1, x = x0 + ph * (x1 - x0), cool = Math.min(1, ph * 1.5);
+      if (x + 0.56 <= CAST) continue;   // still inside the casthouse
+      const col = on ? [Math.round(255 - 44 * cool), Math.round(150 + 68 * cool), Math.round(70 + 152 * cool)] : [85, 88, 92];
+      _gIngot(F, x + 0.28, y, z, 0.56, col, { w: 0.34, h: 0.12 });
+      if (on && cool < 0.45) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const [gx, gy] = P(x + 0.28, y, z + 0.1); _anGlow(gx, gy, 0.45 * M, '255,150,60', 0.35 * (1 - cool / 0.45)); ctx.restore(); } }
+    ctx.restore(); }
   if (on) { const [x, y, z] = L.quench; _indSmoke(F, x, y, z, t, '238,242,246', 0.36, 0.7); }
   // bundles loading onto the flatbed; the forklift between
   { const [bx, by, step, z] = L.bed, loaded = 1 + Math.floor(((tt * 0.012 + seed) % 1) * 3);
-    for (let q = 0; q < loaded; q++) { const yy = by + 1.2 - q * step * 1.4, [ax, ay] = P(bx - 0.62, yy + 0.3, z + 0.3), [cx, cy] = P(bx + 0.62, yy - 0.3, z); ctx.fillStyle = '#d4dbe1'; ctx.fillRect(ax, ay, cx - ax, cy - ay); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(ax, cy - 0.06 * M, cx - ax, 0.06 * M); } }
+    for (let q = 0; q < loaded; q++) _gIngotBundle(F, bx, by + 1.2 - q * step * 1.4, z, 1.24, 0.6, 0.3, on ? '#d4dbe1' : '#6a6e72'); }
   if (on && IND_ART_LAYOUT.rp) { const [x0, x1, y0, y1] = L.fork, kk = 0.5 + 0.5 * Math.sin(tt * 0.5 + seed * 5);
     F.draw(IndArt.get('ind_rp_fork_e'), IND_ART_LAYOUT.rp.forkRect, x0 + kk * (x1 - x0), y0 + kk * (y1 - y0)); }
   // stack plume and its warning light; the rectifier bushings; the yard beacon; floodlights
@@ -9704,8 +9923,7 @@ function _indSmArt(e, px, py, t, L, base) {
   if (!A) return;
   const [lx0, ly0] = P(-10, 8), [lx1, ly1] = P(10, -8);
   ctx.save(); ctx.beginPath(); ctx.rect(lx0, ly0 - 6 * M, lx1 - lx0, ly1 - ly0 + 6 * M); ctx.clip();
-  const log = (x, y, z, len, r) => { const [ax, ay] = P(x - len / 2, y, z), [bx] = P(x + len / 2, y, z); ctx.fillStyle = LOG; ctx.beginPath(); ctx.roundRect(ax, ay - r * M, bx - ax, 2 * r * M, r * M); ctx.fill();
-    ctx.fillStyle = LOG_END; ctx.beginPath(); ctx.ellipse(bx, ay, r * 0.6 * M, r * M, 0, 0, Math.PI * 2); ctx.fill(); };
+  const log = (x, y, z, len, r) => _gLog(F, x, y, z - r, len, r, { bark: LOG, cut: LOG_END });
   // the pond and its floating logs
   { const [x0, x1, y0, y1, z] = L.pond, [ax, ay] = P(x0, y1, z), [bx, by] = P(x1, y0, z);
     ctx.fillStyle = 'rgba(40,80,90,0.7)'; ctx.beginPath(); ctx.roundRect(ax, ay, bx - ax, by - ay, 0.5 * M); ctx.fill();
@@ -10063,11 +10281,45 @@ function _indOsArt(e, px, py, t, L, base) {
   ctx.restore();
 }
 // A lit shopfront with a few silhouettes of stock along its sill.
-function _indShopfront(F, w, col, stock) {
+// A shop window with its display: goods on a shelf (a second, higher shelf
+// in a tall window), each shaded and lit: boxes with a label, bottles,
+// lidded jars and tins, round things (fruit, cakes, buns). stock: the
+// colours; shapes: 'mix' (default) cycles them, 'round' for bakeries.
+function _indShopfront(F, w, col, stock, shapes = 'mix') {
   _indWin(F.P, w, col);
   if (!stock || Camera.zoom < 0.45) return;
-  const [x0, x1, y, z0] = w, n = Math.max(3, Math.round((x1 - x0) / 0.35));
-  for (let k = 0; k < n; k++) { const [sx, sy] = F.P(x0 + (k + 0.5) * (x1 - x0) / n, y - 0.01, z0 + 0.05); ctx.fillStyle = stock[k % stock.length]; ctx.fillRect(sx - 0.1 * F.M, sy - 0.18 * F.M, 0.2 * F.M, 0.16 * F.M); }
+  const { P, M } = F, [x0, x1, y, z0, z1] = w, fine = Camera.zoom > 0.9;
+  const shelves = z1 != null && z1 - z0 > 1.0 ? [z0 + 0.05, z0 + (z1 - z0) * 0.5] : [z0 + 0.05];
+  shelves.forEach((zs, si) => {
+    const n = Math.max(3, Math.round((x1 - x0) / (si ? 0.2 : 0.22))), sc = si ? 0.8 : 0.9;
+    { const [ax, ay] = P(x0 + 0.04, y - 0.01, zs), [bx] = P(x1 - 0.04, y - 0.01, zs); ctx.fillStyle = 'rgba(40,30,24,0.55)'; ctx.fillRect(ax, ay - 0.01 * M, bx - ax, 0.035 * M); }   // the shelf
+    for (let k = 0; k < n; k++) {
+      const c = stock[(k + si * 2) % stock.length], kind = shapes === 'round' ? 3 : (k * 3 + si + Math.floor(x0 * 7)) % 4;
+      const [sx, sy] = P(x0 + (k + 0.5) * (x1 - x0) / n, y - 0.01, zs), hw = 0.085 * M * sc, ht = (kind === 1 ? 0.24 : kind === 3 ? 0.12 : 0.17) * M * sc;
+      const g = ctx.createLinearGradient(sx - hw, 0, sx + hw, 0); g.addColorStop(0, _gc(c, 1.1)); g.addColorStop(0.35, _gc(c, 1.3)); g.addColorStop(1, _gc(c, 0.62));
+      ctx.fillStyle = g;
+      if (kind === 0) {                                                       // a box with a label and a lit top edge
+        ctx.fillRect(sx - hw, sy - ht, 2 * hw, ht);
+        if (fine) { ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillRect(sx - hw * 0.6, sy - ht * 0.62, hw * 1.2, ht * 0.28); }
+        ctx.fillStyle = _gc(c, 1.45); ctx.fillRect(sx - hw, sy - ht, 2 * hw, 0.02 * M);
+      } else if (kind === 1) {                                                // a bottle: body, shoulder, neck, cap
+        const bw = hw * 0.62; ctx.beginPath(); ctx.moveTo(sx - bw, sy); ctx.lineTo(sx - bw, sy - ht * 0.55); ctx.quadraticCurveTo(sx - bw, sy - ht * 0.72, sx - bw * 0.35, sy - ht * 0.78);
+        ctx.lineTo(sx - bw * 0.35, sy - ht); ctx.lineTo(sx + bw * 0.35, sy - ht); ctx.lineTo(sx + bw * 0.35, sy - ht * 0.78); ctx.quadraticCurveTo(sx + bw, sy - ht * 0.72, sx + bw, sy - ht * 0.55); ctx.lineTo(sx + bw, sy); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#c8ccd0'; ctx.fillRect(sx - bw * 0.4, sy - ht - 0.025 * M, bw * 0.8, 0.03 * M);
+        if (fine) { ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(sx - bw, sy - ht * 0.42, 2 * bw, ht * 0.16); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(sx - bw * 0.6, sy - ht * 0.55, bw * 0.25, ht * 0.4); }
+      } else if (kind === 2) {                                                // a jar / tin: rounded body, a lid
+        ctx.beginPath(); ctx.roundRect(sx - hw * 0.8, sy - ht, hw * 1.6, ht, 0.025 * M); ctx.fill();
+        ctx.fillStyle = _gc(c, 0.5); ctx.fillRect(sx - hw * 0.85, sy - ht - 0.025 * M, hw * 1.7, 0.035 * M);
+        if (fine) { ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(sx - hw * 0.55, sy - ht * 0.85, hw * 0.22, ht * 0.7); }
+      } else {                                                                // round things: a little heap, or a cake on its stand
+        const r = hw * 0.62;
+        for (const [dx, dy] of [[-0.85, 0], [0.85, 0], [0, -0.85]]) { const cx = sx + dx * r, cy = sy - r - (dy ? r * 0.85 : 0);
+          const rg = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r); rg.addColorStop(0, _gc(c, 1.45)); rg.addColorStop(0.6, _gc(c, 1)); rg.addColorStop(1, _gc(c, 0.55));
+          ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(sx - hw, sy - 0.005 * M, 2 * hw + 0.03 * M, 0.02 * M);   // contact shadow
+    }
+  });
 }
 // The Kakery: open 07:00-19:00, ovens 05:00-09:00. Candles on the roof
 // cake, the neon name, cakes in the window, slices at the café table.
@@ -10075,7 +10327,7 @@ function _indKkArt(e, px, py, t, L, base) {
   const F = _indStripBegin(e, px, py, base, L); if (!F) return;
   const { P, M } = F, on = !!e.powered, hr = DayNight.hour(), night = DayNight.darkness() > 0.3;
   const open = on && hr >= 7 && hr < 19, ovens = on && hr >= 5 && hr < 9, rush = open && !!e._spiking;
-  L.win.forEach(w => _indShopfront(F, w, open ? (night ? '#ffd8c0' : '#fff0e6') : on ? 'rgba(255,200,210,0.55)' : '#1a1216', ['#fbf8f2', '#6a3a20', '#ffb8cc', '#fff0a8', '#c8f0d8']));
+  L.win.forEach(w => _indShopfront(F, w, open ? (night ? '#ffd8c0' : '#fff0e6') : on ? 'rgba(255,200,210,0.55)' : '#1a1216', ['#fbf8f2', '#6a3a20', '#ffb8cc', '#fff0a8', '#c8f0d8'], 'round'));
   L.door.forEach(w => _indWin(P, w, open ? (night ? '#f8d4c0' : '#fbe4dc') : '#2a2226'));
   _civText(F, L.sign, 'THE KAKERY', on ? (night ? '#ff70a8' : '#d0406a') : '#5a3040');
   if (on && night) _indGlowAt(F, 0, L.sign[0][1], 2.65, 2.4, '255,112,168', 0.3);
@@ -10099,7 +10351,7 @@ function _indBkArt(e, px, py, t, L, base) {
   const warm = night || bake ? '#5a3820' : '#e8d4b0';
   L.win.forEach(([x0, x1, y, z0, z1]) => { if (!open && !bake) { _indWin(P, [x0, x1, y, z0, z1], on ? '#3c3a36' : '#1a1815'); const [ax, ay] = P(x0, y, z1);
       ctx.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 1; k < 8; k++) { const [, sy] = P(x0, y, z1 - (z1 - z0) * k / 8); ctx.fillRect(ax, sy, P(x1, y, 0)[0] - ax, 0.03 * M); } return; }
-    _indShopfront(F, [x0, x1, y, z0, z1], warm, ['#c8904a', '#a8703a', '#e0b060', '#f4e6c8']);
+    _indShopfront(F, [x0, x1, y, z0, z1], warm, ['#c8904a', '#a8703a', '#e0b060', '#f4e6c8'], 'round');
     const fire = bake ? 0.8 + 0.2 * Math.sin(t * 5) : open ? 0.4 : 0; if (fire) { _indWin(P, [x0 + (x1 - x0) * 0.58, x1 - 0.2, y - 0.01, z0 + 0.5, z0 + 0.85], `rgba(255,${(120 + 60 * fire) | 0},40,${fire.toFixed(2)})`); _indGlowAt(F, x1 - 0.8, y, z0 + 0.7, 1.0, '255,150,60', 0.35 * fire); } });
   L.door.forEach(w => _indWin(P, w, open ? warm : '#0e0c0a')); L.side.forEach(w => _indShopfront(F, w, open ? warm : on ? '#3c3a36' : '#1a1815', open ? ['#e0b060', '#c8904a'] : null));
   _civText(F, L.sign, 'SUNRISE BAKERY', on && (open || bake || night) ? '#fbe6b8' : 'rgba(120,104,80,0.7)');
@@ -10313,9 +10565,9 @@ function _indGrArt(e, px, py, t, L, base) {
   if (on && night && open) L.glass.forEach(([x0, x1, y]) => _indGlowAt(F, (x0 + x1) / 2, y - 0.6, 0.2, 2.4, '255,240,200', 0.22));
   _civText(F, L.sign, 'GROCERY', on ? '#ffffff' : 'rgba(110,130,115,0.6)');
   if (on && night) _indGlowAt(F, (L.sign[0][0] + L.sign[1][0]) / 2, L.sign[0][1], L.sign[0][2] + 0.3, 2.2, '120,240,120', 0.3);
-  const fruit = ['#e84a3a', '#f0a020', '#7ac040', '#f0d040', '#c03060'];
+  const fruit = [['#d83a2a', '#e8503a'], ['#f09a20', '#f8b040'], ['#7ac040', '#5aa030'], ['#f0d040', '#f8e060'], ['#c03060', '#a02848']];
   L.crates.forEach(([x, y, z], i) => { const [cx, cy] = P(x, y, z);
-    if (open) { for (let k = 0; k < 4; k++) { ctx.fillStyle = fruit[(i + k) % 5]; ctx.beginPath(); ctx.arc(cx + (k - 1.5) * 0.17 * M, cy + (k % 2) * 0.05 * M, 0.09 * M, 0, Math.PI * 2); ctx.fill(); } }
+    if (open) _gCrate(F, x, y, z - 0.12, 0.84, 0.45, 0.16, fruit[i % 5], i + (e.col || 0), { r: 0.06 });
     else { ctx.fillStyle = on ? '#3a6a8a' : '#1e2a30'; ctx.fillRect(cx - 0.42 * M, cy - 0.08 * M, 0.84 * M, 0.2 * M); } });
   L.hvac.forEach(([x, y, z, r], k) => _indFan(F, x, y, z, r, on ? t * 8 + k : k, on));
   if (_indCarsReady()) { const [x0, step, y] = L.lot, n = !on || !open ? 1 : rush ? 8 : night ? 3 : 5, used = new Set();
@@ -10343,7 +10595,7 @@ function _indCsArt(e, px, py, t, L, base) {
   if (_indCarsReady()) L.staff.forEach(([x, y], k) => _indCar(F, x, y, 90, k * 3 + 1, !on));
   if (on) { const [x0, x1, y] = L.fork, u = (t / 9) % 1, k = u < 0.5 ? u * 2 : 2 - u * 2, fx = x0 + (x1 - x0) * k, [qx, qy] = P(fx, y, 0.1);
     ctx.fillStyle = '#e8a018'; ctx.fillRect(qx - 0.28 * M, qy - 0.3 * M, 0.56 * M, 0.3 * M); ctx.fillStyle = '#1a1a1c'; ctx.fillRect(qx - 0.12 * M, qy - 0.55 * M, 0.24 * M, 0.25 * M);
-    if (u < 0.5) { ctx.fillStyle = '#b08a50'; ctx.fillRect(qx + 0.28 * M, qy - 0.35 * M, 0.35 * M, 0.3 * M); } }
+    if (u < 0.5) _gCarton(F, fx + 0.46, y, 0.12, 0.36, 0.34, 0.3, '#b08a50', { shadow: false }); }
   ctx.restore();
 }
 // Data Center: rooftop condenser fans, the lobby glow, the guard booth. In
@@ -10431,10 +10683,10 @@ function _indNwArt(e, px, py, t, L, base) {
   _civText(F, [[L.ticker[0], L.ticker[2], L.ticker[4] + 0.5], [L.ticker[1], L.ticker[2], L.ticker[4] + 0.5], [L.ticker[0], L.ticker[2], L.ticker[4] + 1.2]], 'THE LEDGER', on ? (night ? '#ffe9b8' : '#f8f2e2') : '#4a4440');
   // dispatch: the door up, bundles inside, the loader walking them to the van
   { const [x0, x1, y, z0, z1] = L.dispatch;
-    if (vans) { _indWin(P, [x0, x1, y, z0, z1 * 0.95], '#f0d9a4'); for (let b = 0; b < 6; b++) { const [bx, by] = P(x0 + 0.4 + (b % 3) * 0.7, y, 0.3 + Math.floor(b / 3) * 0.5); ctx.fillStyle = '#f6f2e6'; ctx.fillRect(bx, by - 0.4 * M, 0.55 * M, 0.4 * M); ctx.fillStyle = '#b04030'; ctx.fillRect(bx, by - 0.22 * M, 0.55 * M, 0.05 * M); }
+    if (vans) { _indWin(P, [x0, x1, y, z0, z1 * 0.95], '#f0d9a4'); for (let b = 0; b < 6; b++) _gPapers(F, x0 + 0.675 + (b % 3) * 0.7, y, 0.3 + Math.floor(b / 3) * 0.5, 0.55, 0.4, 0.46, { shadow: false });
       const u = (t / 6) % 1, back = u > 0.5, q = back ? (1 - u) * 2 : u * 2; _indPerson(F, L.van[0] - 1.2 + q * 0.2, y - 0.3 - q * 1.2, '#4a6a9a', _IND_SKIN[2]); }
     if (on && night) _indGlowAt(F, (x0 + x1) / 2, y - 0.8, 0.2, 2.0, '255,230,170', vans ? 0.4 : 0.15); }
-  if (on && hr >= 4 && hr < 9) { const [bx0, by] = L.bundles; for (let b = 0; b < 3; b++) { const [sx, sy] = P(bx0 + b * 0.9, by, 0.1); ctx.fillStyle = '#f6f2e6'; ctx.fillRect(sx, sy - (0.45 + (b % 2) * 0.4) * M, 0.75 * M, (0.45 + (b % 2) * 0.4) * M); ctx.fillStyle = '#b04030'; ctx.fillRect(sx, sy - 0.25 * M, 0.75 * M, 0.06 * M); } }
+  if (on && hr >= 4 && hr < 9) { const [bx0, by] = L.bundles; for (let b = 0; b < 3; b++) for (let k = 0; k <= b % 2; k++) _gPapers(F, bx0 + b * 0.9 + 0.375, by, 0.1 + k * 0.62, 0.75, 0.5, 0.6); }
   if (press) { const [x, y, z] = L.stack; _indSmoke(F, x, y, z, t, '232,232,236', 0.45, 0.8); }
   L.vents.forEach(([x, y, z, r], k) => _indFan(F, x, y, z, r, on ? t * 6 + k : k, on));
   if (desks && Camera.zoom > 0.45) for (let i = 0; i < 4; i++) { const u = (t * 0.02 + i / 4) % 1; _indPerson(F, i % 2 ? -11 + u * 22 : 11 - u * 22, -9.2 - (i % 2) * 0.3, _IND_SHIRT[(i * 3) % 8], _IND_SKIN[i % 6], Math.abs(Math.sin(t * 5 + i)) * 0.03); }
@@ -11154,7 +11406,8 @@ function _indCstArt(e, px, py, t, L, base) {
   L.door.forEach(w => _indWin(P, w, open ? (night ? '#ffe2a8' : 'rgba(220,235,240,0.8)') : '#1a1c20'));
   _civText(F, L.sign, typeof cornerStoreName === 'function' ? cornerStoreName(e) : 'CORNER STORE', on ? (night ? '#ffe9b0' : '#ffffff') : '#5a5a5a');
   L.up.forEach((w, i) => { if (on && night && _cmFrac(i + (e.col || 0)) > 0.3) _indWin(P, w, '#ffd890'); });
-  if (open) L.crates.forEach(([x, y, z], i) => { const [cx, cy] = P(x, y, z); for (let k = 0; k < 3; k++) { ctx.fillStyle = ['#e84a3a', '#f0a020', '#7ac040'][(i + k) % 3]; ctx.beginPath(); ctx.arc(cx + (k - 1) * 0.11 * M, cy, 0.06 * M, 0, Math.PI * 2); ctx.fill(); } });
+  if (open) { const PRODUCE = [['#d83a2a', '#e8503a', '#b82a20'], ['#f09a20', '#f8b040', '#e88a18'], ['#7ac040', '#5aa030', '#9ad050'], ['#f0d040', '#f8e060'], ['#6a2a6a', '#5a3a7a'], ['#e85a3a', '#3a8a3a']], s0 = Math.floor(_parkHash(e, 3) * 6);
+    L.crates.forEach(([x, y, z], i) => _gProduce(F, x, y, z - 0.1, 0.34, 0.3, PRODUCE[(s0 + i * 2) % 6], (e.col || 0) * 7 + i, { r: 0.045 })); }
   if (open && Math.sin(t * 0.3) > 0) _indPerson(F, 0.6 + Math.sin(t * 0.2) * 0.8, -1.6, _IND_SHIRT[(_parkHash(e, 1) * 8) | 0], _IND_SKIN[(_parkHash(e, 2) * 6) | 0]);
   if (open && night) _indGlowAt(F, 0, -1.3, 0.3, 1.8, '255,236,190', 0.3);
   ctx.restore();
