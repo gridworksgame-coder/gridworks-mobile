@@ -164,6 +164,21 @@ const ZoneMoments = (() => {
     const u = (_el - start) / (len * HOUR);
     return u >= 0 && u < 1 ? u : -1;
   }
+  // The movers' way in (moveInHome): a family house's own door and path,
+  // else from the middle of the house front straight down to the pavement.
+  function _moverWay(e) {
+    // A family house: its front door and path (homeDoor's, noted on the
+    // entity by render_residential_commercial.js, in 40-unit lot space).
+    const path = e._doorWalk;
+    if (path && path.length) {
+      const u = TS * Math.min(e.width || 1, e.height || 1) / 40, y1 = (e.row + (e.height || 1)) * TS;
+      const way = path.map(([x, y]) => [e.col * TS + x * u, e.row * TS + y * u]);
+      const end = way[way.length - 1]; if (end[1] < y1 + 5) way.push([end[0], y1 + 5]);
+      return way;
+    }
+    const w = e.width || 1, h = e.height || 1, x = (e.col + w / 2) * TS, y1 = (e.row + h) * TS;
+    return [[x, y1 - Math.min(10, h * TS * 0.2)], [x, y1 + 5]];
+  }
   // u: 0..1 through the arrival.
   function moveInHome(ctx, base, e, u, k) {
     _note('moveIn', e.col, e.row);
@@ -178,14 +193,37 @@ const ZoneMoments = (() => {
     const left = unload ? Math.max(0, 5 - Math.floor(u / 0.65 * 6)) : 0;
     for (let i = 0; i < left; i++) box(ctx, fx - TS * 0.3 + (i % 3) * 4.4 - (i > 2 ? -2 : 0), fy + 5 - (i > 2 ? 3.4 : 0), 1, _h(k, i));
     if (unload) {
-      // two movers shuttling: out to the van empty-handed, back with a box
-      for (let m = 0; m < 2; m++) {
-        const cyc = ((_t / 7 + m * 0.5 + _h(k, 9)) % 1);
-        const toDoor = cyc < 0.5, s = toDoor ? cyc * 2 : (cyc - 0.5) * 2;
-        const x0 = vx + 10, x1 = fx + (m ? 3 : -3);
-        const x = toDoor ? x0 + (x1 - x0) * s : x1 + (x0 - x1) * s, y = fy + 9 - (toDoor ? s : 1 - s) * 4;
-        P(ctx, x, y, 'mover', k * 3 + m, a, 0, toDoor ? -1 : 1);
-        if (toDoor && _detail) box(ctx, x, y - 6.5, 0.85, m);
+      // Two movers: a box off the back of the van, along the pavement, up
+      // the path and in at the door; a moment inside, then back out for the
+      // next. (They used to pace the front of the lot, never reaching the
+      // door, and were drawn under the house's front path.)
+      const way = _moverWay(e);
+      if (way) {
+        way.push([vx + 14, vy - 4]);                                 // the back of the van
+        const seg = [];
+        let len = 0;
+        for (let q = 1; q < way.length; q++) { const d = Math.hypot(way[q][0] - way[q - 1][0], way[q][1] - way[q - 1][1]); seg.push(d); len += d; }
+        const at = (s) => {                                         // s: px from the door
+          let r = s, q = 0;
+          for (; q < seg.length - 1 && r > seg[q]; q++) r -= seg[q];
+          const f = seg[q] ? Math.min(1, r / seg[q]) : 0;
+          return [way[q][0] + (way[q + 1][0] - way[q][0]) * f, way[q][1] + (way[q + 1][1] - way[q][1]) * f];
+        };
+        const VAN = 3, IN = 4, walk = len / 12, cyc = VAN + walk + IN + walk;
+        for (let m = 0; m < 2; m++) {
+          const tt = (_t + (m * 0.5 + _h(k, 9)) * cyc) % cyc;
+          let s, carry, st = 0;
+          if (tt < VAN) { s = len; carry = tt > VAN * 0.6; st = 1; }   // loading at the van
+          else if (tt < VAN + walk) { s = len * (1 - (tt - VAN) / walk); carry = true; }
+          else if (tt < VAN + walk + IN) continue;                    // inside
+          else { s = len * (tt - VAN - walk - IN) / walk; carry = false; }
+          const ma = a * Math.min(1, s / 5);
+          if (ma <= 0.02) continue;
+          const [x, y] = at(s);
+          P(ctx, x, y, 'mover', k * 3 + m, ma, st, st ? -1 : 0);
+          if (carry && _detail) { ctx.globalAlpha = ma; box(ctx, x, y - 6.5, 0.85, m); }
+        }
+        ctx.globalAlpha = a;
       }
     }
     if (u > 0.4) {                                                  // the family out front
@@ -693,7 +731,19 @@ const ZoneMoments = (() => {
   const _visXY = (x, y) => x > _vx0 - 40 && x < _vx1 + 40 && y > _vy0 - 40 && y < _vy1 + 40;
   const _visBox = (xa, xb, ya, yb) => xb > _vx0 - 40 && xa < _vx1 + 40 && yb > _vy0 - 40 && ya < _vy1 + 40;
 
+  // Move-ins are drawn after the buildings (renderOver, from
+  // render_main_loop.js), so the house's front path doesn't cover them.
+  let _moveQ = [];
+  function renderOver(ctx) {
+    const mq = _moveQ; _moveQ = [];
+    if (!mq.length || Camera.zoom < 0.45) return;
+    _budget = Math.max(_budget, 120);
+    const base = ctx.getTransform();
+    for (const [e, mu] of mq) { if (_budget <= 0) break; moveInHome(ctx, base, e, mu, _id(e)); }
+    ctx.setTransform(base); ctx.globalAlpha = 1;
+  }
   function render(ctx, t) {
+    _moveQ = [];
     if (typeof ZoneLife === 'undefined' || !ZoneLife.drawPerson || typeof ZoneSystem === 'undefined') return;
     L = ZoneLife;
     const lv = typeof GfxQuality !== 'undefined' ? GfxQuality.level() : 2;
@@ -729,7 +779,9 @@ const ZoneMoments = (() => {
       if (_budget <= 0) break;
       if (!e.fromRequest || e._constructing || !onScreen(e)) continue;
       const mu = _arrival(e, ARRIVE.home);
-      if (mu >= 0) { moveInHome(ctx, base, e, mu, _id(e)); continue; }
+      // drawn after the buildings (renderOver), so the house's front path
+      // doesn't cover the movers and family
+      if (mu >= 0) { _moveQ.push([e, mu]); continue; }
       if (!e.commercialSubtype && (e.width || 1) === 1) home(ctx, base, e);
     }
     for (const type of [T.COMMERCIAL, T.INDUSTRIAL]) for (const e of EntityRegistry.getByType(type)) {
@@ -750,5 +802,5 @@ const ZoneMoments = (() => {
     ctx.globalAlpha = 1;
   }
 
-  return { render, stats: () => _stats };
+  return { render, renderOver, stats: () => _stats };
 })();

@@ -1012,6 +1012,7 @@ function _renderFamilyHouse(e, px, py, t, tier) {
         lanes: tier === 'budget' || tier === 'luxury' ? 2 : 3,
       }, extra || {});
       homeD = homeDoor({ X, Y, S: s }, e, t, o);
+      e._doorWalk = o.path;   // the movers' way in (zone_moments.js moveInHome)
       // The live pass walks the residents from the same door.
       if (Sp) { e._hsDoor = o; e._hsSwing = _hsSwingQ(homeD.swing); }
       return homeD.open;
