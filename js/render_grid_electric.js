@@ -366,7 +366,13 @@ function _wtDot(p, x, y, dc, dr, lx, ly, rad) {
   p.moveTo(wx + rad, wy); p.arc(wx, wy, rad, 0, Math.PI * 2);
 }
 
+// No connector drawn where a cable meets a building (Pierce, 2026-12-06):
+// the glands sat on top of the models (all over a solar panel's cells),
+// and the cable ending against the building's art reads as plugged in on
+// its own. Set true to bring them back.
+const _WIRE_GLANDS = false;
 function _renderWireTerminalBatch(q, from, to) {
+  if (!_WIRE_GLANDS) return;
   const shadow = new Path2D(), boot = new Path2D(), nut = new Path2D(), nutShade = new Path2D(),
         plate = new Path2D(), shine = new Path2D(), screws = new Path2D();
   const leds = _wtLeds;
