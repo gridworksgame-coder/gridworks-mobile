@@ -1637,7 +1637,9 @@ const FishingSystem = (() => {
       const [mLo, mHi] = fish.money;
       // Higher cast power nudges the roll toward the top of both ranges
       const t = Math.random() * (1 - castPower * 0.4) + castPower * 0.4;
-      const cash = Math.round(mLo + (mHi - mLo) * t);
+      // A fishing-pay contract perk multiplies the cash (contract_perks.js).
+      const payMult = typeof ContractPerks !== 'undefined' && ContractPerks.fishPayMult ? ContractPerks.fishPayMult() : 1;
+      const cash = Math.round((mLo + (mHi - mLo) * t) * payMult);
       if (typeof Economy !== 'undefined') Economy.spend(-cash);
       if (fish.isJunk) {
         showToast(`🎣 Caught: ${fish.name}! +$${cash.toLocaleString()}`, '#60e0c0', '#04141a', '#104858', null, null, _catchToastHold);

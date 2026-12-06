@@ -600,6 +600,23 @@ const TutorialSystem = (() => {
       ],
     },
     {
+      // MK2 placed: what it adds and where each piece is, like the MK1 card
+      // above (Pierce: the MK2 had no card, so its extras went unnoticed).
+      id: 'monitor2_placed',
+      title: 'Operations Centre',
+      trigger: () => EntityRegistry.getByType(T.MONITOR2).size > 0,
+      steps: [
+        {
+          text: "Monitoring Station MK2 placed! Open GRID for the Network Breakdown and what your storage holds, and WEATHER for a three-day forecast.\n\nYou now get warnings before a network fails.",
+          more: "Monitoring Station MK2 placed! On top of everything the MK1 does, it adds:\n\n• NETWORK BREAKDOWN: a full read-out of one power network (lines, generators, storage, consumers, history and advice). Open it from the GRID panel, or from any cable, pole or tower.\n• STORAGE: the GRID panel shows what your Substations and Battery Blocks are holding.\n• EARLY WARNINGS: a card when a network's lines run hot, its margin gets thin or it falls back on storage, before it goes dark, with a 24-hour forecast of when it will run out.\n• WEATHER: the forecast reaches three days ahead instead of one.",
+          subject: [T.MONITOR2],
+          manual: true,
+          highlightDom: ['grid-tab-btn', 'weather-tab-btn'],
+          highlightWorld: () => { for (const e of EntityRegistry.getByType(T.MONITOR2)) return e; return null; },
+        },
+      ],
+    },
+    {
       id: 'circuitswitch',
       title: 'Load Shedding',
       trigger: () => Progression.isReady(T.CIRCUITSWITCH) || Progression.isUnlocked(T.CIRCUITSWITCH),

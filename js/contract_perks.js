@@ -12,6 +12,7 @@
      upkeep     a share off the grid's running costs
      sweep      beacon sweeps finish faster
      finds      beacon sweeps turn up an extra job
+     fishpay    fish (and junk) sell for `pct` times the cash
 
    Discounts work through buildCost() (house_request_system.js), which the
    hotbar prices and the placement path both read. Anything bought at a
@@ -56,6 +57,7 @@ const ContractPerks = (() => {
     if (p.kind === 'upkeep')  return `Running costs ${Math.round(p.pct * 100)}% lower for ${d}`;
     if (p.kind === 'sweep')   return `Beacon sweeps ${Math.round(p.pct * 100)}% faster for ${d}`;
     if (p.kind === 'finds')   return `Beacon sweeps find ${p.pct} extra job${p.pct === 1 ? '' : 's'} for ${d}`;
+    if (p.kind === 'fishpay') return `${p.pct}x pay for fishing for ${d}`;
     return 'Perk';
   }
 
@@ -88,6 +90,8 @@ const ContractPerks = (() => {
     if (tier >= 1) options.push({ kind: 'upkeep', pct: [0, 0.1, 0.15, 0.2][tier], days });
     options.push({ kind: 'sweep', pct: [0.3, 0.4, 0.5, 0.6][tier], days });
     if (tier >= 2) options.push({ kind: 'finds', pct: 1, days });
+    // A buyer for the catch: fishing pays 10x cash (Pierce). Only once the rod is unlocked.
+    if (T.FISHINGPOLE && isUsable(T.FISHINGPOLE)) options.push({ kind: 'fishpay', pct: 10, days });
     const p = pick(options);
     return { ...p, label: describe(p) };
   }
@@ -183,6 +187,7 @@ const ContractPerks = (() => {
   const upkeepMult = () => 1 - Math.min(0.9, strongest('upkeep'));
   const sweepMult  = () => 1 - Math.min(0.9, strongest('sweep'));
   const extraFinds = () => strongest('finds') | 0;
+  const fishPayMult = () => Math.max(1, strongest('fishpay'));
 
   const list = () => active.map(p => ({ ...p }));
   function timeLeftText(p) {
@@ -198,6 +203,6 @@ const ContractPerks = (() => {
   }
   function reset() { active = []; announceIn = -1; }
 
-  return { SCOPES, roll, describe, maxDays, grant, tick, priceFor, repairMult, upkeepMult, sweepMult, extraFinds,
+  return { SCOPES, roll, describe, maxDays, grant, tick, priceFor, repairMult, upkeepMult, sweepMult, extraFinds, fishPayMult,
            list, timeLeftText, serialise, load, reset, isActive: () => active.length > 0 };
 })();
