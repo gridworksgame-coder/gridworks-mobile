@@ -104,10 +104,10 @@ const TutorialSystem = (() => {
           highlightDom: ['income-balance-group', 'population-stat-btn', 'gov-stat-btn', 'score-stat-btn', 'grid-tab-btn', 'weather-tab-btn', 'btn-progress'],
         },
         {
-          text: "Pause with SPACE and change speed (up to 10x) with ALT.\n\nPANELS (bottom right) opens the Compendium, Research, Achievements and Message Log. RECENTER takes you back to City Hall.",
-          more: "The clock shows the time. Pause with SPACE and change speed (up to 10x) with ALT.\n\nPANELS (bottom right) opens the side panels: the COMPENDIUM (every item and tutorial), RESEARCH, ACHIEVEMENTS and the MESSAGE LOG. More appear as you unlock them. RECENTER, just above PANELS, takes you back to City Hall.",
+          text: "Pause with SPACE and change speed (up to 10x) with ALT.\n\nThe buttons along the bottom right open the Compendium, Achievements and Message Log; new ones appear to their left as you unlock them. RECENTER, in the corner, takes you back to City Hall.",
+          more: "The clock shows the time. Pause with SPACE and change speed (up to 10x) with ALT.\n\nThe row of buttons along the bottom right opens the side panels: the COMPENDIUM (every item and tutorial), ACHIEVEMENTS and the MESSAGE LOG. More join the row on its left as you unlock them: RESEARCH, CONTRACTS, TRUCKS, BLUEPRINTS and the rest. RECENTER, in the corner at the right end, takes you back to City Hall.",
           manual: true,
-          highlightDom: ['clock', 'playback-controls', 'btn-side-dock', 'btn-compendium', 'btn-achievements', 'btn-recenter', 'btn-msglog'],
+          highlightDom: ['clock', 'playback-controls', 'btn-compendium', 'btn-achievements', 'btn-recenter', 'btn-msglog'],
         },
         {
           text: () => `This is ${CityInfo.getCityName()} City Hall, your first customer. It needs up to 8 kW.\n\nFrom the GENERATION tab, place ${START_GENS} Biofuel Generators on the marked spots below it.`,
@@ -775,11 +775,11 @@ const TutorialSystem = (() => {
         },
         {
           id: 'fishreward',
-          text: "You got biofuel and cash from the fish! Rarer fish give more.\n\nEvery tutorial is kept in the Compendium (PANELS, bottom right).",
-          more: "You extracted biofuel from the fish, and got some money for it! Rarer fish give more; junk gives nothing.\n\nKeep the grid running on fish and plants until your next generator unlocks.\n\nEvery tutorial is kept in the Compendium (PANELS, bottom right), along with everything you unlock.",
+          text: "You got biofuel and cash from the fish! Rarer fish give more.\n\nEvery tutorial is kept in the Compendium (bottom right).",
+          more: "You extracted biofuel from the fish, and got some money for it! Rarer fish give more; junk gives nothing.\n\nKeep the grid running on fish and plants until your next generator unlocks.\n\nEvery tutorial is kept in the Compendium (the book button, bottom right), along with everything you unlock.",
           subject: [T.FISHINGPOLE],
           manual: true,
-          highlightDom: ['btn-side-dock', 'btn-compendium'],
+          highlightDom: ['btn-compendium'],
         },
       ],
     },
