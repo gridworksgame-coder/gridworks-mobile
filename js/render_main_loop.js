@@ -1958,8 +1958,8 @@ function _renderEntitySprite(e, x, y, t) {
       else dispatchScaledRender(e, x, y, t, renderCommercial);
       break;
     case T.INDUSTRIAL:      dispatchScaledRender(e, x, y, t, renderIndustrial); break;
-    case T.LAMP:            renderLamp(e, x + lampVergeShift(e), y, t); break;   // on the verge, not mid-walk
-    case T.CAMERA:          renderCamera(e, x, y, t); break;
+    case T.LAMP:            { const [vx, vy] = lampVergeShift(e); renderLamp(e, x + vx, y + vy, t); } break;   // on the verge, not mid-walk
+    case T.CAMERA:          { const [vx, vy] = lampVergeShift(e); renderCamera(e, x + vx, y + vy, t); } break;
     case T.EVCHARGER:       renderEVCharger(e, x, y, t); break;
     case T.SUBSTATION:      renderSubstation(e, x, y, t); break;
     case T.SUBSTATION2:     renderSubstation2(e, x, y, t); break;

@@ -2038,32 +2038,36 @@ function zoneStreetKerbShift(e, reach) {
 function poleKerbShift(e, reach) {
   return verticalRoadKerbShift(e, reach) || zoneStreetKerbShift(e, reach);
 }
-// A street lamp put down on a zone's sidewalk, street or promenade stands on
-// the verge beside it with its arm reaching out over the paving, the way a
-// pole on a road between zones stands at the kerb, rather than planted in
-// the middle of the walk. Returns how far (px, x only) to slide its sprite.
-// renderLamp stands the pole on the tile's centre line with its foot near
-// the bottom edge and the arm to the right, so: across a north–south walk
-// it moves left onto the grass (right, where a path comes in from the
-// west), and on an east–west walk its foot is already off the paving.
+// A street lamp or security camera put down on a zone's sidewalk, street or
+// promenade stands on the verge beside it with its arm reaching out over
+// the paving, the way a pole on a road between zones stands at the kerb,
+// rather than planted in the middle of the walk. Returns how far (px) to
+// slide its sprite: [dx, dy]. renderLamp / renderCamera stand the pole on
+// the tile's centre line with its foot a little below the middle (the
+// rendered sprites: about 7 of 40 units) and the arm to the right, so:
+// across a north–south walk it moves left onto the verge (right, where a
+// path comes in from the west); along an east–west one it moves down onto
+// the south kerb (2026-12-07, Pierce: lamps and cameras stood in the middle
+// of the industrial haul roads).
 const _LAMP_ROUTE_HW = { residential: 7, commercial: 12, industrial: 12, government: 10 };
+const _LAMP_FOOT_Y = 7;                                       // the pole's foot below the tile's centre, 40-unit tile
 function lampVergeShift(e) {
-  const c = e.col, r = e.row;
+  const c = e.col, r = e.row, u = TILE / 40;
   // A road between zones: the pole's kerb check, on the arm's side.
   const road = verticalRoadKerbShift(e, 17);
-  if (road) return -Math.abs(road);
-  if (typeof ZoneSystem === 'undefined' || !ZoneSystem.getZoneRects) return 0;
+  if (road) return [-Math.abs(road), 0];
+  if (typeof ZoneSystem === 'undefined' || !ZoneSystem.getZoneRects) return [0, 0];
   for (const k in _LAMP_ROUTE_HW) for (const R of (ZoneSystem.getZoneRects(k) || [])) {
     if (c < R.minC - 1 || c > R.maxC + 1 || r < R.minR - 1 || r > R.maxR + 1) continue;
     const p = _zoneGroundPlan(k, R);
     const on = (cc, rr) => (cc >= p.c0 && cc <= p.c1 && rr >= p.r0 && rr <= p.r1 && p.path[(rr - p.r0) * p.w + (cc - p.c0)] === 1)
                            || p.portalAt.has(cc + ',' + rr);
     if (!on(c, r)) continue;
-    if (!on(c, r - 1) && !on(c, r + 1)) return 0;            // east–west only: already clear
     const off = _LAMP_ROUTE_HW[k] + 5;                        // half the walk, plus the base plate
-    return on(c - 1, r) && !on(c + 1, r) ? off : -off;
+    if (!on(c, r - 1) && !on(c, r + 1)) return [0, Math.max(0, off - _LAMP_FOOT_Y) * u];   // east–west: onto the south kerb
+    return [(on(c - 1, r) && !on(c + 1, r) ? off : -off) * u, 0];
   }
-  return 0;
+  return [0, 0];
 }
 
 // Which sides of a connector tile the road continues through — another
