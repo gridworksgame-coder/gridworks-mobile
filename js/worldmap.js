@@ -330,6 +330,7 @@ const WorldMapSystem = (() => {
     [T.BASKETBALLCOURT,   '#f09030'],
     [T.FARMERSMARKET,     '#e0b040'],
   ]);
+  const _BRIDGE_COLOR = ENTITY_COLOR_MAP.get(T.BRIDGE);   // bridges are roads flagged _bridge, drawn in their own colour
   // Anything placeable that isn't listed above still goes on the map, in its
   // own glow colour, so a new building never goes missing from it. Types with
   // no live instances (tools, definitions only) simply never draw.
@@ -828,7 +829,7 @@ const WorldMapSystem = (() => {
     // on a deposit is not buried under that deposit's dot and glow.
     // ──────────────────────────────────────────────────────
     if (typeof EntityRegistry !== 'undefined') {
-      for (const [type, color] of ENTITY_COLOR_MAP) {
+      for (const [type, color0] of ENTITY_COLOR_MAP) {
         if (SKIP_DRAW.has(type)) continue;
         let list;
         try { list = EntityRegistry.getByType(type); } catch(err) { continue; }
@@ -836,12 +837,16 @@ const WorldMapSystem = (() => {
 
         if (!_typeShown(type)) continue;   // VIEW dropdown
         if (type === T.TRUCK) continue;     // drawn after every building, below
-        const isLegendMatch = _isHL('building', type);
+        const isRoadMatch = _isHL('building', type);
         const isExtractor = EXTRACTOR_TYPES.has(type);
 
-        _ctx.fillStyle = color + 'dd';
+        _ctx.fillStyle = color0 + 'dd';
         for (const e of list) {
           if (e.col == null || e.row == null) continue;
+          // A bridge is a T.ROAD flagged _bridge (entity_defs.js): drawn,
+          // named and listed as a Bridge, not as more road (2026-12-07).
+          const isBridge = !!e._bridge, color = isBridge ? _BRIDGE_COLOR : color0;
+          const isLegendMatch = isBridge ? _isHL('building', T.BRIDGE) : isRoadMatch;
           const { x: sx, y: sy } = _tileToScreen(e.col, e.row);
           const minSize = PROMINENT_MIN_SIZE.has(type) ? 5 : 2;
           const sw = Math.max(minSize, (e.width  || 1) * es);
@@ -969,7 +974,7 @@ const WorldMapSystem = (() => {
 
           // Hover hit-test — later-drawn (on-top) entities win ties naturally
           if (_mouseSX >= sx && _mouseSX <= sx + sw && _mouseSY >= sy && _mouseSY <= sy + sh) {
-            let label = e.businessName || (typeof EntityDefs !== 'undefined' && EntityDefs[type]?.label) || type;
+            let label = e.businessName || (typeof EntityDefs !== 'undefined' && EntityDefs[e._bridge ? T.BRIDGE : type]?.label) || type;
             if (e._num !== undefined && typeof NUMBERED_ENTITY_TYPES !== 'undefined' && NUMBERED_ENTITY_TYPES.has(type)) {
               label += ` #${e._num}`;
             }
@@ -2154,8 +2159,12 @@ const WorldMapSystem = (() => {
         let list;
         try { list = EntityRegistry.getByType(type); } catch(err) { continue; }
         if (!list || list.size === 0) continue;
+        let n = list.size;
+        if (type === T.ROAD) { let b = 0; for (const e of list) if (e._bridge) b++; n -= b;
+          if (b) buildingEntries.push({ swatch: 'square', color: _BRIDGE_COLOR, label: (typeof EntityDefs !== 'undefined' && EntityDefs[T.BRIDGE]?.label) || 'Bridge', kind: 'building', type: T.BRIDGE, count: b }); }
+        if (!n) continue;
         const label = (typeof EntityDefs !== 'undefined' && EntityDefs[type]?.label) || type;
-        buildingEntries.push({ swatch: 'square', color, label, kind: 'building', type, count: list.size });
+        buildingEntries.push({ swatch: 'square', color, label, kind: 'building', type, count: n });
       }
       if (buildingEntries.length) sections.push({ title: 'BUILDINGS', entries: buildingEntries });
     }
@@ -2254,7 +2263,8 @@ const WorldMapSystem = (() => {
       if (e.type === 'fault') { for (const c of conductors) if (c.failed || c._weatherFailed) list.push(_entInst(c)); }
       else { const n = nets.find(n => n.id === e.type); if (n) list.push(_entInst(n.tag)); }
     } else if ((e.kind === 'building' || e.kind === 'powerpart') && typeof EntityRegistry !== 'undefined') {
-      for (const x of EntityRegistry.getByType(e.type)) if (x.col != null && x.row != null) list.push(_entInst(x));
+      if (e.type === T.BRIDGE) { for (const x of EntityRegistry.getByType(T.ROAD)) if (x._bridge && x.col != null && x.row != null) list.push(_entInst(x)); }
+      else for (const x of EntityRegistry.getByType(e.type)) if (x.col != null && x.row != null && !(e.type === T.ROAD && x._bridge)) list.push(_entInst(x));
     }
     const z = Camera.zoom || 1;
     const vc = (Camera.x + window.innerWidth / z / 2) / TILE, vr = (Camera.y + window.innerHeight / z / 2) / TILE;
