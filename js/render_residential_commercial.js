@@ -11152,6 +11152,85 @@ function _indTstArt(e, px, py, t, L, base) {
   L.lamps.forEach(l => _parkLamp(F, ...l, night));
   ctx.restore();
 }
+// Moving water for the fountains (2026-12-07, Pierce: the fountain "just
+// looks still, doesn't look like water is moving"). Each stream is a soft
+// translucent body, a bright core and highlights running along it (a dash
+// pattern whose offset follows the clock), shedding droplets where it lands;
+// where water hits a pool it foams and sends rings outward; glints wink on
+// the surface and a faint mist hangs round the spray. LOD: the streaks,
+// droplets and rings drop out when zoomed far out.
+function _fnWater(F, t, night) {
+  const { P, M } = F, fine = Camera.zoom > 0.55, TAU = Math.PI * 2;
+  const rgb = night ? '200,228,255' : '238,248,255', body = night ? '150,200,240' : '200,232,248';
+  const hash = k => { const v = Math.sin(k * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  const curve = (sx, sy, cx, cy, ex, ey) => { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(cx, cy, ex, ey); };
+  return {
+    stream(sx, sy, cx, cy, ex, ey, w, a, speed, ph, drops) {
+      const lw = w * M; ctx.save(); ctx.lineCap = 'round';
+      curve(sx, sy, cx, cy, ex, ey);
+      ctx.strokeStyle = `rgba(${body},${(0.22 * a).toFixed(3)})`; ctx.lineWidth = lw * 2.4; ctx.stroke();
+      ctx.strokeStyle = `rgba(${rgb},${(0.5 * a).toFixed(3)})`; ctx.lineWidth = lw; ctx.stroke();
+      if (fine) {
+        const d = Math.max(1.2, lw * 3.2);
+        ctx.setLineDash([d, d * 1.15]); ctx.lineDashOffset = -((t * speed * M * 0.5 + ph * d * 2.15) % (d * 2.15));
+        ctx.strokeStyle = `rgba(255,255,255,${(0.85 * a).toFixed(3)})`; ctx.lineWidth = lw * 0.75; ctx.stroke(); ctx.setLineDash([]);
+        if (drops) for (let k = 0; k < 3; k++) { const q = (t * 1.6 + ph + k / 3) % 1, ang = (hash(ph * 7 + k) - 0.5) * 2.4 + Math.atan2(ey - cy, ex - cx);
+          const dx = ex + Math.cos(ang) * q * 0.14 * M, dy = ey + Math.sin(ang) * q * 0.06 * M - Math.sin(q * Math.PI) * 0.07 * M;
+          ctx.fillStyle = `rgba(${rgb},${((1 - q) * 0.8 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(dx, dy, Math.max(0.5, lw * 0.55), 0, TAU); ctx.fill(); }
+      }
+      ctx.restore();
+    },
+    ripple(x, y, z, r0, r1, period, ph, a) {
+      if (!fine) return; const k = (t / period + ph) % 1, r = r0 + (r1 - r0) * k, [cx, cy] = P(x, y, z);
+      ctx.strokeStyle = `rgba(${rgb},${(Math.sin(k * Math.PI) * a * 0.55).toFixed(3)})`; ctx.lineWidth = Math.max(0.5, (0.012 + 0.016 * (1 - k)) * M);
+      ctx.beginPath(); ctx.ellipse(cx, cy, r * M, r * M, 0, 0, TAU); ctx.stroke();
+    },
+    // churned white water where a curtain lands: a soft band and blobs that boil
+    foamRing(x, y, z, r, w, n = 16) {
+      const [cx, cy] = P(x, y, z); ctx.save(); ctx.lineWidth = w * M;
+      ctx.strokeStyle = `rgba(${rgb},${(0.2 + 0.05 * Math.sin(t * 5)).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(cx, cy, r * M, r * M, 0, 0, TAU); ctx.stroke();
+      if (fine) for (let k = 0; k < n; k++) { const a = (k + hash(k) * 0.8) / n * TAU, b = 0.5 + 0.5 * Math.sin(t * (4 + hash(k + 9) * 3) + k * 2.9), rr = r + (hash(k + 3) - 0.5) * w * 0.8;
+        const s = w * M * (0.18 + 0.24 * b);
+        ctx.fillStyle = `rgba(255,255,255,${(0.1 + 0.3 * b).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(cx + Math.cos(a) * rr * M, cy + Math.sin(a) * rr * M, s * 1.4, s, a, 0, TAU); ctx.fill(); }
+      ctx.restore();
+    },
+    // the falling sheet itself: the band between the lip and where it lands, faintly
+    // lit and thinning toward the bottom
+    sheet(x, y, r0, z0, r1, z1) {
+      const [ax, ay] = P(x, y, z0), [bx, by] = P(x, y, z1);
+      const g = ctx.createRadialGradient(bx, by, r0 * M, bx, by, r1 * M);
+      g.addColorStop(0, `rgba(${body},0.34)`); g.addColorStop(0.7, `rgba(${body},0.22)`); g.addColorStop(1, `rgba(${rgb},0.16)`);
+      ctx.save(); ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(bx, by, r1 * M, r1 * M, 0, 0, TAU); ctx.moveTo(ax + r0 * M, ay); ctx.ellipse(ax, ay, r0 * M, r0 * M, 0, 0, TAU); ctx.fill('evenodd'); ctx.restore();
+    },
+    splash(ex, ey, r, k) {
+      for (let q = 0; q < 2; q++) { const u = (t * 2.2 + k * 0.37 + q * 0.5) % 1;
+        ctx.fillStyle = `rgba(${rgb},${((1 - u) * 0.55).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(ex, ey - u * 0.03 * M, r * M * (0.6 + 0.8 * u), r * M * 0.45 * (0.6 + 0.8 * u), 0, 0, TAU); ctx.fill(); }
+    },
+    spray(x, y, z, r, n) {
+      if (!fine) return;
+      for (let k = 0; k < n; k++) { const u = (t * 1.3 + k / n) % 1, a = hash(k + Math.floor(t * 1.3 + k / n) * 3.1) * TAU, rr = r * (0.4 + u),
+          [dx, dy] = P(x + Math.cos(a) * rr, y + Math.sin(a) * rr, z + Math.sin(u * Math.PI) * 0.1 - u * 0.12);
+        ctx.fillStyle = `rgba(${rgb},${((1 - u) * 0.85).toFixed(3)})`; ctx.beginPath(); ctx.arc(dx, dy, Math.max(0.5, 0.018 * M), 0, TAU); ctx.fill(); }
+    },
+    glints(x, y, z, r, n, seed) {
+      if (!fine) return;
+      for (let k = 0; k < n; k++) { const cyc = t * 0.7 + hash(seed * 13 + k) * 5, i = Math.floor(cyc), u = cyc - i, b = Math.sin(u * Math.PI); if (b < 0.2) continue;
+        const a = hash(seed * 31 + k * 7 + i) * TAU, rr = r * Math.sqrt(hash(seed * 17 + k * 3 + i)), [gx, gy] = P(x + Math.cos(a) * rr, y + Math.sin(a) * rr, z), s = (0.035 + 0.03 * b) * M;
+        ctx.fillStyle = `rgba(255,255,255,${(b * (night ? 0.45 : 0.75)).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(gx, gy, s, s * 0.35, 0, 0, TAU); ctx.fill(); }
+    },
+    mist(x, y, z, r) {
+      const [cx, cy] = P(x, y, z), a = 0.07 + 0.03 * Math.sin(t * 1.3 + z);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * M); g.addColorStop(0, `rgba(${rgb},${a.toFixed(3)})`); g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g; ctx.fillRect(cx - r * M, cy - r * M, r * 2 * M, r * 2 * M);
+    },
+    // clip to a pool, less whatever stands out of it (holes: each adds one sub-path)
+    clipDisc(x, y, z, r, fn, holes = []) { const [cx, cy] = P(x, y, z); ctx.save(); ctx.beginPath(); ctx.ellipse(cx, cy, r * M, r * M, 0, 0, TAU); ctx.clip();
+      for (const h of holes) { ctx.beginPath(); ctx.rect(cx - 9 * M, cy - 9 * M, 18 * M, 18 * M); h(); ctx.clip('evenodd'); }
+      fn(); ctx.restore(); },
+    disc: (x, y, z, r) => () => { const [cx, cy] = P(x, y, z); ctx.moveTo(cx + r * M, cy); ctx.ellipse(cx, cy, r * M, r * M, 0, 0, TAU); },
+    box: (x0, x1, y, z0, z1) => () => { const [ax, ay] = P(x0, y, z1), [bx, by] = P(x1, y, z0); ctx.rect(ax, ay, bx - ax, by - ay); },
+  };
+}
 // Fountain plaza: water in the basin and the upper tier, the spray from
 // the jet falling into both, people on the benches, pigeons.
 function _indFnArt(e, px, py, t, L, base) {
@@ -11159,11 +11238,55 @@ function _indFnArt(e, px, py, t, L, base) {
   const { P, M } = F, hr = DayNight.hour(), night = DayNight.darkness() > 0.3;
   { const [x, y, z, r] = L.basin; _parkWater(F, x, y, r, r, z, t); }
   { const [x, y, z, r] = L.tier; _parkWater(F, x, y, r, r, z, t + 3); }
-  { const [x, y, z] = L.jet, [jx, jy] = P(x, y, z); ctx.strokeStyle = night ? 'rgba(200,230,255,0.75)' : 'rgba(235,248,255,0.85)'; ctx.lineWidth = 0.04 * M;
-    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + t * 0.2, r = 0.42, [ex, ey] = P(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.9, 1.32); ctx.beginPath(); ctx.moveTo(jx, jy); ctx.quadraticCurveTo((jx + ex) / 2, jy - 0.5 * M, ex, ey); ctx.stroke(); }
-    for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, [sx, sy] = P(x + Math.cos(a) * 0.5, y + Math.sin(a) * 0.45, 1.25), [ex, ey] = P(x + Math.cos(a) * 0.95, y + Math.sin(a) * 0.85, 0.46); ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx + (ex - sx) * 0.4, sy, ex, ey); ctx.stroke(); }
-    const [gx, gy] = P(x, y, 1.6); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(gx, gy, (0.1 + 0.03 * Math.sin(t * 9)) * M, 0, Math.PI * 2); ctx.fill();
-    if (night) _indGlowAt(F, x, y, 0.6, 1.4, '140,200,255', 0.3); }
+  { const [x, y, z] = L.jet, W = _fnWater(F, t, night), TAU = Math.PI * 2;
+    // a ring of strands from radius r0 at z0 over the lip down to r1 at z1:
+    // a translucent sheet with streaks running down it, foam and rings below
+    const curtain = (r0, z0, r1, z1, n, lw, spin, pool) => {
+      W.sheet(x, y, r0, z0, r1, z1);
+      for (let k = 0; k < n; k++) { const a = k / n * TAU + spin, back = Math.sin(a) > 0.15, j = 0.92 + 0.08 * Math.sin(t * 3.1 + k * 1.7);
+        const [sx, sy] = P(x + Math.cos(a) * r0, y + Math.sin(a) * r0, z0), [ex, ey] = P(x + Math.cos(a) * r1 * j, y + Math.sin(a) * r1 * j, z1);
+        W.stream(sx, sy, sx + (ex - sx) * 0.55, sy - 0.06 * M, ex, ey, lw, back ? 0.25 : 0.55, 1.3 + 0.3 * Math.sin(k * 2.3), k * 0.37, false); }
+      W.foamRing(x, y, z1, r1, lw * 2.2, Math.round(n * 1.8));
+      if (pool) for (let q = 0; q < 2; q++) W.ripple(x, y, z1, r1 * 0.97, Math.min(pool, r1 + 0.22), 1.6, q / 2, 0.4);
+    };
+    if (L.tier2) {
+      const [bx, by, bz, br] = L.basin;
+      // the basin: rings spread from where the curtain and the spouts land, glints ride the surface
+      W.clipDisc(bx, by, bz, br * 0.97, () => {
+        for (let q = 0; q < 3; q++) W.ripple(x, y, bz, 0.98, br, 2.2, q / 3, 0.45);
+        L.spouts.forEach(([sx, sy], k) => { for (let q = 0; q < 2; q++) W.ripple(sx * 0.62, sy * 0.62, bz, 0.04, 0.3, 1.3, q / 2 + k * 0.21, 0.35); });
+        W.glints(bx, by, bz, br, 9, 1);
+      }, [W.disc(x, y, 1.31, 0.76), W.box(x - 0.34, x + 0.34, -0.33, bz, 1.31)]);
+      W.clipDisc(x, y, 1.33, 0.66, () => { for (let q = 0; q < 2; q++) W.ripple(x, y, 1.33, 0.34, 0.66, 1.7, q / 2, 0.4); W.glints(x, y, 1.33, 0.62, 4, 2); }, [W.disc(x, y, 1.78, 0.31), W.box(x - 0.1, x + 0.1, -0.1, 1.33, 1.78)]);
+      // back half of the lower curtain first, then the front over the pedestal
+      curtain(0.33, 1.76, 0.5, 1.34, 14, 0.028, 0, 0.66);
+      curtain(0.74, 1.31, 0.98, 0.43, 22, 0.032, 0.1, 0);
+      // the four spout heads arc in, each with its own beat
+      L.spouts.forEach(([sx, sy, sz], k) => {
+        const [ax, ay] = P(sx, sy, sz), [ex, ey] = P(sx * 0.62, sy * 0.62, 0.44), pulse = 0.75 + 0.25 * Math.sin(t * 1.9 + k * 1.3);
+        const [cx, cy] = [(ax + ex) / 2, Math.min(ay, ey) - 0.32 * M * pulse];
+        W.stream(ax, ay, cx, cy, ex, ey, 0.03, 1, 2.2, k * 0.5, true);
+        W.splash(ex, ey, 0.06 * (0.8 + 0.4 * pulse), k);
+      });
+      // crown: a column that breathes, opening into a parasol of arcs onto the top bowl
+      const hgt = 0.34 + 0.06 * Math.sin(t * 2.3) + 0.03 * Math.sin(t * 7.1), [jx, jy] = P(x, y, z), [tx, ty] = P(x, y, z + hgt);
+      W.stream(jx, jy, jx, (jy + ty) / 2, tx, ty, 0.045, 1, 2.6, 0, false);
+      for (let k = 0; k < 10; k++) { const a = k / 10 * TAU + t * 0.25, rr = 0.22 + 0.025 * Math.sin(t * 2.7 + k * 2.1), back = Math.sin(a) > 0.2;
+        const [ex, ey] = P(x + Math.cos(a) * rr, y + Math.sin(a) * rr, 1.8), [cx, cy] = P(x + Math.cos(a) * rr * 0.55, y + Math.sin(a) * rr * 0.55, z + hgt + 0.08);
+        W.stream(tx, ty, cx, cy, ex, ey, 0.024, back ? 0.45 : 0.95, 1.8, k * 0.29, true); }
+      W.foamRing(x, y, 1.8, 0.22, 0.05);
+      W.spray(x, y, z + hgt, 0.12, 7);
+    } else {
+      // single-tier layout (the older sprite): jet arcs onto the tier, one curtain into the basin
+      const [bx, by, bz, br] = L.basin, [, , tz, tr] = L.tier, [jx, jy] = P(x, y, z);
+      W.clipDisc(bx, by, bz, br * 0.97, () => { for (let q = 0; q < 3; q++) W.ripple(x, y, bz, 0.95, br, 2.2, q / 3, 0.45); W.glints(bx, by, bz, br, 8, 1); }, [W.disc(x, y, tz, tr + 0.08)]);
+      W.clipDisc(x, y, tz, tr, () => { for (let q = 0; q < 2; q++) W.ripple(x, y, tz, 0.05, tr, 1.5, q / 2, 0.4); W.glints(x, y, tz, tr * 0.9, 3, 2); });
+      W.spray(x, y, z, 0.1, 6);
+      for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + t * 0.2, [ex, ey] = P(x + Math.cos(a) * 0.42, y + Math.sin(a) * 0.38, 1.32); W.stream(jx, jy, (jx + ex) / 2, jy - 0.5 * M, ex, ey, 0.03, 1, 2, k * 0.3, true); }
+      curtain(0.5, 1.25, 0.95, 0.46, 16, 0.032, 0, 0);
+    }
+    W.mist(x, y, 0.5, 1.1); W.mist(x, y, 1.4, 0.55);
+    if (night) { _indGlowAt(F, x, y, 0.5, 1.4, '120,200,255', 0.32); _indGlowAt(F, x, y, 1.4, 0.7, '160,220,255', 0.25); _indGlowAt(F, x, y, 2.2, 0.45, '170,225,255', 0.22); } }
   if (hr >= 8 && hr < 21) L.benches.forEach(([bx, by], i) => { if (_parkHash(e, i + 10) > 0.4) _indPerson(F, bx + (i % 2 ? 0.3 : -0.3), by + 0.05, _IND_SHIRT[(i * 3 + 2) % 8], _IND_SKIN[(i + 1) % 6]); });
   if (!night) for (let k = 0; k < 4; k++) { const a = t * 0.15 + k * 1.6, [qx, qy] = P(Math.cos(a) * 1.6, Math.sin(a) * 1.5, 0.12); ctx.fillStyle = '#7a7e86'; ctx.beginPath(); ctx.ellipse(qx, qy, 0.09 * M, 0.06 * M, 0, 0, Math.PI * 2); ctx.fill(); }
   L.lamps.forEach(l => _parkLamp(F, ...l, night));
