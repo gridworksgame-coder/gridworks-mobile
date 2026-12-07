@@ -11311,24 +11311,121 @@ function _indFmArt(e, px, py, t, L, base) {
   ctx.restore();
 }
 // Basketball Court: a lone shooter in the morning, three on three
-// 10:00-22:30 (under the floodlights after dark), the ball moving between
-// them and up to the rims; the scoreboard keeps the score of the game.
+// 10:00-22:30 (under the floodlights after dark); the scoreboard keeps the
+// score of the game.
+// 2026-12-07 (Pierce: "enhance the animations", "should be a smooth loop not
+// a sudden cut"): the game is now one continuous function of time, with no
+// reset. Each possession (_BB_P seconds) starts exactly where the last one
+// ended: the ball-handler brings it up while everyone runs to their spots,
+// two passes round the arc, a jump shot (its defender contests), then a
+// swish through the net or a miss off the rim, and the rebound goes to the
+// next team's ball-handler, who takes it the other way. Red attacks the
+// east hoop, white the west. The board counts the real baskets (2s and 3s)
+// of the game (24 possessions). Each player keeps their own look (it used to
+// follow the depth order, so players swapped skins as they passed).
+// The morning shooter loops the same way: dribble out to a spot, shoot,
+// chase the ball down under the rim, go again.
+const _BB_P = 13, _BB_SPOTS = [[2.75, 0], [2.0, 1.6], [2.0, -1.5], [0.35, 1.95], [0.35, -1.75], [1.15, 0.85], [1.15, -0.7]];
+const _bbH = (k, s) => { const v = Math.sin(k * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); };
+const _bbSmooth = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 function _indBbArt(e, px, py, t, L, base) {
   const F = _indStripBegin(e, px, py, base, L); if (!F) return;
-  const { P, M } = F, hr = DayNight.hour(), night = DayNight.darkness() > 0.3;
+  const { P, M, TN } = F, hr = DayNight.hour(), night = DayNight.darkness() > 0.3, TAU = Math.PI * 2;
   const game = hr >= 10 && hr < 22.5, solo = hr >= 7 && hr < 10, [x0, x1, y0, y1] = L.court;
-  const poss = Math.floor(t / 11), u = (t % 11) / 11, side = poss % 2 ? 1 : -1;
-  const wander = (i, a) => [Math.sin(t * 0.37 + i * 2.1 + a) * 0.9 + Math.sin(t * 0.23 + i * 1.3) * 0.5, Math.cos(t * 0.31 + i * 1.7) * 0.8];
-  let ball = null;
-  if (game) { const pts = []; for (let i = 0; i < 6; i++) { const team = i < 3 ? side : -side, [wx, wy] = wander(i, team), adv = Math.min(1, u * 1.6);
-      pts.push([team * -1 * (1 - adv) * 2 + side * adv * 2.4 + wx, (y0 + y1) / 2 + (i % 3 - 1) * 1.2 + wy, i < 3 ? '#e0402a' : '#f4f4f0']); }
-    const holder = Math.floor(u * 4) % 3; ball = u < 0.8 ? [pts[holder][0] + 0.15, pts[holder][1] - 0.05, 0.8 + Math.abs(Math.sin(t * 9)) * 0.4] : (() => { const s = (u - 0.8) / 0.2, [hx, hy, hz] = L.hoops[side > 0 ? 1 : 0]; return [pts[holder][0] + (hx - pts[holder][0]) * s, pts[holder][1] + (hy - pts[holder][1]) * s, 1.2 + Math.sin(s * Math.PI) * 2 + (hz - 1.2) * s]; })();
-    pts.sort((a, b) => b[1] - a[1]).forEach(([x, y, c], i) => _indPerson(F, x, y, c, _IND_SKIN[i % 6], Math.abs(Math.sin(t * 7 + i)) * 0.04)); }
-  else if (solo) { const a = t * 0.12, [hx, hy] = L.hoops[1], x = hx - 2 + Math.cos(a) * 1.2, y = hy + Math.sin(a) * 1.5, s = (t % 4) / 4; _indPerson(F, x, y, '#3a6ac8', _IND_SKIN[2]); ball = s < 0.6 ? [x + 0.15, y, 0.8 + Math.abs(Math.sin(t * 9)) * 0.4] : [x + (hx - x) * (s - 0.6) / 0.4, y, 1.2 + Math.sin((s - 0.6) / 0.4 * Math.PI) * 1.8 + 1.6 * (s - 0.6) / 0.4]; }
+  const clampC = (x, y) => [Math.max(x0 + 0.25, Math.min(x1 - 0.25, x)), Math.max(y0 + 0.3, Math.min(y1 - 0.3, y))];
+  const hoopFor = team => L.hoops[team === 0 ? 1 : 0];                     // red (0) attacks east, white (1) west
+  let ball = null, swish = -1, swishHoop = L.hoops[1], scoreTxt = '0-0', flash = 0;
+  const jumpZ = (u, a, b, h) => u > a && u < b ? Math.sin(Math.PI * (u - a) / (b - a)) * h : 0;
+  if (game) {
+    // ── one possession's plan, all from its number ──
+    const plan = k => {
+      const att = ((k % 2) + 2) % 2, [hx, hy] = hoopFor(att), d = Math.sign(hx);
+      const order = [0, 1, 2, 3, 4, 5, 6].sort((p, q) => _bbH(k, p + 20) - _bbH(k, q + 20)).slice(0, 3);
+      const pos = [];
+      for (let j = 0; j < 3; j++) { const [dx, dy] = _BB_SPOTS[order[j]]; pos[att * 3 + j] = clampC(hx - d * dx, hy + dy); }
+      for (let j = 0; j < 3; j++) { const [ax, ay] = pos[att * 3 + j], g = 0.3 + 0.08 * _bbH(k, j + 40);
+        pos[(1 - att) * 3 + j] = clampC(ax + (hx - ax) * g, ay + (hy - ay) * g + (_bbH(k, j + 50) - 0.5) * 0.3); }
+      const pg = Math.floor(_bbH(k, 1) * 3), p1 = (pg + 1 + Math.floor(_bbH(k, 2) * 2)) % 3;
+      const others = [0, 1, 2].filter(j => j !== p1), sh = others[Math.floor(_bbH(k, 3) * 2)];
+      const three = Math.hypot(pos[att * 3 + sh][0] - hx, pos[att * 3 + sh][1] - hy) > 2.3;
+      return { att, hx, hy, d, pos, pg: att * 3 + pg, p1: att * 3 + p1, sh: att * 3 + sh, dsh: (1 - att) * 3 + sh, make: _bbH(k, 5) < 0.55, pts: three ? 3 : 2 };
+    };
+    const T0 = t / _BB_P, k = Math.floor(T0), u = T0 - k, A = plan(k - 1), B = plan(k), N = plan(k + 1);
+    // where player i stands at phase uu of this possession: running from the last
+    // set to this one, then working round it (the drift is zero at both ends)
+    const at = (i, uu) => {
+      const tt = (k + uu) * _BB_P;
+      if (uu < 0.3) { const f = _bbSmooth(uu / 0.3); return [A.pos[i][0] + (B.pos[i][0] - A.pos[i][0]) * f, A.pos[i][1] + (B.pos[i][1] - A.pos[i][1]) * f]; }
+      const env = Math.sin(Math.PI * (uu - 0.3) / 0.7) * (i === B.sh ? 1 - 0.8 * _bbSmooth((uu - 0.52) / 0.08) * (1 - _bbSmooth((uu - 0.86) / 0.08)) : 1);   // the shooter settles
+      return clampC(B.pos[i][0] + env * 0.32 * Math.sin(tt * 0.9 + i * 2.1), B.pos[i][1] + env * 0.26 * Math.cos(tt * 0.7 + i * 1.3));
+    };
+    const hand = (i, uu, z) => { const [x, y] = at(i, uu); return [x + 0.16 * B.d * (i < 3 === (B.att === 0) ? 1 : -1), y - 0.04, z]; };
+    // a dribble over [ua, ub] fitted to whole bounces, so the ball is back in the hand at both ends
+    const drib = (ua, ub) => 0.8 - 0.62 * Math.abs(Math.sin(Math.PI * Math.max(1, Math.round((ub - ua) * _BB_P * 1.9)) * (u - ua) / (ub - ua)));
+    const pass = (from, to, ua, ub) => { const s = (u - ua) / (ub - ua), [ax, ay] = hand(from, ua, 0.8), [bx, by] = hand(to, u, 0.8);
+      return [ax + (bx - ax) * s, ay + (by - ay) * s, 0.8 + Math.sin(Math.PI * s) * 0.3]; };
+    const jSh = uu => jumpZ(uu, 0.67, 0.77, 0.45);
+    const p1End = B.sh === B.p1 ? 0.62 : 0.57;
+    if (u < 0.42) ball = hand(B.pg, u, drib(0, 0.42));
+    else if (u < 0.47) ball = pass(B.pg, B.p1, 0.42, 0.47);
+    else if (u < p1End) ball = hand(B.p1, u, drib(0.47, p1End));
+    else if (u < 0.62) ball = pass(B.p1, B.sh, 0.57, 0.62);
+    else if (u < 0.70) { const s = (u - 0.62) / 0.08; ball = hand(B.sh, u, 0.8 + 0.55 * _bbSmooth(s) + jSh(u)); }
+    else if (u < 0.85) { const s = (u - 0.70) / 0.15, [sx, sy, sz] = hand(B.sh, 0.70, 1.35 + jSh(0.70)), rz = B.make ? 3.0 : 3.1, ry = B.hy + (B.make ? 0 : 0.12);
+      ball = [sx + (B.hx - sx) * s, sy + (ry - sy) * s, sz + (rz - sz) * s + Math.sin(Math.PI * s) * 1.5]; }
+    else { const s = (u - 0.85) / 0.15, [ex, ey] = hand(N.pg, 1, 0.8);
+      if (B.make) { if (s < 0.25) { ball = [B.hx, B.hy, 3.0 - 0.7 * (s / 0.25)]; }
+        else if (s < 0.5) { const q = (s - 0.25) / 0.25; ball = [B.hx, B.hy, 2.3 - 2.18 * q * q]; }
+        else { const q = (s - 0.5) / 0.5; ball = [B.hx + (ex - B.hx) * q, B.hy + (ey - B.hy) * q, 0.12 + 0.68 * q + Math.sin(Math.PI * q) * 0.7]; }
+        swish = s < 0.6 ? s / 0.6 : -1; swishHoop = [B.hx, B.hy]; }
+      else { const q = _bbSmooth(s); ball = [B.hx + (ex - B.hx) * q, B.hy + 0.12 + (ey - B.hy - 0.12) * q, 3.1 + (0.8 - 3.1) * s + Math.sin(Math.PI * s) * 0.9]; } }
+    // the players, each keeping their own look; the shooter rises, their man contests,
+    // the next ball-handler goes up for a missed rebound
+    const ppl = [];
+    for (let i = 0; i < 6; i++) { const [x, y] = at(i, u);
+      let jz = i === B.sh ? jSh(u) : i === B.dsh ? jumpZ(u, 0.69, 0.79, 0.35) : 0;
+      if (!B.make && i === N.pg) jz = Math.max(jz, jumpZ(u, 0.9, 1.0, 0.3));
+      ppl.push([x, y, i < 3 ? '#e0402a' : '#f4f4f0', _IND_SKIN[[0, 2, 4, 1, 3, 5][i]], jz]); }
+    ppl.sort((a, b) => b[1] - a[1]).forEach(([x, y, c, sk, jz]) => _indPerson(F, x, y, c, sk, jz * TN + 0.02 * Math.abs(Math.sin(t * 8 + x))));
+    // the score so far this game (24 possessions), counting a basket as it drops
+    const g0 = Math.floor(k / 24) * 24; let sa = 0, sb = 0;
+    for (let j = g0; j <= k; j++) { if (j === k && u < 0.87) break; const q = j === k ? B : plan(j); if (q.make) { if (q.att === 0) sa += q.pts; else sb += q.pts; } }
+    scoreTxt = `${sa}-${sb}`; flash = B.make && u > 0.87 && u < 0.97 ? 1 : 0;
+  } else if (solo) {
+    // shoot from a spot, run in under the rim to collect, dribble out to the next spot
+    const [hx, hy] = L.hoops[1], C = 4.5, T0 = t / C, k = Math.floor(T0), u = T0 - k, under = [hx - 0.7, hy - 0.35];
+    const spot = j => { const a = (_bbH(j, 7) - 0.5) * 2.4, r = 1.6 + _bbH(j, 8) * 1.3; return clampC(hx - Math.cos(a) * r, hy + Math.sin(a) * r); };
+    const S = spot(k), make = _bbH(k, 9) < 0.6, jz = jumpZ(u, 0.33, 0.45, 0.4);
+    let x, y;
+    if (u < 0.3) { const f = _bbSmooth(u / 0.3); x = under[0] + (S[0] - under[0]) * f; y = under[1] + (S[1] - under[1]) * f; }
+    else if (u < 0.55) [x, y] = S;
+    else { const f = _bbSmooth((u - 0.55) / 0.3); x = S[0] + (under[0] - S[0]) * f; y = S[1] + (under[1] - S[1]) * f; }
+    _indPerson(F, x, y, '#3a6ac8', _IND_SKIN[2], jz * TN);
+    const hd = (z) => [x + 0.16, y - 0.04, z];
+    if (u < 0.3) ball = hd(0.8 - 0.62 * Math.abs(Math.sin(Math.PI * Math.round(0.3 * C * 1.9) * u / 0.3)));
+    else if (u < 0.36) ball = hd(0.8 + 0.55 * _bbSmooth((u - 0.3) / 0.06) + jz);
+    else if (u < 0.52) { const s = (u - 0.36) / 0.16, [sx, sy, sz] = [S[0] + 0.16, S[1] - 0.04, 1.35 + jumpZ(0.36, 0.33, 0.45, 0.4)];
+      ball = [sx + (hx - sx) * s, sy + (hy - sy) * s, sz + ((make ? 3.0 : 3.1) - sz) * s + Math.sin(Math.PI * s) * 1.3]; }
+    else { const s = (u - 0.52) / 0.48, [ex, ey] = [under[0] + 0.16, under[1] - 0.04];
+      if (make && s < 0.12) ball = [hx, hy, 3.0 - 0.7 * s / 0.12];
+      else { const q = make ? (s - 0.12) / 0.88 : s, z0 = make ? 2.3 : 3.1, b = q < 0.25 ? 0 : Math.abs(Math.sin(Math.PI * 2 * (q - 0.25) / 0.75)) * (1 - q) * 1.1;
+        ball = [hx + (ex - hx) * _bbSmooth(q), hy + (ey - hy) * _bbSmooth(q), q < 0.25 ? z0 + (0.12 - z0) * (q / 0.25) ** 2 : 0.12 + b + (0.8 - 0.12) * _bbSmooth((q - 0.6) / 0.4)]; }
+      if (make) swish = s < 0.25 ? s / 0.25 : -1; }
+  }
   else { const [bx, by] = L.benches[0]; ball = [bx + 0.9, by + 0.2, 0.12]; }
-  if (ball) { const [bx, by] = P(ball[0], ball[1], ball[2]), [sx, sy] = P(ball[0], ball[1], 0.05); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(sx, sy, 0.1 * M, 0.04 * M, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#e07020'; ctx.beginPath(); ctx.arc(bx, by, 0.1 * M, 0, Math.PI * 2); ctx.fill(); }
-  { const [sx0, sx1, sy, z0, z1] = L.score, g = poss % 24, home = Math.floor(_cmFrac(g * 1.7) * 2 * g) % 22, away = Math.floor(_cmFrac(g * 2.9) * 2 * g) % 22;
-    _civText(F, [[sx0 + 0.05, sy, z0 + 0.1], [sx1 - 0.05, sy, z0 + 0.1], [sx0 + 0.05, sy, z1 - 0.05]], game ? `${home}-${away}` : '0-0', game ? '#ffb030' : '#5a4020'); }
+  // the net kicks back as the ball drops through
+  if (swish >= 0) { const [hx, hy] = swishHoop, hz = L.hoops[0][2], k = Math.sin(swish * Math.PI) * (1 - swish);
+    ctx.strokeStyle = 'rgba(245,245,240,0.85)'; ctx.lineWidth = Math.max(0.6, 0.018 * M);
+    for (let q = 0; q < 6; q++) { const a = q / 6 * TAU, [ax, ay] = P(hx + Math.cos(a) * 0.2, hy + Math.sin(a) * 0.2, hz), [bx, by] = P(hx + Math.cos(a) * 0.1 + Math.sin(swish * 20 + q) * 0.06 * k, hy + Math.sin(a) * 0.1, hz - 0.38 + 0.12 * k);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); } }
+  if (ball) { const [bx, by] = P(ball[0], ball[1], ball[2]), [sx, sy] = P(ball[0], ball[1], 0.05), r = 0.1 * M, sa = Math.max(0.08, 0.3 - ball[2] * 0.06);
+    ctx.fillStyle = `rgba(0,0,0,${sa.toFixed(3)})`; ctx.beginPath(); ctx.ellipse(sx, sy, r * (1 + ball[2] * 0.15), r * 0.4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e07020'; ctx.beginPath(); ctx.arc(bx, by, r, 0, TAU); ctx.fill();
+    if (Camera.zoom > 0.6) { ctx.strokeStyle = 'rgba(40,20,10,0.6)'; ctx.lineWidth = Math.max(0.4, r * 0.18); const spin = t * 6;   // seams turning
+      ctx.beginPath(); ctx.moveTo(bx - r * Math.cos(spin), by - r * Math.sin(spin)); ctx.lineTo(bx + r * Math.cos(spin), by + r * Math.sin(spin)); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,210,160,0.35)'; ctx.beginPath(); ctx.arc(bx - r * 0.3, by - r * 0.35, r * 0.35, 0, TAU); ctx.fill(); } }
+  { const [sx0, sx1, sy, z0, z1] = L.score;
+    _civText(F, [[sx0 + 0.05, sy, z0 + 0.1], [sx1 - 0.05, sy, z0 + 0.1], [sx0 + 0.05, sy, z1 - 0.05]], scoreTxt, game ? (flash && Math.sin(t * 18) > 0 ? '#fff0c0' : '#ffb030') : '#5a4020'); }
   if (night && game) L.lights.forEach(([x, y, z]) => { _indGlowAt(F, x, y, z, 0.4, '255,250,230', 0.9); _indGlowAt(F, x * 0.6, y * 0.6, 0, 3.2, '255,250,230', 0.16); });
   ctx.restore();
 }
