@@ -4530,6 +4530,10 @@ function renderUnpoweredPolesNight(ctx, dark, cStart, cEnd, rStart, rEnd) {
     // otherwise swallow, are drawn again over it.
     if (!_poleRedBlink()) return;
     const L = POLE_LAYOUT.pole, k = Math.min(1, dark * 1.4);
+    if (T.POWERTOWER && CoalWaterArt.ready('tower')) for (const e of EntityRegistry.getByType(T.POWERTOWER)) {
+      if (e.powered || e._lightningDamaged || e.col < cStart - 2 || e.col > cEnd + 1 || e.row < rStart - 1 || e.row > rEnd + 2) continue;
+      _towerRedLamps(_towerFrame(e, e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 35) : 0), e.row * TILE).P, k);
+    }
     for (const e of EntityRegistry.getByType(T.POLE)) {
       if (e.powered || e.col < cStart - 1 || e.col > cEnd + 1 || e.row < rStart - 1 || e.row > rEnd + 1) continue;
       const px = e.col * TILE + (typeof poleKerbShift === 'function' ? poleKerbShift(e, 17) : 0), py = e.row * TILE;
@@ -6580,12 +6584,26 @@ const POLE_LAYOUT = {"hv": {"frame": 64.0, "off": 9.0, "K": 0.25, "earth": [[0, 
 // 0.8 s, on the wall clock so a cached bitmap (FixtureCache) shows the
 // phase it was baked in and re-bakes as it flips.
 function _poleRedBlink() { return (performance.now() % 800) < 400; }
-function _poleRedLamps(P, pts, u, a) {
+function _poleRedLamps(P, pts, u, a, k = 1) {
   for (const p of pts) {
     const [x, y] = P(...p);
-    ctx.fillStyle = `rgba(255,40,30,${(0.35 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 3.2 * u, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = `rgba(255,70,50,${(0.95 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 1.2 * u, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(255,40,30,${(0.35 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 3.2 * u * k, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(255,70,50,${(0.95 * a).toFixed(3)})`; ctx.beginPath(); ctx.arc(x, y, 1.2 * u * k, 0, Math.PI * 2); ctx.fill();
   }
+}
+// Power Tower (2026-12-07, Pierce: "make power tower's light flash red when
+// not connected similar to power pole"): an unpowered tower flashed only a
+// 1.5 px dot on its peak, too small to see. Now, like the pole's lamps, all
+// four insulator tips and the peak flash red on the same beat, and are drawn
+// again over the night overlay (renderUnpoweredPolesNight).
+function _towerFrame(e, px, py) {
+  const L = POLE_LAYOUT.tower, u = TILE / 40;
+  return _cwFrame(L, px + 40 * u, py + 74 * u - 2.964 * 20 * u * L.K, L.K, L.K);
+}
+function _towerRedLamps(P, a) {
+  const L = POLE_LAYOUT.tower, u = TILE / 40;
+  _poleRedLamps(P, L.tips, u, a, 1.25);
+  _poleRedLamps(P, [L.beacon], u, a, 1.4);
 }
 // A pole or pylon on the hovered network: its own silhouette washed in the
 // same pulsing white the cables and generators get, so the line reads as
@@ -6652,8 +6670,7 @@ function _towerArt(e, px, py, t) {
   const L = POLE_LAYOUT.tower, u = TILE / 40, TAU = Math.PI * 2;
   const damaged = !!e._lightningDamaged, live = e.powered && !damaged;
   const detail = Camera.zoom > 0.5, dark = DayNight.darkness();
-  const M = 20 * u;
-  const F = _cwFrame(L, px + 40 * u, py + 74 * u - 2.964 * M * L.K, L.K, L.K), { P } = F;
+  const F = _towerFrame(e, px, py), { P } = F;
   F.draw(CoalWaterArt.get(e._waterFooting ? 'tower_piers' : 'tower_feet'));
   F.draw(CoalWaterArt.get(damaged ? 'tower_dmg' : 'tower_base'));
   _poleNetHi(e, F, [CoalWaterArt.get(damaged ? 'tower_dmg' : 'tower_base')].filter(Boolean), t);
@@ -6663,11 +6680,7 @@ function _towerArt(e, px, py, t) {
     g.addColorStop(0, `rgba(150,215,255,${(0.35 + 0.12 * Math.sin(t * 3 + i) + (dark > 0.3 ? 0.15 : 0)).toFixed(3)})`); g.addColorStop(1, 'rgba(150,215,255,0)');
     ctx.fillStyle = g; ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
   });
-  if (!e.powered && !damaged && _poleRedBlink()) {
-    const [bx, by] = P(...L.beacon);
-    ctx.fillStyle = 'rgba(255,40,30,0.4)'; ctx.beginPath(); ctx.arc(bx, by, 4.5 * u, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#ff3a2a'; ctx.beginPath(); ctx.arc(bx, by, 1.5 * u, 0, TAU); ctx.fill();
-  }
+  if (!e.powered && !damaged && !e._iconThumb && _poleRedBlink()) _towerRedLamps(P, 1);
   if (detail && e.powered && !damaged) {
     const [bx, by] = P(...L.beacon), blink = Math.sin(t * 2.8) > 0.2;
     if (blink) { ctx.fillStyle = 'rgba(255,60,40,0.35)'; ctx.beginPath(); ctx.arc(bx, by, 3.8 * u, 0, TAU); ctx.fill(); }
