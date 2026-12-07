@@ -27,11 +27,27 @@ const AmenityRequestSystem = (() => {
     return false;
   }
 
+  // Is there a tile beside building e (within FULFIL_RADIUS of its
+  // footprint) a lamp or camera could be built on? A building boxed in on
+  // every side by other buildings, wire, water or the map edge never asks:
+  // the player could not answer it (Pierce, 2026-12-07). It asks later once
+  // a tile beside it frees up (settle() re-queues it).
+  function hasFreeSpot(e) {
+    const w = e.width || 1, h = e.height || 1, R = FULFIL_RADIUS;
+    for (let r = e.row - R; r < e.row + h + R; r++)
+      for (let c = e.col - R; c < e.col + w + R; c++) {
+        if (c >= e.col && c < e.col + w && r >= e.row && r < e.row + h) continue;
+        if (GridManager.canPlaceFootprint(c, r, 1, 1)) return true;
+      }
+    return false;
+  }
+
   // What building e asks for: only something it doesn't already have beside
   // it, and leaning away from whatever the last request was, so the asks
   // don't all come out the same (Pierce, 2026-12-06). null when it has
   // everything that is unlocked.
   function pickRequestType(entity) {
+    if (!hasFreeSpot(entity)) return null;
     const isComInd = entity && (entity.type === T.COMMERCIAL || entity.isIndustrial || entity.type === T.INDUSTRIAL);
     const available = REQUESTABLE.filter(t => Progression.isUnlocked(t) && !hasNearby(t, entity));
     if (!available.length) return null;
