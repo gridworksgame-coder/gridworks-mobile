@@ -6715,6 +6715,57 @@ function _gmGlow(x, y, r, rgb, a) {
   ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
+const _BAT_CELLS = 6;   // cell modules across one roof bay
+function _batBays(L, P, pct, charging, t, lc) {
+  const n = L.bays.length, fillN = pct * n, fine = Camera.zoom > 0.5;
+  const night = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
+  const k = 0.8 + 0.2 * night;                                       // light reads stronger at night
+  const lit = lc.map(v => Math.round(v * k)), hot = lc.map(v => Math.round(Math.min(255, v * 0.55 + 120) * k));
+  const sweep = charging ? (t * 0.45) % 1.25 : -1;                     // front-to-back pass, with a rest
+  for (let i = 0; i < n; i++) {
+    const f = Math.max(0, Math.min(1, fillN - i)); if (f <= 0) break;
+    const [x0, x1, y0, y1, z] = L.bays[i];
+    const [rx, ry, rw, rh] = _gmRect(P, x0, x1, y0, y1, z, z);
+    ctx.save(); ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    // the glow pooled under the glass, brightest mid-bay
+    const cells = fine ? _BAT_CELLS : 1, on = f * cells, cw = rw / cells;
+    const pool = ctx.createLinearGradient(0, ry, 0, ry + rh);
+    pool.addColorStop(0, `rgba(${lit},0.16)`); pool.addColorStop(0.55, `rgba(${lit},0.42)`); pool.addColorStop(1, `rgba(${lit},0.24)`);
+    ctx.fillStyle = pool; ctx.fillRect(rx, ry, rw * Math.min(1, Math.ceil(on) / cells), rh);
+    if (fine) {
+      // cell tops: soft-edged blocks with a hot core; the newest cell breathes in
+      for (let c = 0; c < Math.ceil(on); c++) {
+        const a = Math.min(1, on - c) * (c === Math.ceil(on) - 1 && on % 1 ? 0.7 + 0.3 * Math.sin(t * 3) : 1);
+        const cx = rx + c * cw, px_ = Math.max(0.3, cw * 0.09), py_ = Math.max(0.3, rh * 0.13);
+        const g = ctx.createLinearGradient(0, ry + py_, 0, ry + rh - py_);
+        g.addColorStop(0, `rgba(${hot},${(0.38 * a).toFixed(3)})`); g.addColorStop(0.5, `rgba(${hot},${(0.52 * a).toFixed(3)})`); g.addColorStop(1, `rgba(${lit},${(0.24 * a).toFixed(3)})`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(cx + px_, ry + py_, cw - px_ * 2, rh - py_ * 2, px_ * 0.8); ctx.fill();
+        ctx.fillStyle = `rgba(${hot},${(0.22 * a).toFixed(3)})`;                                       // the lit cap's north-west lip
+        ctx.fillRect(cx + px_, ry + py_, cw - px_ * 2, Math.max(0.35, rh * 0.07));
+      }
+    }
+    // charging: a soft band of light moving front to back along the lit bays
+    if (sweep >= 0 && sweep <= 1) {
+      const d = Math.abs((i + 0.5) / n - sweep) * n;
+      if (d < 1.2) { ctx.fillStyle = `rgba(${hot},${(0.4 * (1 - d / 1.2)).toFixed(3)})`; ctx.fillRect(rx, ry, rw, rh); }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    // the recess: light from the north-west, so its back and west walls shade the glass
+    if (fine) {
+      const sb = ctx.createLinearGradient(0, ry, 0, ry + rh * 0.45);
+      sb.addColorStop(0, 'rgba(0,10,6,0.45)'); sb.addColorStop(1, 'rgba(0,10,6,0)'); ctx.fillStyle = sb; ctx.fillRect(rx, ry, rw, rh);
+      const sw = ctx.createLinearGradient(rx, 0, rx + rw * 0.12, 0);
+      sw.addColorStop(0, 'rgba(0,10,6,0.35)'); sw.addColorStop(1, 'rgba(0,10,6,0)'); ctx.fillStyle = sw; ctx.fillRect(rx, ry, rw, rh);
+      // a faint sky sheen on the glass, angled like the rest of the roof's light
+      const gl = ctx.createLinearGradient(rx, ry, rx + rw, ry + rh);
+      gl.addColorStop(0, 'rgba(255,255,255,0)'); gl.addColorStop(0.42, 'rgba(255,255,255,0)'); gl.addColorStop(0.5, 'rgba(225,240,255,0.10)'); gl.addColorStop(0.62, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gl; ctx.fillRect(rx, ry, rw, rh);
+    }
+    ctx.restore();
+  }
+}
+
 function _batArt(e, px, py, t) {
   const L = GRIDMISC_LAYOUT.bat, W = TILE, H = TILE * 2, S = TILE / 40, TAU = Math.PI * 2;
   const F = _cwFrame(L, px + W / 2, py + H / 2, 1, 1), { P, M } = F;
@@ -6724,22 +6775,13 @@ function _batArt(e, px, py, t) {
   ctx.save();
   if (live && Camera.zoom > 0.5) drawGlowHalo(px + W / 2, py + H * 0.45, TILE * 1.05, [[0, `rgb(${rgb})`], [1, 'transparent']], pct * 0.12 + (charging ? 0.07 + 0.04 * Math.sin(t * 4) : 0.02));
   F.draw(CoalWaterArt.get('bat_base'));
-  // the cell bays fill front to back with charge
-  const n = L.bays.length, fillN = pct * n;
-  L.bays.forEach(([x0, x1, y0, y1, z], i) => {
-    const f = Math.max(0, Math.min(1, fillN - i)); if (f <= 0) return;
-    const [rx, ry, rw, rh] = _gmRect(P, x0, x1, y0, y1, z, z);
-    const g = ctx.createLinearGradient(rx, 0, rx + rw, 0);
-    const a = f < 1 ? 0.35 + 0.5 * f : 0.85;
-    g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.3, `rgba(${lc.map(v => Math.min(255, v + 60)).join(',')},${a})`); g.addColorStop(1, `rgba(${lc.map(v => Math.round(v * 0.6)).join(',')},${a})`);
-    ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(rx + 1, ry + 0.5, rw - 2, Math.max(0.6, rh * 0.15));
-  });
-  if (charging && live) {
-    const lit = Math.max(1, Math.ceil(fillN)), k = Math.floor((t * 4) % lit), b = L.bays[k];
-    const [rx, ry, rw, rh] = _gmRect(P, b[0], b[1], b[2], b[3], b[4], b[4]);
-    ctx.fillStyle = 'rgba(235,255,220,0.45)'; ctx.fillRect(rx, ry, rw, rh);
-  }
+  // The cell bays fill front to back with charge. 2026-12-07 (Pierce: the
+  // meter "looks a little too drawn on"): no longer paint over the glass.
+  // Each bay is a row of cell modules seen through the sprite's tinted
+  // roof glass, lit from below: their light is added to the glass, the
+  // recess shades the bay's back and side edges, a faint sheen sits on top.
+  // Cells light one by one across a bay; a soft band sweeps while charging.
+  _batBays(L, P, pct, charging, t, lc);
   // LCD and status LEDs on the front
   const [lx0, lx1, ly, lz0, lz1] = L.lcd, [ax, ay] = P(lx0, ly, lz1), [bx, by] = P(lx1, ly, lz0);
   ctx.fillStyle = live ? `rgba(${rgb},0.95)` : '#2a3a2e'; ctx.font = `bold ${Math.max(3, (by - ay) * 0.95).toFixed(1)}px monospace`;
