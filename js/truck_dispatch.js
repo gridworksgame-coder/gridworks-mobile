@@ -218,6 +218,7 @@ const TruckDispatchSystem = (() => {
     if (trk._haulState === 'fuelling')  return `Refuelling ${_labelFor(trk._destQueue && trk._destQueue[trk._queueIdx])}`;
     if (trk._autoDispatch) {
       const desc = trk._detourDesc || (trk._destQueue && trk._destQueue[trk._queueIdx]);
+      if (trk._routeWait) return `Waiting for a route to ${_labelFor(desc)}`;
       return `Heading to ${_labelFor(desc)}`;
     }
     return null;
@@ -326,6 +327,16 @@ const TruckDispatchSystem = (() => {
     return trk._wedges.length ? trk._wedges : null;
   }
 
+  // Waiting for a route (see the no-route case in _startLeg): standing still,
+  // still on its trip, retried in tick() whenever something is built or
+  // pulled down (the drive topology changes) and every few seconds anyway.
+  const ROUTE_RETRY_TICKS = 30;
+  function _waitForRoute(trk) {
+    if (trk._patrolling) TruckSystem.stopPatrol(trk);
+    trk._autoDispatch = true; trk._legDone = false; trk._awaitingArrivalGrace = false;
+    trk._routeWait = { topo: EntityRegistry.getDriveVersion(), ticks: 0 };
+  }
+
   function _startLeg(trk) {
     trk._dispatchPaused = false;
     // A refuel detour takes priority over the queue. If the station has gone
@@ -385,11 +396,21 @@ const TruckDispatchSystem = (() => {
         return;
       }
       if (!path || path.length < 2) {
-        if (!_waterNotice(trk, entity, desc, fromWx, fromWy))
-          _toast(trk, `⚠ No route found to ${_labelFor(desc)}`, '#ff6040', '#180800', '#602010');
+        const water = _waterNotice(trk, entity, desc, fromWx, fromWy);
+        // A queue the player built waits here for a way through, and carries
+        // on by itself once there is one (2026-12-07, Pierce: after fixing
+        // the route he had to open the panel and start the queue again).
+        // The auto-haul planner still gets the halt: it picks another target.
+        if (!trk._autoHaulEnabled) {
+          if (!trk._routeWait && !water) _toast(trk, `⚠ No route found to ${_labelFor(desc)}: waiting for a way there`, '#ff6040', '#180800', '#602010');
+          _waitForRoute(trk);
+          return;
+        }
+        _toast(trk, `⚠ No route found to ${_labelFor(desc)}`, '#ff6040', '#180800', '#602010');
         _halt(trk);
         return;
       }
+      trk._routeWait = null;
 
       _clearWater(`${entity.col},${entity.row}`);   // a route there after all
       TruckSystem.setPath(trk, path);
@@ -454,7 +475,18 @@ const TruckDispatchSystem = (() => {
     tick() {
       _recheckWater();
       for (const trk of EntityRegistry.getByType(T.TRUCK)) {
-        if (!trk._autoDispatch) { trk._legFuelling = false; continue; }
+        if (!trk._autoDispatch) { trk._legFuelling = false; trk._routeWait = null; continue; }
+
+        // No way to its stop yet: try again once the roads change.
+        if (trk._routeWait) {
+          if (trk._dispatchPaused) continue;
+          const w = trk._routeWait, topo = EntityRegistry.getDriveVersion();
+          if (topo !== w.topo || ++w.ticks >= ROUTE_RETRY_TICKS) {
+            w.topo = topo; w.ticks = 0;
+            _startLeg(trk);
+          }
+          continue;
+        }
 
         // A leg to a gas station is over once the refuel is. Left to run,
         // it still drove the last tile or two to its parking spot first, and

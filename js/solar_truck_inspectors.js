@@ -301,6 +301,14 @@ const TruckPatrolPanel = (() => {
         // look broken. Say which switch actually applies instead.
         showToast('🤖 Auto-dispatch is running this truck; turn it off to drive the queue yourself',
                   '#e0c060', '#140e00', '#605010');
+      } else if (_target._routeWait && _target._autoDispatch && !_target._dispatchPaused) {
+        // Waiting for a way to its stop: Stop ends the wait; Start runs
+        // the queue again from where it was.
+        _target._dispatchPaused = true;
+        showToast('⏹ Dispatch stopped', '#ff7a7a', '#180800', '#602010');
+      } else if (_target._routeWait && _target._autoDispatch) {
+        _target._routeWait = null;
+        TruckDispatchSystem.jumpTo(_target, _target._queueIdx || 0);
       } else if (wasPatrolling && busy) {
         const label = _target._refuelTarget ? 'refueling' : (_target._haulState === 'loading' ? 'loading' : _target._haulState === 'fuelling' ? 'refuelling a stranded truck' : 'unloading');
         showToast(`⏳ Truck is ${label}; it'll resume automatically in a few seconds`, '#e0c060', '#140e00', '#605010');
@@ -1310,9 +1318,12 @@ const TruckPatrolPanel = (() => {
     _refs.focusBtn.style.borderColor = following ? '#3b9eff' : '#2f3d52';
 
     const btn = _refs.startStop;
-    btn.textContent       = auto ? '🤖 Automated' : patrolling ? (haulState || refueling ? '⏳ Busy…' : '⏹ Stop') : '▶ Start';
-    btn.style.background  = auto ? '#173150' : patrolling ? (haulState || refueling ? '#4a3808' : '#3a1010') : '#173150';
-    btn.style.color       = auto ? '#8ccaff' : patrolling ? (haulState || refueling ? '#f5c451' : '#ff7a7a') : '#6cb8ff';
+    // Waiting for a route to its stop (TruckDispatchSystem): still on its
+    // trip, so the button stops it like a moving one.
+    const live = patrolling || (!!_target._routeWait && _target._autoDispatch && !_target._dispatchPaused);
+    btn.textContent       = auto ? '🤖 Automated' : live ? (haulState || refueling ? '⏳ Busy…' : '⏹ Stop') : '▶ Start';
+    btn.style.background  = auto ? '#173150' : live ? (haulState || refueling ? '#4a3808' : '#3a1010') : '#173150';
+    btn.style.color       = auto ? '#8ccaff' : live ? (haulState || refueling ? '#f5c451' : '#ff7a7a') : '#6cb8ff';
     const hasQueue = _target._destQueue && _target._destQueue.length > 0;
     btn.style.opacity     = (auto || patrolling || TruckSystem.hasPath(_target) || hasQueue) ? '1' : '0.45';
   }
