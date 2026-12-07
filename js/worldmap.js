@@ -1236,7 +1236,11 @@ const WorldMapSystem = (() => {
     const { x: cx, y: cy } = _tileToScreen(wx / TILE, wy / TILE);
     const len = Math.max(15, Math.min(28, es * 3));
     const wid = Math.max(8, Math.min(14, es * 1.5));
-    const ang = e._visAngle ?? e._angle ?? 0;   // 0 = heading up (north)
+    // The live heading (0 = up, north). Not _visAngle: that is only brought
+    // up to date while the truck is drawn in the city view, so with the map
+    // open, or the truck off screen, it held an old heading and the marker
+    // slid north lying sideways (2026-12-07).
+    const ang = e._angle ?? 0;
     const hl = _isHL('building', T.TRUCK) || _hlEntities.has(e);
     _ctx.save();
     _ctx.translate(cx, cy);
