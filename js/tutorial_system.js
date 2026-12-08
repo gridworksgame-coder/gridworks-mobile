@@ -1185,7 +1185,7 @@ const TutorialSystem = (() => {
       steps: [
         {
           text: "The Dam can now be unlocked! Build it across a river to form a reservoir, then put a Hydro Turbine in it.",
-          more: "The Dam can now be unlocked!\n\nBuild it across a river to form a reservoir, then place a Hydro Turbine partly submerged in it. The turbine makes rotation, not electricity.\n\nRun it a while to unlock the Drive Shaft and Hydroelectric Generator.",
+          more: "The Dam can now be unlocked!\n\nBuild it across a river to form a reservoir, then place a Hydro Turbine partly submerged in it. The turbine makes rotation, not electricity.\n\n10,000 turbine revolutions unlock the Drive Shaft and Hydroelectric Generator: keep the reservoir full, or add turbines, to get there sooner.",
           subject: [T.DAM],
           manual: true,
           highlight: T.DAM,

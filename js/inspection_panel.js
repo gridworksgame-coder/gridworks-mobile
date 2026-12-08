@@ -388,25 +388,23 @@ const InspectionPanel = (() => {
         {
           type: T.SHAFT,
           name: 'Drive Shaft',
-          desc: '1×3. Transmits rotation from turbine to generator. Chains together. Unlocks after running a Hydro Turbine for 18 in-game hours (Research MK3 required).',
+          desc: '1×3. Transmits rotation from turbine to generator. Chains together. Unlocks once Hydro Turbines have turned 10,000 revolutions: a fuller reservoir and more turbines get there faster (Research MK3 required).',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
-            const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
-            const sph = DayNight.secondsPerGameHour(), need = Math.round(900 / sph);
-            return { current: Math.min(Math.floor(r / sph), need), target: need, unit: 'in-game hours of turbine runtime' };
+            const need = Progression.HYDRO_GEN_REVS;
+            return { current: Math.min(Math.floor(Progression.turbineRevs()), need), target: need, unit: 'turbine revolutions' };
           },
         },
         {
           type: T.HYDROGENERATOR,
           name: 'Hydroelectric Generator',
-          desc: '7×7. Shaft-driven. Up to 235 kW output, scales with reservoir fill and inflow. Unlocks after running a Hydro Turbine for 18 in-game hours (Research MK3 required).',
+          desc: '7×7. Shaft-driven. Up to 235 kW output, scales with reservoir fill and inflow. Unlocks once Hydro Turbines have turned 10,000 revolutions: a fuller reservoir and more turbines get there faster (Research MK3 required).',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
-            const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
-            const sph = DayNight.secondsPerGameHour(), need = Math.round(900 / sph);
-            return { current: Math.min(Math.floor(r / sph), need), target: need, unit: 'in-game hours of turbine runtime' };
+            const need = Progression.HYDRO_GEN_REVS;
+            return { current: Math.min(Math.floor(Progression.turbineRevs()), need), target: need, unit: 'turbine revolutions' };
           },
         },
         {

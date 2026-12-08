@@ -1108,15 +1108,15 @@ const Progression = (() => {
       id:    T.SHAFT,
       tier:  3,
       label: 'Drive Shaft',
-      check: () => (typeof ReservoirSystem !== 'undefined') && ReservoirSystem.getTotalTurbineRuntime() >= (3 * 300) && Progression.isUnlocked(T.RESEARCH3),
-      hint:  'Research MK3 unlocked · Run a Hydro Turbine for 18 in-game hours',   // 900s
+      check: () => turbineRevs() >= HYDRO_GEN_REVS && Progression.isUnlocked(T.RESEARCH3),
+      hint:  'Research MK3 unlocked · Hydro Turbines turn 10,000 revolutions (fuller reservoirs and more turbines go faster)',
     },
     {
       id:    T.HYDROGENERATOR,
       tier:  3,
       label: 'Hydroelectric Generator',
-      check: () => (typeof ReservoirSystem !== 'undefined') && ReservoirSystem.getTotalTurbineRuntime() >= (3 * 300) && Progression.isUnlocked(T.RESEARCH3),
-      hint:  'Research MK3 unlocked · Run a Hydro Turbine for 18 in-game hours',   // 900s
+      check: () => turbineRevs() >= HYDRO_GEN_REVS && Progression.isUnlocked(T.RESEARCH3),
+      hint:  'Research MK3 unlocked · Hydro Turbines turn 10,000 revolutions (fuller reservoirs and more turbines go faster)',
     },
     {
       id:    T.POWERTOWER,
@@ -1501,6 +1501,11 @@ const Progression = (() => {
   // power at the same time, stays true even if some later stall out (out of
   // steam, unpowered, etc.), same rationale as hasTowerCoolingReactor above.
   let _sixTurbinesEverRan = false;
+  // Drive Shaft + Hydroelectric Generator: revolutions turned by every Hydro
+  // Turbine, all-time (ReservoirSystem). Replaced 900s of any turbine running
+  // (Pierce, 2026-12-08): speed counts now, not just time.
+  const HYDRO_GEN_REVS = 10000;
+  function turbineRevs() { return (typeof ReservoirSystem !== 'undefined' && ReservoirSystem.getTotalTurbineRevs) ? ReservoirSystem.getTotalTurbineRevs() : 0; }
   function hasSixTurbinesRunning() {
     if (_sixTurbinesEverRan) return true;
     let n = 0;
@@ -1731,6 +1736,8 @@ const Progression = (() => {
     overdriveTripSeen()          { return _overdriveTripSeen; },
     loadOverdriveTripSeen(v)     { _overdriveTripSeen = !!v; },
     sixTurbinesEverRan()      { return _sixTurbinesEverRan; },
+    HYDRO_GEN_REVS,
+    turbineRevs,
     loadSixTurbinesEverRan(v) { _sixTurbinesEverRan = !!v; },
     carbonTaxSinceMk3,
     carbonTaxBase()           { return _ccTaxBase; },
@@ -1895,8 +1902,8 @@ const Progression = (() => {
       if (type === T.UNDERGNDPIPE)    return (Progression.isReady(T.OILSTORAGE) || Progression.isUnlocked(T.OILSTORAGE)) ? 1 : 0;
       if (type === T.DAM)             return EntityRegistry.getByType(T.RESEARCH3).size > 0 ? 1 : 0;
       if (type === T.HYDROTURBINE)    return (typeof ReservoirSystem !== 'undefined' && ReservoirSystem.hasDams()) ? 1 : 0;
-      if (type === T.SHAFT)           return (typeof ReservoirSystem !== 'undefined') ? Math.min(1, ReservoirSystem.getTotalTurbineRuntime() / (3 * 300)) : 0;
-      if (type === T.HYDROGENERATOR)  return (typeof ReservoirSystem !== 'undefined') ? Math.min(1, ReservoirSystem.getTotalTurbineRuntime() / (3 * 300)) : 0;
+      if (type === T.SHAFT)           return Math.min(1, turbineRevs() / HYDRO_GEN_REVS);
+      if (type === T.HYDROGENERATOR)  return Math.min(1, turbineRevs() / HYDRO_GEN_REVS);
       if (type === T.FUELGEN)        return Math.min(1, OilSystem.getTotalFuelOil() / 2000);
       if (type === T.GOVERNOR)       return (hasResearch3Placed() ? 0.5 : 0) + (_overdriveTripSeen ? 0.5 : 0);
       if (type === T.SCRUBBER)       return (hasResearch2Placed() ? 0.5 : 0) + 0.5 * Math.min(1, (typeof PollutionSystem !== 'undefined' ? PollutionSystem.taxPaid() : 0) / SCRUBBER_TAX);

@@ -112,6 +112,15 @@ const ReservoirSystem = (() => {
   const pendingDams = [];       // dam entities placed but not yet paired into a reservoir
   let nextId = 1;
   let _totalTurbineRuntime = 0; // cumulative seconds any turbine has been actively spinning, saved/loaded
+  // Revolutions turned by every turbine, all-time, saved/loaded: the Drive
+  // Shaft and Hydroelectric Generator unlock (Progression HYDRO_GEN_REVS).
+  // Each turbine adds its speed (_rotationRate, 0..1.2) × REVS_PER_RATE_SEC
+  // a second, so more turbines and a fuller, faster-fed reservoir get there
+  // sooner, where the runtime counted only that something was turning.
+  // 11 makes one turbine at full speed take about 18 in-game hours to
+  // 10,000, what the runtime goal used to ask (Pierce, 2026-12-08).
+  const REVS_PER_RATE_SEC = 11;
+  let _totalTurbineRevs = 0;
 
   function _key(c, r) { return `${c},${r}`; }
 
@@ -938,6 +947,7 @@ const ReservoirSystem = (() => {
           tb._rotationRate = fillFactor * flowFactor * share;
           tb._flowShare = share;
           tb._runtimeSec = (tb._runtimeSec || 0) + dt;
+          _totalTurbineRevs += tb._rotationRate * REVS_PER_RATE_SEC * dt;
           _anyTurbineFuelledThisTick = true;
         }
         tb._fillFrac = fillFrac;
@@ -1115,7 +1125,7 @@ const ReservoirSystem = (() => {
         turbines: res.turbines.map(t => [t.col, t.row]),
       });
     }
-    return { nextId, reservoirs: out, totalTurbineRuntime: _totalTurbineRuntime };
+    return { nextId, reservoirs: out, totalTurbineRuntime: _totalTurbineRuntime, totalTurbineRevs: _totalTurbineRevs };
   }
 
   function load(data) {
@@ -1123,9 +1133,14 @@ const ReservoirSystem = (() => {
     pendingDams.length = 0;
     nextId = 1;
     _totalTurbineRuntime = 0;
+    _totalTurbineRevs = 0;
     if (!data) return;
     nextId = data.nextId || 1;
     _totalTurbineRuntime = data.totalTurbineRuntime || 0;
+    // A save from before revolutions were counted: credit its runtime as
+    // full speed, so progress toward the generator isn't lost.
+    _totalTurbineRevs = typeof data.totalTurbineRevs === 'number'
+      ? data.totalTurbineRevs : _totalTurbineRuntime * REVS_PER_RATE_SEC;
     for (const r of (data.reservoirs || [])) {
       const tiles = r.tiles.map(([c, ro]) => ({ c, r: ro }));
       const res = {
@@ -1218,6 +1233,7 @@ const ReservoirSystem = (() => {
     fallState, fallStateEased,
     hasDams: () => reservoirs.size > 0,
     getTotalTurbineRuntime: () => _totalTurbineRuntime,
+    getTotalTurbineRevs: () => _totalTurbineRevs,
   };
 })();
 
