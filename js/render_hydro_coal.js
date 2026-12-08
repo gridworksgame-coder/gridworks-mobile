@@ -13,7 +13,7 @@
    west; dam: reservoir north) and _hyRot turns its points to match. The
    dam is one tile, drawn along the span. Painted versions are the fallback. */
 const HYDRO_LAYOUT = {
-  turb: {"runner":[0.4,-0.2,1.45,1.3],"outlets":[[-1.6,-4.6,0.05],[1.6,-4.6,0.05]],"hutWin":[3.5,-3.34,2.6],"lamps":[[-3.9,-3.9,3.35],[3.9,-3.9,3.35],[-3.9,2.5,3.35],[3.9,2.5,3.35]],"plate":[0,-3.4,1.3],"deck":1.2,"B":4.3,"frame":13.0,"off":0.9},
+  turb: {"runner":[0.4,0.2,0.95,1.45],"outlets":[[-1.6,-4.6,0.05],[1.6,-4.6,0.05]],"hutWin":[3.55,-3.99,2.5],"lamps":[[-3.9,-3.9,3.35],[3.9,-2.3,3.35],[-3.9,2.5,3.35],[3.9,2.5,3.35]],"plate":[-0.6,-3.4,1.3],"deck":1.2,"B":4.3,"frame":13.0,"off":0.9},
   gen: {"rotor":[-0.8,0,2.43,2.4],"lamp":[-0.25,-0.5,3.6],"bus":[[5.3,-6.0,3.0],[5.3,6.0,3.0]],"trafos":[[4.9,-2.6,2.8],[4.9,2.6,2.8]],"kioskWin":[-4.0,-5.39,1.4],"input":[-6.4,0,1.0],"frame":16.0,"off":1.0},
   dam: {"lamp":[0.75,0.75,2.55],"spill":[0,-1.05,0.0],"crest":[0,0.7,1.75],"frame":4.0,"off":0.6},
 };
@@ -45,6 +45,50 @@ function _hyPortHub(x, y, S, t, fuelled, rate) {
   ctx.restore();
 }
 
+// Cached water sprites for the turbine: a soft foam puff speckled with
+// bubbles, and the swirl of the vortex over the runner.
+let _hyFoamIm = null, _hyVortexIm = null;
+function _hyRnd(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function _hyFoam() {
+  if (_hyFoamIm) return _hyFoamIm;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  rg.addColorStop(0, 'rgba(240,252,255,0.85)'); rg.addColorStop(0.45, 'rgba(205,242,246,0.5)'); rg.addColorStop(1, 'rgba(165,228,236,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  const rnd = _hyRnd(7);
+  for (let i = 0; i < 80; i++) {
+    const a = rnd() * 6.2832, r = Math.sqrt(rnd()) * 27;
+    g.fillStyle = `rgba(255,255,255,${((0.3 + 0.55 * rnd()) * (1 - r / 30)).toFixed(3)})`;
+    g.beginPath(); g.arc(32 + Math.cos(a) * r, 32 + Math.sin(a) * r, 0.7 + rnd() * 2.2, 0, 6.2832); g.fill();
+  }
+  return (_hyFoamIm = c);
+}
+function _hyVortex() {
+  if (_hyVortexIm) return _hyVortexIm;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const eye = g.createRadialGradient(64, 64, 0, 64, 64, 22);
+  eye.addColorStop(0, 'rgba(0,18,26,0.55)'); eye.addColorStop(1, 'rgba(0,18,26,0)');
+  g.fillStyle = eye; g.fillRect(0, 0, 128, 128);
+  const rnd = _hyRnd(11);
+  g.lineCap = 'round';
+  for (let arm = 0; arm < 5; arm++) {                  // foam streaks spiralling into the eye
+    const a0 = arm * Math.PI * 2 / 5 + rnd() * 0.4;
+    for (let i = 0; i < 24; i++) {
+      const u0 = i / 24, u1 = (i + 1) / 24;
+      const P = u => [64 + Math.cos(a0 + u * 4.0) * 61 * (1 - u * 0.8), 64 + Math.sin(a0 + u * 4.0) * 61 * (1 - u * 0.8)];
+      const [x0, y0] = P(u0), [x1, y1] = P(u1);
+      g.strokeStyle = `rgba(230,250,255,${(0.5 * (1 - u0 * 0.75)).toFixed(3)})`; g.lineWidth = 1 + 3.2 * (1 - u0);
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    }
+  }
+  for (let i = 0; i < 60; i++) {                       // flecks between the streaks
+    const u = rnd(), a = rnd() * 6.2832, r = 60 * (1 - u * 0.8);
+    g.fillStyle = `rgba(235,252,255,${(0.35 * (1 - u * 0.6)).toFixed(3)})`;
+    g.beginPath(); g.arc(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 0.6 + rnd() * 1.3, 0, 6.2832); g.fill();
+  }
+  return (_hyVortexIm = c);
+}
+
 function _hydroTurbArt(e, px, py, t) {
   const L = HYDRO_LAYOUT.turb;
   const tw = (e.width || 5) * TILE, th = (e.height || 5) * TILE, S = TILE / 40, TAU = Math.PI * 2;
@@ -70,37 +114,95 @@ function _hydroTurbArt(e, px, py, t) {
     for (const w of e._waterStubs) { const { x, y } = GridManager.tileToWorld(w.col, w.row); renderWater(w, x, y, t); }
   }
   ctx.save();
-  // ripples round the block while water runs through
-  if (fuelled) for (let i = 0; i < 3; i++) {
-    const rp = (t * 0.35 + i / 3) % 1;
-    ctx.strokeStyle = `rgba(200,240,255,${(0.35 * (1 - rp)).toFixed(3)})`; ctx.lineWidth = 1 * S;
-    ctx.beginPath(); ctx.ellipse(cx, cy, tw * (0.45 + rp * 0.1), th * (0.45 + rp * 0.1), 0, 0, TAU); ctx.stroke();
-  }
-  F.draw(CoalWaterArt.get('hydroturb_' + k));
-  // the Kaplan runner in its pit, turning with the flow
-  _hyTurnedAt(CoalWaterArt.get('hydroturb_runner'), F, L.runner, k, fuelled ? t * (1.0 + fillFrac * 2.5) : 0.3);
-  // the water in the pit swirling round the runner, foam riding the vortex
-  if (fuelled && Camera.zoom > 0.45) {
-    const q = _hyRot(L.runner, k), [rx, ry] = F.P(q[0], q[1], q[2] + 0.2), R = (L.runner[3] + 0.25) * M;
-    ctx.save(); ctx.lineCap = 'round';
-    for (let i = 0; i < 10; i++) {
-      const a0 = t * (1.2 + fillFrac * 1.6) + i * 0.628, rr = R * (0.72 + 0.26 * ((i * 37) % 10) / 10);
-      ctx.strokeStyle = `rgba(225,245,255,${(0.22 + 0.18 * Math.sin(t * 2 + i)).toFixed(3)})`; ctx.lineWidth = (0.8 + (i % 3) * 0.4) * S;
-      ctx.beginPath(); ctx.arc(rx, ry, rr, a0, a0 + 0.5 + 0.3 * fillFrac); ctx.stroke();
+  const B = L.B, run = fuelled ? Math.min(1.2, Math.max(0.25, e._rotationRate || 0)) : 0;
+  const s = run * (0.55 + fillFrac * 0.45), zoomOK = Camera.zoom > 0.35;
+  const up = _hyRot([0, 1, 0], k), dn = [-up[0], -up[1]];
+  // the water effects stay on the water: clip them to the wet tiles under and round the block
+  if (!e._wetRing) {
+    const inFoot = new Set((e._waterTiles || []).map(w => w.c + ',' + w.r)), out = [];
+    const c0 = e.col, r0 = e.row, w = e.width || 5, h = e.height || 5;
+    for (let r = r0 - 4; r < r0 + h + 4; r++) for (let c = c0 - 4; c < c0 + w + 4; c++) {
+      const foot = c >= c0 && c < c0 + w && r >= r0 && r < r0 + h;
+      if (foot ? inFoot.has(c + ',' + r) : WaterSystem.isWater(c, r)) out.push(c, r);
     }
-    ctx.restore();
+    e._wetRing = out;
   }
-  // whitewater out of the draft tubes, downstream
-  if (fuelled) {
-    const dn = _hyRot([0, -1, 0], k);
-    for (const o of L.outlets) {
-      const [ox, oy] = R(o);
-      for (let i = 0; i < 6; i++) {
-        const p = (t * 1.1 + i / 6) % 1, sp = (i - 2.5) * 0.15;
-        const x = ox + (dn[0] * p * 1.4 + dn[1] * sp) * M, y = oy - (dn[1] * p * 1.4 - dn[0] * sp) * M;
-        ctx.fillStyle = `rgba(240,250,255,${(0.7 * (1 - p) * (0.5 + fillFrac * 0.5)).toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(x, y, (1 + p * 2.2) * S, 0, TAU); ctx.fill();
+  ctx.save(); ctx.beginPath();
+  for (let i = 0; i < e._wetRing.length; i += 2) { const p = GridManager.tileToWorld(e._wetRing[i], e._wetRing[i + 1]); ctx.rect(p.x, p.y, TILE, TILE); }
+  ctx.clip();
+  // the waterline round the block: a soft foam line lapping at the concrete
+  {
+    const h = (B + 0.1) * M, lap = (t * 0.5) % 1;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4 * S; ctx.strokeStyle = `rgba(215,245,252,${(0.16 + 0.12 * s).toFixed(3)})`;
+    ctx.strokeRect(cx - h, cy - h, 2 * h, 2 * h);
+    ctx.setLineDash([2 * S, 3 * S, 6 * S, 4 * S, 1 * S, 5 * S]); ctx.lineDashOffset = -t * (2 + 6 * run) * S;
+    ctx.lineWidth = 1.3 * S; ctx.strokeStyle = `rgba(240,252,255,${(0.3 + 0.08 * Math.sin(t * 1.7) + 0.2 * s).toFixed(3)})`;
+    ctx.strokeRect(cx - h, cy - h, 2 * h, 2 * h);
+    ctx.setLineDash([]);
+    const h2 = h + (0.15 + lap * 0.6) * M;                     // a swell rolling off the walls
+    ctx.lineWidth = 3 * S; ctx.strokeStyle = `rgba(210,240,250,${(0.12 * (1 - lap)).toFixed(3)})`;
+    ctx.strokeRect(cx - h2, cy - h2, 2 * h2, 2 * h2);
+  }
+  if (s > 0 && zoomOK) {
+    // drawdown at the intake: darker water and streaks converging into the bays
+    const [ax, ay] = R([0, B + 0.4, 0]), [bx_, by_] = R([0, B + 2.2, 0]);
+    const gd = ctx.createLinearGradient(ax, ay, bx_, by_);
+    gd.addColorStop(0, `rgba(0,28,42,${(0.32 * s).toFixed(3)})`); gd.addColorStop(1, 'rgba(0,28,42,0)');
+    const q0 = R([-B - 0.3, B + 0.3, 0]), q1 = R([B + 0.3, B + 2.3, 0]);
+    ctx.fillStyle = gd; ctx.fillRect(Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.abs(q1[0] - q0[0]), Math.abs(q1[1] - q0[1]));
+    ctx.lineCap = 'round';
+    for (let b = 0; b < 3; b++) {
+      const bx = (b - 1) * 2.6;
+      for (let j = 0; j < 5; j++) {
+        const p = (t * (0.35 + 0.4 * run) + j / 5 + b * 0.37) % 1, far = 1 - p;
+        const y = B + 0.75 + 2.1 * far, x = bx + (j - 2) * 0.32 * (0.35 + far);
+        const [sx, sy] = R([x, y, 0]), [ex, ey] = R([bx + (x - bx) * 0.8, y - 0.55, 0]);
+        ctx.strokeStyle = `rgba(215,245,255,${(0.42 * Math.sin(p * Math.PI) * s).toFixed(3)})`; ctx.lineWidth = 1.3 * S;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
       }
+    }
+  }
+  if (s > 0) {
+    // the tailrace: aerated turquoise water boiling out of each draft tube
+    const foam = _hyFoam(), ang = Math.atan2(-dn[1], dn[0]);
+    for (const o of L.outlets) {
+      const [ox, oy] = R([o[0], o[1] + 0.25, 0]);
+      ctx.save(); ctx.translate(ox, oy); ctx.rotate(ang); ctx.translate(1.3 * M, 0); ctx.scale(1.7, 1);
+      const gf = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.6 * M);
+      gf.addColorStop(0, `rgba(150,235,230,${(0.42 * s).toFixed(3)})`); gf.addColorStop(0.6, `rgba(110,210,215,${(0.18 * s).toFixed(3)})`); gf.addColorStop(1, 'rgba(110,210,215,0)');
+      ctx.fillStyle = gf; ctx.beginPath(); ctx.arc(0, 0, 1.6 * M, 0, TAU); ctx.fill();
+      ctx.restore();
+      if (!zoomOK) continue;
+      const n = 10, sp = 0.3 + 0.45 * run;
+      for (let i = 0; i < n; i++) {
+        const p = (t * sp + i / n + o[0] * 0.07) % 1;
+        const d = 0.15 + p * 3.3, lat = Math.sin(i * 2.4 + t * 0.7) * (0.2 + p * 1.1);
+        const x = ox + (dn[0] * d - dn[1] * lat) * M, y = oy - (dn[1] * d + dn[0] * lat) * M;
+        const sz = (0.55 + p * 1.5) * M;
+        ctx.globalAlpha = Math.min(1, Math.pow(1 - p, 1.3) * 0.85 * s);
+        ctx.drawImage(foam, x - sz / 2, y - sz / 2, sz, sz);
+      }
+      const bs = (0.9 + 0.15 * Math.sin(t * 6 + o[0])) * M;           // the boil right at the mouth
+      ctx.globalAlpha = Math.min(1, 0.8 * s);
+      ctx.drawImage(foam, ox + dn[0] * 0.3 * M - bs / 2, oy - dn[1] * 0.3 * M - bs / 2, bs, bs);
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.restore();
+  F.draw(CoalWaterArt.get('hydroturb_' + k));
+  // the Kaplan runner in its well, turning with the flow, under the water
+  _hyTurnedAt(CoalWaterArt.get('hydroturb_runner'), F, L.runner, k, fuelled ? t * (1.0 + fillFrac * 2.5) : 0.3);
+  {
+    const q = _hyRot(L.runner, k), [rx, ry] = F.P(q[0], q[1], q[2] + 0.1), Rw = (L.runner[3] + 0.12) * M;
+    const gw = ctx.createRadialGradient(rx, ry, Rw * 0.2, rx, ry, Rw);
+    gw.addColorStop(0, 'rgba(20,70,80,0.18)'); gw.addColorStop(1, 'rgba(8,40,50,0.45)');
+    ctx.fillStyle = gw; ctx.beginPath(); ctx.arc(rx, ry, Rw, 0, TAU); ctx.fill();
+    if (s > 0 && Camera.zoom > 0.45) {
+      ctx.save(); ctx.translate(rx, ry); ctx.rotate(t * (1.4 + fillFrac * 2.2));
+      ctx.globalAlpha = Math.min(1, 0.35 + 0.5 * s);
+      ctx.drawImage(_hyVortex(), -Rw, -Rw, 2 * Rw, 2 * Rw);
+      ctx.restore(); ctx.globalAlpha = 1;
     }
   }
   // output shaft on its own side, port hub where it always was
@@ -190,6 +292,19 @@ function _damArt(e, px, py, t) {
   const dark = DayNight.darkness();
   const im = CoalWaterArt.get('dam_' + k);
   const up = _hyRot([0, 1, 0], k), dn = [-up[0], -up[1]];
+  // the water effects stay on the water: clip them to the wet tiles under and round the block
+  if (!e._wetRing) {
+    const inFoot = new Set((e._waterTiles || []).map(w => w.c + ',' + w.r)), out = [];
+    const c0 = e.col, r0 = e.row, w = e.width || 5, h = e.height || 5;
+    for (let r = r0 - 4; r < r0 + h + 4; r++) for (let c = c0 - 4; c < c0 + w + 4; c++) {
+      const foot = c >= c0 && c < c0 + w && r >= r0 && r < r0 + h;
+      if (foot ? inFoot.has(c + ',' + r) : WaterSystem.isWater(c, r)) out.push(c, r);
+    }
+    e._wetRing = out;
+  }
+  ctx.save(); ctx.beginPath();
+  for (let i = 0; i < e._wetRing.length; i += 2) { const p = GridManager.tileToWorld(e._wetRing[i], e._wetRing[i + 1]); ctx.rect(p.x, p.y, TILE, TILE); }
+  ctx.clip();
   ctx.save();
   for (let i = 0; i < n; i++) {
     const tcx = px + (horizontal ? (i + 0.5) * TILE : TILE * 0.5 * e.width);

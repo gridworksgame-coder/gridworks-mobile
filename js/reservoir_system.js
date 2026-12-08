@@ -789,6 +789,7 @@ const ReservoirSystem = (() => {
     tb._flowDr = reservoir.flowDr;
     tb._waterTiles = waterTileState;
     tb._waterStubs = null;   // stale cache from the old footprint (render_hydro_coal.js)
+    tb._wetRing = null;
     // The output keeps the side the player turned it to; any of the four
     // faces is valid wherever it lands. Only one with no side yet gets the default.
     if (!_OUT_DIRS.some(d => d.dc === tb._outSideDc && d.dr === tb._outSideDr)) {
