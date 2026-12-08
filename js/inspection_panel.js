@@ -154,25 +154,25 @@ const InspectionPanel = (() => {
         {
           type: T.URANIUMSCAN,
           name: 'Uranium Scan',
-          desc: 'Unlocks the ability to scan for uranium deposits at the Resource Survey Station. Requires a Hydro Turbine to have run for 60 in-game hours (2.5 days) and Research MK3.',
+          desc: 'Unlocks the ability to scan for uranium deposits at the Resource Survey Station. Requires 1,000 sulfuric acid made at Chemical Plants and Research MK3.',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
-            const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
-            const sph = DayNight.secondsPerGameHour(), need = Math.round(3000 / sph);
-            return { current: Math.min(Math.floor(r / sph), need), target: need, unit: 'in-game hours of turbine runtime' };
+            const target = Progression.URANIUM_SCAN_ACID;
+            const made = Math.floor((typeof ChemicalSystem !== 'undefined') ? ChemicalSystem.getTotalAcidProduced() : 0);
+            return { current: Math.min(made, target), target, unit: 'sulfuric acid made' };
           },
         },
         {
           type: T.SULFURSCAN,
           name: 'Sulfur Scan',
-          desc: 'Unlocks the ability to scan for sulfur deposits at the Resource Survey Station. Requires a Hydro Turbine to have run for 60 in-game hours (2.5 days) and Research MK3.',
+          desc: 'Unlocks the ability to scan for sulfur deposits at the Resource Survey Station. Requires 5 Hydroelectric Generators running at the same time and Research MK3.',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
-            const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
-            const sph = DayNight.secondsPerGameHour(), need = Math.round(3000 / sph);
-            return { current: Math.min(Math.floor(r / sph), need), target: need, unit: 'in-game hours of turbine runtime' };
+            const target = Progression.HYDRO_SCAN_GENERATORS;
+            const n = Progression.fiveHydroEverRan() ? target : Progression.runningHydroGenCount();
+            return { current: Math.min(n, target), target, unit: 'hydro generators running' };
           },
         },
         {

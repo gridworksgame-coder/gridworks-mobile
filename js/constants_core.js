@@ -199,8 +199,8 @@ const T = {
   COALSCAN:    'coalscan',    // Coal Scan capability — unlocked once a Geothermal Turbine has run
   COALDEPOSIT: 'coaldeposit', // Coal Deposit — mineable resource (revealed by the coal scan)
   OILSCAN:     'oilscan',     // Oil Scan capability — unlocked via Research MK2 after mining 30k coal
-  URANIUMSCAN: 'uraniumscan', // Uranium Scan capability — unlocked via Research MK3 after pumping 50k oil
-  SULFURSCAN:  'sulfurscan',  // Sulfur Scan capability — unlocked via Research MK3 after pumping 50k oil
+  URANIUMSCAN: 'uraniumscan', // Uranium Scan capability — Research MK3 + 1,000 sulfuric acid made
+  SULFURSCAN:  'sulfurscan',  // Sulfur Scan capability — Research MK3 + 5 Hydroelectric Generators running at once
   OILDEPOSIT:  'oildeposit',  // Oil Deposit  — discovered via survey scan
   URANIUMDEPOSIT: 'uraniumdeposit', // Uranium Deposit — discovered via uranium scan
   SULFURDEPOSIT:  'sulfurdeposit',  // Sulfur Deposit — discovered via sulfur scan

@@ -1132,14 +1132,16 @@ const TutorialSystem = (() => {
       ],
     },
     {
+      // Kept the old 'nuclear' id: saves that saw "Going Nuclear" (both
+      // scans at once) don't get this again.
       id: 'nuclear',
-      title: 'Going Nuclear',
-      trigger: () => Progression.isReady(T.URANIUMSCAN) || Progression.isUnlocked(T.URANIUMSCAN),
+      title: 'Sulfur',
+      trigger: () => Progression.isReady(T.SULFURSCAN) || Progression.isUnlocked(T.SULFURSCAN),
       steps: [
         {
-          text: "Uranium Scan and Sulfur Scan can now be unlocked! Mine both: enough sulfur unlocks the Chemical Plant.",
-          more: "Uranium Scan and Sulfur Scan can now be unlocked!\n\nThey reveal uranium and sulfur deposits. Mine both; mining enough sulfur unlocks the Chemical Plant.",
-          subject: [T.URANIUMMINE, T.SULFURMINE],
+          text: "Sulfur Scan can now be unlocked! Mine 1,000 sulfur to unlock the Chemical Plant.",
+          more: "Sulfur Scan can now be unlocked!\n\nIt reveals sulfur deposits at the Resource Survey Station. Mining 1,000 sulfur unlocks the Chemical Plant, which turns it into sulfuric acid.",
+          subject: [T.SULFURMINE],
           manual: true,
         },
       ],
@@ -1154,11 +1156,25 @@ const TutorialSystem = (() => {
         || (Progression.isUnlocked(T.CHEMICALPLANT) && !Progression.isReady(T.NUCLEARREACTOR) && !Progression.isUnlocked(T.NUCLEARREACTOR))),
       steps: [
         {
-          text: "You can now unlock the Chemical Plant! It makes sulfuric acid, which the Fuel Processing Plant turns into fuel rods.\n\n800 fuel rods unlock the Nuclear Reactor.",
-          more: "You can now unlock the Chemical Plant!\n\nIt turns mined sulfur and piped water into sulfuric acid. The Fuel Processing Plant then turns acid and uranium ore into fuel rods.\n\n800 fuel rods unlock the Nuclear Reactor.",
+          text: "You can now unlock the Chemical Plant! It makes sulfuric acid. Pipe it to a Liquid Storage Tank: 1,000 acid unlocks the Uranium Scan.",
+          more: "You can now unlock the Chemical Plant!\n\nIt turns mined sulfur and piped water into sulfuric acid. It only holds 300 and stops when full, so pipe the acid out to a Liquid Storage Tank.\n\n1,000 acid made unlocks the Uranium Scan. The Fuel Processing Plant later turns acid and uranium ore into fuel rods, and 800 fuel rods unlock the Nuclear Reactor.",
           subject: [T.CHEMICALPLANT, T.FUELPLANT],
           manual: true,
           highlight: T.CHEMICALPLANT,
+        },
+      ],
+    },
+    {
+      id: 'nuclear_uranium',
+      title: 'Going Nuclear',
+      trigger: () => Progression.isReady(T.URANIUMSCAN)
+        || (Progression.isUnlocked(T.URANIUMSCAN) && !UraniumSystem.hasDeposits()),
+      steps: [
+        {
+          text: "Uranium Scan can now be unlocked! Mine uranium: with sulfuric acid, the Fuel Processing Plant turns it into fuel rods.",
+          more: "Uranium Scan can now be unlocked!\n\nIt reveals uranium deposits at the Resource Survey Station. The Fuel Processing Plant turns uranium ore and sulfuric acid into fuel rods, and 800 fuel rods unlock the Nuclear Reactor.",
+          subject: [T.URANIUMMINE, T.FUELPLANT],
+          manual: true,
         },
       ],
     },

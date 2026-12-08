@@ -1436,6 +1436,7 @@ const SaveSystem = (() => {
         totalAcidProduced:    (typeof ChemicalSystem !== 'undefined' ? ChemicalSystem.getTotalAcidProduced?.() : 0) || 0,
         totalHydrogenProduced: (typeof ElectrolyzerSystem !== 'undefined' ? ElectrolyzerSystem.getTotalHydrogenProduced?.() : 0) || 0,
         sixTurbinesEverRan:   Progression.sixTurbinesEverRan(),
+        fiveHydroEverRan:     Progression.fiveHydroEverRan(),
         carbonTaxBase:        Progression.carbonTaxBase(),
         totalRodsProduced:    (typeof FuelPlantSystem !== 'undefined' ? FuelPlantSystem.getTotalRods?.() : 0) || 0,
         totalSpentFuel:       (typeof NuclearSystem !== 'undefined' ? NuclearSystem.getTotalSpentFuel?.() : 0) || 0,
@@ -1894,6 +1895,7 @@ const SaveSystem = (() => {
         PowerNetwork.beginLoadGrace();
       }
       Progression.loadSixTurbinesEverRan(data.progression.sixTurbinesEverRan);
+      Progression.loadFiveHydroEverRan(data.progression.fiveHydroEverRan);
       Progression.loadCarbonTaxBase(data.progression.carbonTaxBase);
       Progression.loadAdvReactorEverRan?.(data.progression.advReactorEverRan);
       Progression.loadAdvReactorGenerated?.(data.progression.advReactorGenerated);

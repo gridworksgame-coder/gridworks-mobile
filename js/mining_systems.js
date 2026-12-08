@@ -154,8 +154,8 @@ const UraniumSystem = (() => {
     getScanCost()           { return (typeof Difficulty !== 'undefined' ? Difficulty.price(scanPriceLadder(115000, uraniumScans)) : scanPriceLadder(115000, uraniumScans)); },
     isScanUnlocked()        { return Progression.isUnlocked(T.URANIUMSCAN); },
     getScanUnlockProgress() {
-      const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
-      return Math.min(1, r / 7500);
+      const made = (typeof ChemicalSystem !== 'undefined') ? ChemicalSystem.getTotalAcidProduced() : 0;
+      return Math.min(1, made / Progression.URANIUM_SCAN_ACID);
     },
     getTotalScans()         { return uraniumScans; },
     incrementScans()        { uraniumScans++; },
@@ -212,7 +212,7 @@ const UraniumSystem = (() => {
 
 // ─── Sulfur System ───────────────────────────────────────────────
 // Scan API mirrors UraniumSystem. Unlocked via Research MK3 (T.SULFURSCAN)
-// after accumulating 3,000s of hydro turbine runtime. First scan costs $115k; ×1.25 each subsequent.
+// once 5 Hydroelectric Generators run at the same time. First scan costs $115k; ×1.25 each subsequent.
 // Either mark of Sulfur Mine: the MK2 (T.SULFURMINE2) shares the MK1's
 // footprint, stub and buffer, and differs only in rate.
 const isSulfurMine = (e) => !!e && (e.type === T.SULFURMINE || e.type === T.SULFURMINE2);

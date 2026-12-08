@@ -99,7 +99,7 @@ const AwayLedger = (() => {
     for (const m of ['OilSystem', 'UraniumSystem', 'SulfurSystem', 'LithiumSystem', 'GeothermalSystem', 'HeliumSystem', 'RareEarthSystem'])
       add(m, 'getTotalScans', 'loadScans');
     add('GeothermalSystem', 'threeTurbinesEverRan', 'loadThreeTurbinesEverRan');
-    for (const f of ['reactorEverRan', 'overdriveTripSeen', 'sixTurbinesEverRan', 'carbonTaxBase', 'advReactorEverRan',
+    for (const f of ['reactorEverRan', 'overdriveTripSeen', 'sixTurbinesEverRan', 'fiveHydroEverRan', 'carbonTaxBase', 'advReactorEverRan',
                      'advReactorGenerated', 'cryoTowerEverRan', 'fusionGenerated', 'goalTotals'])
       add('Progression', f, 'load' + f[0].toUpperCase() + f.slice(1));
     add('PowerNetwork', 'everRedlined', 'loadRedlined');

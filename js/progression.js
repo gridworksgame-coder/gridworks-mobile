@@ -451,15 +451,15 @@ const Progression = (() => {
       id:    T.URANIUMSCAN,
       tier:  3,
       label: 'Uranium Scan',
-      check: () => Progression.isUnlocked(T.RESEARCH3) && (typeof ReservoirSystem !== 'undefined') && ReservoirSystem.getTotalTurbineRuntime() >= 3000,
-      hint:  'Research MK3 unlocked · Run a Hydro Turbine for 60 in-game hours (2.5 days)',   // 3,000s; a day is 1,200s
+      check: () => Progression.isUnlocked(T.RESEARCH3) && acidMade() >= URANIUM_SCAN_ACID,
+      hint:  'Research MK3 unlocked · Produce 1,000 sulfuric acid at a Chemical Plant',
     },
     {
       id:    T.SULFURSCAN,
       tier:  3,
       label: 'Sulfur Scan',
-      check: () => Progression.isUnlocked(T.RESEARCH3) && (typeof ReservoirSystem !== 'undefined') && ReservoirSystem.getTotalTurbineRuntime() >= 3000,
-      hint:  'Research MK3 unlocked · Run a Hydro Turbine for 60 in-game hours (2.5 days)',   // 3,000s; a day is 1,200s
+      check: () => Progression.isUnlocked(T.RESEARCH3) && hasFiveHydroRunning(),
+      hint:  'Research MK3 unlocked · Have 5 Hydroelectric Generators running at the same time',
     },
     {
       id:    T.URANIUMMINE,
@@ -1514,6 +1514,28 @@ const Progression = (() => {
     return false;
   }
 
+  // Sticky like hasSixTurbinesRunning: once 5 Hydroelectric Generators have
+  // been seen turning at the same time, the Sulfur Scan stays
+  // earned even if a turbine later stalls. A contract site's generators
+  // never count toward the home scan (same as the Coal Scan's turbines).
+  const HYDRO_SCAN_GENERATORS = 5;   // Sulfur Scan
+  // Uranium Scan: sulfuric acid made, all-time. Half the Fuel Plant's
+  // 2,000 so the stockpile counts toward that too (Pierce, 2026-12-07).
+  const URANIUM_SCAN_ACID = 1000;
+  function acidMade() { return ((typeof ChemicalSystem !== 'undefined') ? ChemicalSystem.getTotalAcidProduced() : 0); }
+  let _fiveHydroEverRan = false;
+  function runningHydroGenCount() {
+    let n = 0;
+    for (const e of EntityRegistry.getByType(T.HYDROGENERATOR)) if (e._fuelled && !e._lightningDamaged) n++;
+    return n;
+  }
+  function hasFiveHydroRunning() {
+    if (_fiveHydroEverRan) return true;
+    if (typeof ContractSystem !== 'undefined' && ContractSystem.isAway?.()) return false;
+    if (runningHydroGenCount() >= HYDRO_SCAN_GENERATORS) { _fiveHydroEverRan = true; return true; }
+    return false;
+  }
+
   function applyState(set, ws, rp) {
     unlocked.clear();
     ready.clear();
@@ -1736,9 +1758,14 @@ const Progression = (() => {
     overdriveTripSeen()          { return _overdriveTripSeen; },
     loadOverdriveTripSeen(v)     { _overdriveTripSeen = !!v; },
     sixTurbinesEverRan()      { return _sixTurbinesEverRan; },
+    loadSixTurbinesEverRan(v) { _sixTurbinesEverRan = !!v; },
+    HYDRO_SCAN_GENERATORS,
     HYDRO_GEN_REVS,
     turbineRevs,
-    loadSixTurbinesEverRan(v) { _sixTurbinesEverRan = !!v; },
+    URANIUM_SCAN_ACID,
+    runningHydroGenCount,
+    fiveHydroEverRan()        { return _fiveHydroEverRan; },
+    loadFiveHydroEverRan(v)   { _fiveHydroEverRan = !!v; },
     carbonTaxSinceMk3,
     carbonTaxBase()           { return _ccTaxBase; },
     loadCarbonTaxBase(v)      { _ccTaxBase = typeof v === 'number' ? v : null; },
@@ -1849,13 +1876,12 @@ const Progression = (() => {
       if (type === T.RESEARCH3)       return Math.min(1, OilSystem.getTotalFuelOil() / 20000);
       if (type === T.URANIUMSCAN) {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
-        const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
-        return Math.min(1, r / 3000);
+        return Math.min(1, acidMade() / URANIUM_SCAN_ACID);
       }
       if (type === T.SULFURSCAN) {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
-        const r = (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.getTotalTurbineRuntime() : 0;
-        return Math.min(1, r / 3000);
+        if (hasFiveHydroRunning()) return 1;
+        return Math.min(1, runningHydroGenCount() / HYDRO_SCAN_GENERATORS);
       }
       if (type === T.URANIUMMINE) {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
