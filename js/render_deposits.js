@@ -261,6 +261,36 @@ function renderOilDeposit(e, px, py, t) {
 // (scripts/render_uranium_ore.py FRAME).
 const URANIUM_FRAME = 1.35;
 
+// The glow render is lit veins on BLACK, added with 'lighter'. On the live
+// screen the black adds nothing, but a deposit drawn zoomed out (or on a busy
+// screen) is baked into a transparent bitmap first, where 'lighter' turns that
+// black into opaque black: a dark square round every deposit. So the glow is
+// keyed once: alpha = its brightest channel, colour scaled back up, which adds
+// exactly the same light and leaves nothing where the render was black.
+// null if the pixels can't be read (no glow then, rather than squares).
+const _keyedGlow = new WeakMap();
+function _blackKeyed(im) {
+  let c = _keyedGlow.get(im);
+  if (c !== undefined) return c;
+  try {
+    c = document.createElement('canvas');
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(im, 0, 0);
+    const id = x.getImageData(0, 0, c.width, c.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = Math.max(d[i], d[i + 1], d[i + 2]) * d[i + 3] / 255;
+      if (a < 1) { d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; continue; }
+      const k = d[i + 3] / a;
+      d[i] = Math.min(255, d[i] * k); d[i + 1] = Math.min(255, d[i + 1] * k); d[i + 2] = Math.min(255, d[i + 2] * k);
+      d[i + 3] = a;
+    }
+    x.putImageData(id, 0, 0);
+  } catch (_e) { c = null; }
+  _keyedGlow.set(im, c);
+  return c;
+}
+
 function renderUraniumDeposit(e, px, py, t) {
     // Uranium Deposit — a pitchblende outcrop from above. A flat circle of
     // dark ore cracked through with glowing autunite veins, a few low ore
@@ -291,7 +321,8 @@ function renderUraniumDeposit(e, px, py, t) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.3 + 0.35*pulse;
-      ctx.drawImage(glow, X(50) - disp/2, Y(52) - disp/2, disp, disp);
+      const kg = _blackKeyed(glow);
+      if (kg) ctx.drawImage(kg, X(50) - disp/2, Y(52) - disp/2, disp, disp);
       ctx.restore();
       // A faint green breath over the whole outcrop
       const og = ctx.createRadialGradient(X(50), Y(52), 0, X(50), Y(52), 40*k);
