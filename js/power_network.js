@@ -2742,7 +2742,11 @@ const GeneratorWatch = (() => {
     const now = [];
     for (const type of genTypes()) {
       for (const e of EntityRegistry.getByType(type)) {
-        if (e._lightningDamaged || e._irreparable || e._constructing || (e._genOut || 0) > 0) { e._genIdleFor = 0; continue; }
+        // A contract site's own plant (the client's, or a cleanup job's
+        // decommissioned units) is property, not the player's to run: an
+        // idle one there is not something to warn about (Pierce, 2026-12-08).
+        if (e._lightningDamaged || e._irreparable || e._constructing || e._clientOwned || e._decommissioned
+            || (e._genOut || 0) > 0) { e._genIdleFor = 0; continue; }
         e._genIdleFor = (e._genIdleFor || 0) + step;
         if (e._genIdleFor >= limit) now.push(e);
       }

@@ -1176,7 +1176,7 @@ const ContractSystem = (() => {
     applySiteCameraLimit(job.bounds);
     startArrivalShot(job.bounds, job.markers, job.site);
     banner = { title: job.site.client.toUpperCase(), kicker: 'BACK ON SITE',
-               sub: job.site.place, until: performance.now() + 3400 };
+               sub: job.site.place, reward: rewardText(job.contract), until: performance.now() + 3400 };
     _lastSig = null;
     renderChecklist();
   }
@@ -1258,8 +1258,20 @@ const ContractSystem = (() => {
     startArrivalShot(bounds, markers, site);
     banner = { title: site.client.toUpperCase(), kicker: 'CONTRACT ACCEPTED',
                sub: `${site.place}${arrival.season ? ' · ' + arrival.season[0].toUpperCase() + arrival.season.slice(1) + ({ rain: ', rain', snow: ', snow', blizzard: ', blizzard', overcast: ', overcast', clear: ', clear skies' }[arrival.weather] || '') : ''}`,
-               until: performance.now() + 4200 };
+               reward: rewardText(contract), until: performance.now() + 4200 };
     renderChecklist();
+  }
+
+  // What the job pays, for the arrival card: the balance due on completion
+  // (the figure the CONTRACT COMPLETE card reports), the rival bonus and
+  // the perk, as on the board.
+  function rewardText(contract) {
+    if (!contract) return '';
+    const parts = [`${formatMoney(ContractSites.balanceFor(contract))} on completion`];
+    const rival = contract.terms && contract.terms.rival;
+    if (rival) parts.push(`+${formatMoney(rival.bonus)} within ${rival.days} day${rival.days === 1 ? '' : 's'}`);
+    if (contract.perk) parts.push(contract.perk.label);
+    return 'Reward: ' + parts.join(' · ');
   }
 
   function complete() {
@@ -3555,7 +3567,7 @@ const ContractSystem = (() => {
     const T = BANNER_TONES[banner.tone] || BANNER_TONES.info;
     const rgba = (o) => `rgba(${T.accent[0]},${T.accent[1]},${T.accent[2]},${o})`;
     const cx = cw / 2, cy = ch * 0.34 + 48 * S;
-    const bandH = (banner.kicker ? 132 : 116) * S, bandW = Math.min(cw, 980 * S);
+    const bandH = ((banner.kicker ? 132 : 116) + (banner.reward ? 22 : 0)) * S, bandW = Math.min(cw, 980 * S);
     const top = cy - bandH / 2;
 
     ctx.save();
@@ -3626,7 +3638,16 @@ const ContractSystem = (() => {
       spacing(1 * S);
       ctx.font = `500 ${Math.round(13 * S)}px Inter, Arial, sans-serif`;
       ctx.fillStyle = 'rgba(176,196,214,0.92)';
-      ctx.fillText(banner.sub, cx, top + bandH - 22 * S);
+      ctx.fillText(banner.sub, cx, top + bandH - (banner.reward ? 44 : 22) * S);
+    }
+    // Reward line (arrival cards): what the job pays, in the money green.
+    if (banner.reward) {
+      spacing(1 * S);
+      ctx.font = `600 ${Math.round(13 * S)}px Inter, Arial, sans-serif`;
+      ctx.fillStyle = 'rgba(64,208,144,0.95)';
+      let rw = banner.reward;
+      while (ctx.measureText(rw).width > bandW * 0.72 && rw.length > 4) rw = rw.slice(0, -2).trimEnd() + '…';
+      ctx.fillText(rw, cx, top + bandH - 20 * S);
     }
     spacing(0);
     ctx.restore();
