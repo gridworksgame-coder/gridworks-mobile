@@ -292,19 +292,6 @@ function _damArt(e, px, py, t) {
   const dark = DayNight.darkness();
   const im = CoalWaterArt.get('dam_' + k);
   const up = _hyRot([0, 1, 0], k), dn = [-up[0], -up[1]];
-  // the water effects stay on the water: clip them to the wet tiles under and round the block
-  if (!e._wetRing) {
-    const inFoot = new Set((e._waterTiles || []).map(w => w.c + ',' + w.r)), out = [];
-    const c0 = e.col, r0 = e.row, w = e.width || 5, h = e.height || 5;
-    for (let r = r0 - 4; r < r0 + h + 4; r++) for (let c = c0 - 4; c < c0 + w + 4; c++) {
-      const foot = c >= c0 && c < c0 + w && r >= r0 && r < r0 + h;
-      if (foot ? inFoot.has(c + ',' + r) : WaterSystem.isWater(c, r)) out.push(c, r);
-    }
-    e._wetRing = out;
-  }
-  ctx.save(); ctx.beginPath();
-  for (let i = 0; i < e._wetRing.length; i += 2) { const p = GridManager.tileToWorld(e._wetRing[i], e._wetRing[i + 1]); ctx.rect(p.x, p.y, TILE, TILE); }
-  ctx.clip();
   ctx.save();
   for (let i = 0; i < n; i++) {
     const tcx = px + (horizontal ? (i + 0.5) * TILE : TILE * 0.5 * e.width);
