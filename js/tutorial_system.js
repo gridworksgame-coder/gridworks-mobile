@@ -130,6 +130,18 @@ const TutorialSystem = (() => {
           text: "Now collect biofuel: Hold right-click over trees and bushes. Your generators burn a lot of it.\n\n50 biofuel unlocks Cable.",
           more: () => `Now collect biofuel. Hold right-click over trees and bushes around ${CityInfo.getCityName()}. Your generators burn a lot of it.\n\n50 biofuel unlocks Cable.`,
           subject: ['veg:tree'],
+          // Moves on at the first harvest, to the card about the fuel gauge.
+          check: () => BiofuelSystem.getTotalCollected() > 0 || Progression.isUnlocked(T.WIRE),
+        },
+        {
+          // The top bar's BIOFUEL readout appears with the first generator;
+          // this card points it out the moment there is fuel to show in it.
+          text: "Your generators are fuelling up! BIOFUEL in the top bar shows how full their tanks are. Keep it out of the red: an empty one stops until it has 25 fuel.\n\n50 biofuel unlocks Cable.",
+          more: "Your generators are fuelling up! BIOFUEL in the top bar shows how full their tanks are, on average: green is fine, amber is running low, red means a generator has run dry.\n\nAn empty generator stops and only restarts once it has 25 fuel, and a card tells you when one runs out. Click the readout to jump to the emptiest generator.\n\nKeep collecting: 50 biofuel unlocks Cable.",
+          subject: [T.BIOFUELGEN],
+          highlightDom: ['biofuel-stat-btn'],
+          // Waits on harvesting, which needs the clock running.
+          noReadPause: true,
           check: () => Progression.isUnlocked(T.WIRE),
         },
         {
@@ -2553,7 +2565,14 @@ const TutorialSystem = (() => {
   // sequence, the old indexes of the steps that went: a saved index is moved
   // down by how many of them lie at or before it, so a reload lands on the
   // same card, or on the one it was merged into.
-  const SAVE_V = 2;
+  const SAVE_V = 3;
+  // v3 added the BIOFUEL gauge card to the intro at index 8 (after "Now
+  // collect biofuel"): older saves at or past it move up one.
+  const ADDED_V3 = { intro: [8] };
+  function _toV3(seqId, idx) {
+    const added = ADDED_V3[seqId];
+    return added ? idx + added.filter(a => a <= idx).length : idx;
+  }
   const MERGED_V1 = {
     intro: [5], contracts: [4], 'contract-kinds': [2], crewdispatch: [1],
     fishing: [4], coal: [1], coal_water: [1], fusionlab: [1], finalstretch: [1],
@@ -2583,7 +2602,12 @@ const TutorialSystem = (() => {
 
   function loadState(d) {
     if (!d) return;
-    const fix = (d.v || 1) < 2 ? _fromV1 : (_id, i) => i;
+    const v = d.v || 1;
+    const fix = (id, i) => {
+      if (v < 2) i = _fromV1(id, i);
+      if (v < 3) i = _toV3(id, i);
+      return i;
+    };
     completed = new Set(d.completed || []);
     skipped   = !!d.skipped;
     furthestStep.clear();
