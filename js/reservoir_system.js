@@ -59,7 +59,7 @@ if (typeof EntityDefs !== 'undefined') {
       powerInput:  0,
       throughput:  0,
       cost:        35000,
-      upkeep:      25.0,
+      upkeep:      18.0,
       income:      0,
       width:       1,   // dynamic — set at placement
       height:      1,
@@ -74,7 +74,7 @@ if (typeof EntityDefs !== 'undefined') {
       powerInput:  10,   // Small draw for control electronics / startup
       throughput:  0,
       cost:        62500,
-      upkeep:      6.0,
+      upkeep:      15.0,
       income:      0,
       width:       5,
       height:      5,
