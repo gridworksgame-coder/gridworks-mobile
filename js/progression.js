@@ -961,9 +961,9 @@ const Progression = (() => {
       label: 'Auto-Dispatch',
       // Gated on the scale of the problem it solves, not just on tech: hand
       // -dispatching trucks is fine for a handful of buildings and becomes
-      // unmanageable at twenty, which is the point of automating it.
-      check: () => Progression.isUnlocked(T.RESEARCH3) && AutoHaulSystem.wasteBuildingCount() >= 12,
-      hint:  'Research MK3 unlocked · Have 12 waste-producing buildings standing',
+      // unmanageable at ten or more, which is the point of automating it.
+      check: () => Progression.isUnlocked(T.RESEARCH3) && AutoHaulSystem.wasteBuildingCount() >= 10,
+      hint:  'Research MK3 unlocked · Have 10 waste-producing buildings standing',
     },
     {
       // Unlocks with the Storage Container (500t mined): the same gate, so
@@ -2087,7 +2087,7 @@ const Progression = (() => {
       if (type === T.BLUEPRINT)      return EntityRegistry.getByType(T.RESEARCH3).size > 0 ? 1 : 0;
       if (type === T.AUTODISPATCH) {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
-        return Math.min(1, AutoHaulSystem.wasteBuildingCount() / 12);
+        return Math.min(1, AutoHaulSystem.wasteBuildingCount() / 10);
       }
       if (type === T.CONVEYOR)       return Math.min(1, CoalSystem.getTotalMined() / 500);
       if (type === T.UNDERGNDCONVEYOR) return Math.min(1, CoalSystem.getTotalMined() / 500);
