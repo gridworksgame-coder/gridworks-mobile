@@ -1933,22 +1933,35 @@
   }
 
   /* ── Tutorial DOM-element highlight (topbar UI intro) ─────────────── */
-  @keyframes tutDomPulse {
-    0%, 100% { box-shadow: 0 0 4px 1px rgba(64,160,255,0.35); }
-    50%      { box-shadow: 0 0 18px 5px rgba(64,160,255,0.95); }
-  }
+  /* The pulse fades a fixed glow (::after) in and out instead of animating
+     box-shadow. An animated box-shadow is repainted every frame, and these
+     rings sit inside the frosted top bar and dock, so each frame also had
+     the GPU re-blur the glass behind them: the paused tutorial cards that
+     light up several of them at once ran at a fraction of the frame rate
+     (a Reddit player on an older PC: 14 FPS paused). Opacity is run by the
+     compositor without repainting. Same look: a soft ring always, the big
+     glow swelling on top of it. */
+  @keyframes tutDomPulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
   .tut-dom-glow { position: relative; }
-  .tut-dom-glow::before {
+  .tut-dom-glow::before, .tut-dom-glow::after {
     content: '';
     position: absolute;
     inset: -3px;
-    border: 2px solid rgba(64,160,255,0.7);
     border-radius: 6px;
-    animation: tutDomPulse 1.2s ease-in-out infinite;
     pointer-events: none;
   }
+  .tut-dom-glow::before {
+    border: 2px solid rgba(64,160,255,0.7);
+    box-shadow: 0 0 4px 1px rgba(64,160,255,0.35);
+  }
+  .tut-dom-glow::after {
+    box-shadow: 0 0 18px 5px rgba(64,160,255,0.95);
+    opacity: 0;
+    will-change: opacity;
+    animation: tutDomPulse 1.2s ease-in-out infinite;
+  }
   /* Ring reads slightly left of the icon at default centering — nudged 1px right */
-  #hotbar-req-btn.tut-dom-glow::before { left: -1px; right: -5px; }
+  #hotbar-req-btn.tut-dom-glow::before, #hotbar-req-btn.tut-dom-glow::after { left: -1px; right: -5px; }
 
   .stat {
     display: flex;

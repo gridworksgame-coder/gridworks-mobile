@@ -5426,6 +5426,17 @@ const InputManager = (() => {
     e.preventDefault();
   }, { passive: false });
 
+  // Keyboard follows the mouse into the game. On the web (itch runs the game
+  // in an iframe) the wheel zooms the city without moving focus, so a player
+  // who last clicked a text box on the page zoomed in here while their WASD
+  // went into that box (Reddit feedback, 2026-12-09). Any wheel or press on
+  // the world now takes focus if the page doesn't have it; hovering alone
+  // doesn't, so it never steals typing from the page. Nothing to do in the
+  // desktop build, where the window already has it.
+  const _takeFocus = () => { if (!document.hasFocus()) { try { window.focus(); } catch (_e) {} } };
+  canvas.addEventListener('wheel', _takeFocus, { passive: true });
+  canvas.addEventListener('pointerdown', _takeFocus, { passive: true });
+
   // True if any tool/panel/popup is active that Escape should close instead
   // of falling through to the pause menu. Shared by this module's own Escape
   // handler and by menu_system.js's capture-phase listener (which fires
