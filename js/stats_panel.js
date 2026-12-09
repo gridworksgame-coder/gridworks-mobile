@@ -583,6 +583,7 @@ function updateStats() {
     }
   }
   document.getElementById('stat-population').textContent = _totalPop.toLocaleString();
+  BiofuelSystem.updateHud();
 
   // Show/hide advanced analytics based on Monitor Station
   const monitorActive = hasActiveMonitor();

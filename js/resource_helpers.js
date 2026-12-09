@@ -1814,7 +1814,122 @@ const BiofuelSystem = (() => {
       const _newOut = (_wasOn && e._biofuel > 0) || (!_wasOn && e._biofuel >= MIN_TO_RUN) ? MAX_OUTPUT : 0;
       e._biofuelOutput = _newOut;
       e.def.powerOutput = _newOut;
+      // Out-of-fuel flag: only a generator that was running and burned its
+      // tank dry counts. A new one (never fuelled) or a struck one (skipped
+      // above) never sets it. Cleared once it runs again (25+ fuel).
+      if (_newOut > 0) e._bfOut = false;
+      else if (_wasOn) e._bfOut = true;
     }
+  }
+
+  function _focusGen(e) {
+    if (e && typeof Camera !== 'undefined') Camera.recentreOn((e.col + (e.width || 1) / 2) * TILE, (e.row + (e.height || 1) / 2) * TILE);
+  }
+  // The alert card, in the same style as "trucks out of fuel": one card for
+  // however many are dry, kept up to date, cleared by itself once they all
+  // run again. Dismissed with its X, it stays gone until another generator
+  // runs out (NotificationStack.syncGroup).
+  function _syncOutCard(out) {
+    if (typeof NotificationStack === 'undefined') return;
+    NotificationStack.syncGroup('biofuel-out', out, (n) => ({
+      icon: '🌿', glow: true, color: '#ff5040', border: '#702010',
+      title: n === 1 ? 'Biofuel Generator out of fuel' : `${n} Biofuel Generators out of fuel`,
+      message: `Harvest trees, bushes or fish: ${n === 1 ? 'it restarts' : 'they restart'} at ${MIN_TO_RUN} fuel. Click to jump there.`,
+      onClick: () => {
+        for (const e of EntityRegistry.getByType(T.BIOFUELGEN)) if (e._bfOut && !e._lightningDamaged) { _focusGen(e); return; }
+      },
+    }));
+  }
+
+  // ── Top-bar readout ────────────────────────────────────────────────
+  // Average tank level across every Biofuel Generator, shown only while at
+  // least one exists: it appears with the first and goes with the last
+  // (saves included, nothing stored). Styled like the other top-bar stats,
+  // with five fuel cells beside the figure that echo the gauge plate on the
+  // generators themselves (green running, amber low, red empty; the red
+  // blinks while any generator is dry). The DOM is touched only when what it
+  // shows changes, and the check runs four times a second, not per frame.
+  const _CELLS = 5;
+  let _hudEl = null, _hudKey = '', _hudNext = 0;
+  function _hudBuild() {
+    const pop = document.getElementById('population-stat-btn');
+    if (!pop || !pop.parentNode) return null;
+    if (!document.getElementById('biofuel-stat-css')) {
+      const st = document.createElement('style');
+      st.id = 'biofuel-stat-css';
+      st.textContent = [
+        // Hover and padding come from the theme's .stat rules, like the others.
+        '#biofuel-stat-btn{cursor:pointer;pointer-events:all}',
+        '#biofuel-stat-btn .bf-row{display:flex;align-items:center;gap:6px}',
+        '#biofuel-stat-btn .bf-cells{display:flex;gap:2px}',
+        '#biofuel-stat-btn .bf-cell{width:4px;height:9px;border-radius:1px;background:rgba(255,255,255,0.12);transition:background .3s,box-shadow .3s}',
+        '#biofuel-stat-btn .bf-cell.on{background:var(--bf-col);box-shadow:0 0 4px var(--bf-col)}',
+        '#biofuel-stat-btn .value{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}',
+        '@keyframes bfOutBlink{50%{opacity:.3}}',
+        '#biofuel-stat-btn.bf-out .bf-cells,#biofuel-stat-btn.bf-out .value{animation:bfOutBlink 1s steps(2) infinite}',
+      ].join('');
+      document.head.appendChild(st);
+    }
+    const el = document.createElement('div');
+    el.className = 'stat';
+    el.id = 'biofuel-stat-btn';
+    el.style.display = 'none';
+    el.innerHTML = '<span class="label">Biofuel</span>'
+      + '<span class="bf-row"><span class="bf-cells">' + '<span class="bf-cell"></span>'.repeat(_CELLS) + '</span>'
+      + '<span class="value" id="stat-biofuel">0%</span></span>';
+    const div = document.createElement('div');
+    div.className = 'stat-divider';
+    div.id = 'biofuel-stat-divider';
+    div.style.display = 'none';
+    pop.parentNode.insertBefore(el, pop);
+    pop.parentNode.insertBefore(div, pop);
+    // Click: go to the emptiest generator (a dry one first).
+    el.addEventListener('click', () => {
+      let best = null;
+      for (const e of EntityRegistry.getByType(T.BIOFUELGEN)) {
+        const f = e._lightningDamaged ? Infinity : (e._biofuel || 0);
+        if (!best || f < best.f) best = { e, f };
+      }
+      if (best) _focusGen(best.e);
+    });
+    return el;
+  }
+  function updateHud() {
+    const now = performance.now();
+    if (now < _hudNext) return;
+    _hudNext = now + 250;
+    if (!_hudEl || !_hudEl.isConnected) { _hudEl = _hudBuild(); _hudKey = ''; if (!_hudEl) return; }
+    const gens = EntityRegistry.getByType(T.BIOFUELGEN);
+    let sum = 0, n = 0;
+    const out = [];
+    for (const e of gens) {
+      n++;
+      sum += Math.min(FULL_TANK, e._biofuel || 0);
+      if (e._bfOut && !e._lightningDamaged) out.push(e);
+    }
+    const pct = n ? Math.round(sum / n / FULL_TANK * 100) : 0;
+    const key = n ? `${pct}|${out.length}` : 'none';
+    if (key === _hudKey) return;
+    const outChanged = _hudKey.split('|')[1] !== String(out.length);
+    _hudKey = key;
+    if (outChanged) _syncOutCard(out);
+    const show = n > 0;
+    _hudEl.style.display = show ? '' : 'none';
+    const dv = document.getElementById('biofuel-stat-divider');
+    if (dv) dv.style.display = show ? '' : 'none';
+    if (!show) return;
+    const col = out.length || pct === 0 ? '#ff5040' : pct < 20 ? '#ffb830' : '#70de48';
+    _hudEl.style.setProperty('--bf-col', col);
+    _hudEl.classList.toggle('bf-out', out.length > 0);
+    const val = document.getElementById('stat-biofuel');
+    val.textContent = `${pct}%`;
+    val.style.color = col;
+    // Cells fill in turn; any fuel at all lights the first one.
+    const lit = pct <= 0 ? 0 : Math.max(1, Math.round(pct / 100 * _CELLS));
+    _hudEl.querySelectorAll('.bf-cell').forEach((c, i) => c.classList.toggle('on', i < lit));
+    _hudEl.title = `Average fuel in your ${n} Biofuel Generator${n === 1 ? '' : 's'}`
+      + (out.length ? `\n${out.length} out of fuel: ${out.length === 1 ? 'it restarts' : 'they restart'} at ${MIN_TO_RUN} fuel` : '')
+      + '\nHarvest trees, bushes or fish to refuel. Click to go to the emptiest one.';
   }
 
   function addFuel(amount) {
@@ -1847,7 +1962,7 @@ const BiofuelSystem = (() => {
   }
 
   return {
-    tick, addFuel, hasAnyRunning, hasAnyPlaced,
+    tick, addFuel, hasAnyRunning, hasAnyPlaced, updateHud,
     scaleYield, rollYield, yieldRange,
     getTotalCollected:    () => totalBiofuelCollected,
     loadTotalCollected:  (v) => { totalBiofuelCollected = v || 0; },
