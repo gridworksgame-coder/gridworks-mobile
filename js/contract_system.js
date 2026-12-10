@@ -1176,7 +1176,7 @@ const ContractSystem = (() => {
     applySiteCameraLimit(job.bounds);
     startArrivalShot(job.bounds, job.markers, job.site);
     banner = { title: job.site.client.toUpperCase(), kicker: 'BACK ON SITE',
-               sub: job.site.place, reward: rewardText(job.contract), until: performance.now() + 3400 };
+               sub: job.site.place, reward: rewardText(job.contract), until: performance.now() + 5400 };
     _lastSig = null;
     renderChecklist();
   }
@@ -1258,7 +1258,7 @@ const ContractSystem = (() => {
     startArrivalShot(bounds, markers, site);
     banner = { title: site.client.toUpperCase(), kicker: 'CONTRACT ACCEPTED',
                sub: `${site.place}${arrival.season ? ' · ' + arrival.season[0].toUpperCase() + arrival.season.slice(1) + ({ rain: ', rain', snow: ', snow', blizzard: ', blizzard', overcast: ', overcast', clear: ', clear skies' }[arrival.weather] || '') : ''}`,
-               reward: rewardText(contract), until: performance.now() + 4200 };
+               reward: rewardText(contract), until: performance.now() + 6200 };
     renderChecklist();
   }
 
@@ -3611,12 +3611,26 @@ const ContractSystem = (() => {
     }
 
     // Title: the display face, glowing, closing up from wide-set as it lands.
-    let size = 38 * S;
-    spacing((6 + 10 * (1 - ease)) * S);
-    ctx.font = `800 ${Math.round(size)}px Orbitron, Inter, sans-serif`;
-    let tw = ctx.measureText(banner.title).width;
+    // A long name is shrunk to fit, once per card at the spacing it settles
+    // on. Fitted every frame while the spacing closed up, the font stepped
+    // a whole pixel at a time (29px to 37px over the settle) and the title
+    // shook in and out under the arrival pan.
     const maxW = bandW * 0.72;
-    if (tw > maxW) { size *= maxW / tw; ctx.font = `800 ${Math.round(size)}px Orbitron, Inter, sans-serif`; tw = ctx.measureText(banner.title).width; }
+    if (banner.fit === undefined || banner.fitW !== maxW) {
+      spacing(6 * S);
+      ctx.font = `800 ${Math.round(38 * S)}px Orbitron, Inter, sans-serif`;
+      const w = ctx.measureText(banner.title).width;
+      banner.fit = Math.round(w > maxW ? 38 * S * maxW / w : 38 * S);
+      banner.fitW = maxW;
+      // How far apart the letters start: 10px more, or less for a name
+      // that would otherwise spread past the shaded band.
+      ctx.font = `800 ${banner.fit}px Orbitron, Inter, sans-serif`;
+      const gaps = Math.max(1, banner.title.length - 1);
+      banner.spread = Math.max(0, Math.min(10 * S, (bandW * 0.86 - ctx.measureText(banner.title).width) / gaps));
+    }
+    spacing(6 * S + banner.spread * (1 - ease));
+    ctx.font = `800 ${banner.fit}px Orbitron, Inter, sans-serif`;
+    const tw = ctx.measureText(banner.title).width;
     const ty = y + 6 * S * (1 - ease);
     ctx.shadowColor = T.glow; ctx.shadowBlur = 18 * S;
     ctx.fillStyle = T.title;

@@ -318,7 +318,7 @@ const LightningDamageSystem = (() => {
   // Deliberately NOT map-wide. A radius keeps it a local cleanup of one
   // incident: a second fire across town is a separate problem the player
   // still has to notice and go and look at.
-  const REPAIR_ALL_RADIUS = 10;
+  const REPAIR_ALL_RADIUS = 20;   // tiles (was 10)
 
   // Every damaged building within range of `e`, `e` itself first so the
   // thing the player actually clicked on is the one that definitely gets
