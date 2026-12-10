@@ -247,8 +247,8 @@ const Progression = (() => {
       id:    T.FIBERHUB,
       tier:  3,
       label: 'Fiber Hub',
-      check: () => Progression.isUnlocked(T.RESEARCH3) && _totalPropertiesPlaced() >= 85,
-      hint:  'Research MK3 unlocked · Place 85 properties in total',
+      check: () => Progression.isUnlocked(T.RESEARCH3) && _totalPropertiesPlaced() >= 75,
+      hint:  'Research MK3 unlocked · Place 75 properties in total',
     },
     {
       id:    T.EVCHARGER,
@@ -1845,7 +1845,7 @@ const Progression = (() => {
       }
       if (type === T.FIBERHUB)   {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
-        return Math.min(1, _totalPropertiesPlaced() / 85);
+        return Math.min(1, _totalPropertiesPlaced() / 75);
       }
       if (type === T.MONITOR)    return Math.min(1, EntityRegistry.getByType(T.WIND).size / 5);
       if (type === T.HVPYLON)    return ((UraniumSystem.hasDeposits() ? 1 : 0) + (SulfurSystem.hasDeposits() ? 1 : 0)) / 2;

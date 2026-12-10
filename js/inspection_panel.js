@@ -1193,12 +1193,12 @@ const InspectionPanel = (() => {
         {
           type: T.FIBERHUB,
           name: 'Fiber Hub',
-          desc: '5×5, $25k, earns $22/s. Requires Research MK3. Unlocks after placing 85 properties in total.',
+          desc: '5×5, $25k, earns $22/s. Requires Research MK3. Unlocks after placing 75 properties in total.',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
             const placed = HouseRequestSystem.getHousesAccepted() + HouseRequestSystem.getCommercialsAccepted() + HouseRequestSystem.getIndustrialsAccepted();
-            return { current: Math.min(placed, 85), target: 85, unit: 'properties placed' };
+            return { current: Math.min(placed, 75), target: 75, unit: 'properties placed' };
           },
         },
         {
