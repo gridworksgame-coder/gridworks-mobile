@@ -461,6 +461,131 @@ const ReservoirSystem = (() => {
     for (const [d, id] of before.dams) if (id === undefined) pendingDams.push(d);
   }
 
+  // ── What placing a dam here would do, without doing it: the placement
+  //    ghost shows it (render_core.js). Runs the same pass as _rebuildAll —
+  //    every reservoir re-formed from its own dam, in id order, then the dams
+  //    that had none, the new one last as it is newest — on a copy, with the
+  //    ghost's span standing in as a dam. Nothing on the grid is touched.
+  //    Returns null off a river, else:
+  //      { span, side, status: 'paired' | 'single' | 'pending' | 'empty',
+  //        tiles      — the new dam's reservoir ('paired' / 'single'),
+  //        partner    — the dam it pairs with ('paired'),
+  //        reach      — 'pending': the water on its side within MAX_DAM_GAP,
+  //                     where a second dam would close it off,
+  //        waiting    — other dams still without a reservoir after it,
+  //                     each { dam, reach } (where theirs would close),
+  //        gap        — MAX_DAM_GAP }
+  function previewDam(col, row, side) {
+    const span = findRiverSpan(col, row);
+    if (!span || span.tiles.length < 2) return null;
+    for (const t of span.tiles) {
+      const e = GridManager.getEntity(t.c, t.r);
+      if (!e || e.type !== T.WATER || e._isDamTile) return null;
+    }
+    side = _normalizeSide(side);
+    const ghostKeys = new Set(span.tiles.map(t => _key(t.c, t.r)));
+    const ghost = { _ghostDam: true, _spanTiles: span.tiles, _flowDc: span.flowDc, _flowDr: span.flowDr, _reservoirSide: side };
+
+    const dams = [];
+    for (const d of EntityRegistry.getByType(T.DAM)) if (_damOnGrid(d)) dams.push(d);
+    const owners = new Set(), order = [];
+    for (const res of [...reservoirs.values()].sort((a, b) => a.id - b.id)) {
+      const first = GridManager.getEntity(res.damCol, res.damRow);
+      const mine = dams.filter(d => d._reservoirId === res.id).sort((a, b) => (b === first) - (a === first));
+      if (mine.length) { owners.add(mine[0]); order.push(mine[0]); }
+    }
+    for (const d of dams) if (!order.includes(d)) order.push(d);
+    order.push(ghost);
+
+    const resOf = new Map();     // dam -> sim reservoir { tiles }
+    const claimed = new Set();   // tile keys some sim reservoir holds
+    const pending = [];
+    const unpaired = d => !owners.has(d) && !resOf.has(d);
+    const tbWater = new Map();
+    const underTurbine = (tb, k) => {
+      let set = tbWater.get(tb);
+      if (!set) { set = new Set((tb._waterTiles || []).map(t => _key(t.c, t.r))); tbWater.set(tb, set); }
+      return set.has(k);
+    };
+    // bfsFill, over the copy: the ghost's span is a dam, and water belongs
+    // to a reservoir only once this pass has formed it.
+    const fill = (d, maxSteps) => {
+      const sign = _normalizeSide(d._reservoirSide) === 'downstream' ? 1 : -1;
+      const fdc = sign * (d._flowDc || 0), fdr = sign * (d._flowDr || 0);
+      const own = new Set(d._spanTiles.map(t => _key(t.c, t.r)));
+      const got = new Map(), queue = [];
+      let hitDam = null, truncated = false;
+      const visit = (c, r, depth) => {
+        const k = _key(c, r);
+        if (got.has(k) || own.has(k)) return;
+        if (ghostKeys.has(k)) { if (unpaired(ghost) && !hitDam) hitDam = ghost; return; }
+        const e = GridManager.getEntity(c, r);
+        if (!e) return;
+        if (e.type === T.DAM) { if (unpaired(e) && !hitDam) hitDam = e; return; }
+        const open = (e.type === T.WATER && !claimed.has(k)) || (e.type === T.HYDROTURBINE && underTurbine(e, k));
+        if (!open) return;
+        got.set(k, { c, r });
+        queue.push({ c, r, depth });
+      };
+      for (const t of d._spanTiles) visit(t.c + fdc, t.r + fdr, 1);
+      while (queue.length && got.size < MAX_FILL) {
+        const { c, r, depth } = queue.shift();
+        if (depth >= maxSteps) { truncated = true; continue; }
+        for (const [dc, dr] of [[0,-1],[0,1],[-1,0],[1,0]]) visit(c + dc, r + dr, depth + 1);
+      }
+      return { tiles: [...got.values()], hitDam, truncated };
+    };
+    const form = (a, b, tiles) => {
+      const res = { tiles, dams: [a, b] };
+      resOf.set(a, res); if (b) resOf.set(b, res);
+      for (const t of tiles) claimed.add(_key(t.c, t.r));
+      return res;
+    };
+    let ghostReach = [];
+    const tryForm = (d) => {
+      const probe = fill(d, MAX_DAM_GAP);
+      if (d === ghost) ghostReach = probe.tiles;
+      if (!probe.tiles.length) { pending.push(d); return; }
+      if (probe.hitDam) {
+        form(d, probe.hitDam, probe.tiles);
+        const i = pending.indexOf(probe.hitDam); if (i >= 0) pending.splice(i, 1);
+        return;
+      }
+      if (!probe.truncated) { form(d, null, probe.tiles); return; }
+      for (const p of pending) {
+        if (p === d) continue;
+        const pp = fill(p, MAX_DAM_GAP);
+        if (pp.hitDam === d) {
+          form(p, d, pp.tiles);
+          pending.splice(pending.indexOf(p), 1);
+          return;
+        }
+      }
+      pending.push(d);
+    };
+    for (const d of order) {
+      owners.delete(d);
+      if (!resOf.has(d) && !pending.includes(d)) tryForm(d);
+    }
+
+    const out = { span, side, gap: MAX_DAM_GAP, tiles: [], partner: null, reach: [], waiting: [] };
+    const mine = resOf.get(ghost);
+    if (mine) {
+      const partner = mine.dams.find(d => d && d !== ghost) || null;
+      out.status = partner ? 'paired' : 'single';
+      out.partner = partner;
+      out.tiles = mine.tiles;
+    } else {
+      out.status = ghostReach.length ? 'pending' : 'empty';
+      out.reach = ghostReach;
+    }
+    for (const p of pending) {
+      if (p === ghost) continue;
+      out.waiting.push({ dam: p, reach: fill(p, MAX_DAM_GAP).tiles });
+    }
+    return out;
+  }
+
   // ── Build a dam on the given anchor tile. Returns the dam entity or null.
   //    Two dams (no more than MAX_DAM_GAP tiles apart, measured along the
   //    chosen fill bank) are normally needed to bound a reservoir. A single
@@ -1225,7 +1350,7 @@ const ReservoirSystem = (() => {
     buildDam, buildTurbine, canBuildTurbine, relocateTurbine, tick,
     rebuildPendingDams,
     onEntityRemoved,
-    captureDamUndoState, restoreDam, flipDam, sideLabel,
+    captureDamUndoState, restoreDam, flipDam, sideLabel, previewDam,
     save, load,
     getReservoir, all, info,
     TURBINE_DRAW,

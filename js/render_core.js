@@ -957,6 +957,107 @@ let _wireHighlightNetId = -1;
   const _ART_GHOST = new Set([T.FIBERHUB, T.BEACON, T.MONITOR, T.ENGOFFICE, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEOWELL,
                               T.SULFURMINE, T.COKEOVEN, T.GRAPHITEFURNACE, T.COALWASTE]);
 
+  // ── Dam placement preview (ReservoirSystem.previewDam): the water this
+  // dam would hold back as one reservoir, shaded blue; or, when it is not
+  // enough on its own yet, the stretch within reach where a second dam
+  // would close it off, in amber, with a tag saying which. Worked out at
+  // most a few times a second per spot, not every frame.
+  let _damPv = null, _damPvKey = '', _damPvAt = 0;
+  function _damPreviewFor(col, row, side) {
+    const span = ReservoirSystem.findRiverSpan(col, row);
+    if (!span) return null;
+    const k = `${span.tiles[0].c},${span.tiles[0].r},${side},${EntityRegistry.getByType(T.DAM).size},${ReservoirSystem.all().size}`;
+    const now = performance.now();
+    if (k !== _damPvKey || now - _damPvAt > 500) {
+      try { _damPv = ReservoirSystem.previewDam(col, row, side); } catch (_e) { _damPv = null; }
+      _damPvKey = k; _damPvAt = now;
+    }
+    return _damPv;
+  }
+  // Shade a set of tiles and outline only its outer edge.
+  function _shadeTiles(tiles, fill, edge, px, dashed) {
+    if (!tiles || !tiles.length) return;
+    const set = new Set(tiles.map(t => t.c + ',' + t.r));
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    for (const t of tiles) ctx.rect(t.c * TILE, t.r * TILE, TILE, TILE);
+    ctx.fill();
+    const edges = new Path2D();
+    for (const t of tiles) {
+      const x = t.c * TILE, y = t.r * TILE;
+      if (!set.has(t.c + ',' + (t.r - 1))) { edges.moveTo(x, y); edges.lineTo(x + TILE, y); }
+      if (!set.has(t.c + ',' + (t.r + 1))) { edges.moveTo(x, y + TILE); edges.lineTo(x + TILE, y + TILE); }
+      if (!set.has((t.c - 1) + ',' + t.r)) { edges.moveTo(x, y); edges.lineTo(x, y + TILE); }
+      if (!set.has((t.c + 1) + ',' + t.r)) { edges.moveTo(x + TILE, y); edges.lineTo(x + TILE, y + TILE); }
+    }
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(4,14,24,0.65)'; ctx.lineWidth = 4 * px; ctx.stroke(edges);
+    if (dashed) ctx.setLineDash([8 * px, 6 * px]);
+    ctx.strokeStyle = edge; ctx.lineWidth = 2 * px; ctx.stroke(edges);
+    ctx.setLineDash([]);
+  }
+  function _drawDamPreview(pv) {
+    const px = 1 / Math.max(0.05, Camera.zoom || 1);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    if (pv.status === 'paired' || pv.status === 'single') {
+      _shadeTiles(pv.tiles, 'rgba(70,170,255,0.38)', '#9ad8ff', px, false);
+    } else {
+      for (const w of pv.waiting) _shadeTiles(w.reach, 'rgba(255,190,80,0.12)', 'rgba(255,200,96,0.8)', px, true);
+      _shadeTiles(pv.reach, 'rgba(255,190,80,0.22)', '#ffc860', px, true);
+    }
+    ctx.restore();
+  }
+  function _drawDamPreviewTag(pv) {
+    const px = 1 / Math.max(0.05, Camera.zoom || 1);
+    const ts = pv.span.tiles;
+    const cx = (ts.reduce((a, t) => a + t.c, 0) / ts.length + 0.5) * TILE;
+    const cy = (ts.reduce((a, t) => a + t.r, 0) / ts.length + 0.5) * TILE;
+    const where = (d) => {
+      const dt = d._spanTiles || [{ c: d.col, r: d.row }];
+      const dx = dt.reduce((a, t) => a + t.c, 0) / dt.length + 0.5 - cx / TILE;
+      const dy = dt.reduce((a, t) => a + t.r, 0) / dt.length + 0.5 - cy / TILE;
+      return dx * pv.span.flowDc + dy * pv.span.flowDr > 0 ? 'downstream' : 'upstream';
+    };
+    let main, sub, note = '', good;
+    if (pv.status === 'paired') {
+      good = true; main = `New reservoir: ${pv.tiles.length} tiles`;
+      sub = `Pairs with the dam ${where(pv.partner)}`;
+    } else if (pv.status === 'single') {
+      good = true; main = `New reservoir: ${pv.tiles.length} tiles`;
+      sub = 'The river ends within reach: one dam is enough';
+    } else if (pv.status === 'pending') {
+      good = false; main = 'No reservoir yet';
+      sub = `Add a 2nd dam within ${pv.gap} tiles ${pv.side} (amber) · R flips side`;
+      if (pv.waiting.length) note = `Faint amber: where a dam already built ${where(pv.waiting[0].dam)} would pair`;
+    } else {
+      good = false; main = 'No reservoir';
+      sub = `No water ${pv.side} of here to hold back · R flips side`;
+    }
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.font = `bold ${13 * px}px Arial, sans-serif`;
+    const mw = ctx.measureText(main).width;
+    ctx.font = `${10.5 * px}px Arial, sans-serif`;
+    const sw = Math.max(ctx.measureText(sub).width, note ? ctx.measureText(note).width : 0);
+    const padX = 8 * px, h = (note ? 47 : 34) * px, w = padX * 2 + Math.max(mw, sw);
+    // Above the dam: the cursor's own readouts sit below it.
+    const x = cx - w / 2, y = cy - 1.5 * TILE - 8 * px - h;
+    ctx.fillStyle = 'rgba(0,16,26,0.9)';
+    ctx.strokeStyle = good ? 'rgba(120,200,255,0.95)' : 'rgba(255,200,96,0.95)';
+    ctx.lineWidth = 1.2 * px;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 4 * px); ctx.fill(); ctx.stroke();
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    ctx.font = `bold ${13 * px}px Arial, sans-serif`;
+    ctx.fillStyle = good ? '#a8deff' : '#ffd080';
+    ctx.fillText(main, cx, y + 11 * px);
+    ctx.font = `${10.5 * px}px Arial, sans-serif`;
+    ctx.fillStyle = '#c0d4e0';
+    ctx.fillText(sub, cx, y + 24.5 * px);
+    if (note) { ctx.fillStyle = '#e0c890'; ctx.fillText(note, cx, y + 37.5 * px); }
+    ctx.restore();
+  }
+
   function renderGhost(col, row, type, canPlace, rotation = 0, shaftOrientation = 'h') {
     // The fishing rod draws itself (FishingSystem.renderWorld): no tile
     // ghost, no red "can't place" tint or night outline under it.
@@ -1403,9 +1504,12 @@ let _wireHighlightNetId = -1;
         const height = Math.max(...rs) - minR + 1;
         const { x: dx, y: dy } = GridManager.tileToWorld(minC, minR);
         const side = ((InputManager.state.placementRotation || 0) % 2) === 1 ? 'downstream' : 'upstream';
+        const pv = ReservoirSystem.previewDam ? _damPreviewFor(col, row, side) : null;
+        if (pv) _drawDamPreview(pv);
         renderDam({ type, col: minC, row: minR, width, height,
           _flowDc: span.flowDc, _flowDr: span.flowDr,
           _reservoirSide: side, _reservoirId: undefined }, dx, dy, 0);
+        if (pv) _drawDamPreviewTag(pv);
       } else {
         // No river tile here — small marker so the cursor isn't invisible.
         ctx.fillStyle = 'rgba(160,192,224,0.5)';
