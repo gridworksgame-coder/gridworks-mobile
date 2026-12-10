@@ -392,11 +392,16 @@ const PollutionSystem = (() => {
       hImg.data[o + 1] = 100 + 12 * k;
       hImg.data[o + 2] = 80 - 20 * k;
       hImg.data[o + 3] = Math.round(255 * Math.min(0.5, 0.05 + k * 0.45));
-      // Heatmap: yellow → orange → red.
+      // Heatmap: yellow → orange → red, over the field's whole range on a
+      // square-root curve. It used to top out at 100, which the middle of a
+      // few coal plants passes with or without scrubbers (4 plants: about
+      // 180 bare, 70 scrubbed; 8: 225 and 100), so fitting them changed
+      // nothing on the map. Now 225 reads 0.95 and 100 reads 0.63.
+      const h = Math.sqrt(Math.min(1, v / MAX_CONC));
       tImg.data[o]     = 255;
-      tImg.data[o + 1] = Math.round(220 * (1 - k));
+      tImg.data[o + 1] = Math.round(220 * (1 - h));
       tImg.data[o + 2] = 40;
-      tImg.data[o + 3] = Math.round(255 * Math.min(0.7, 0.12 + k * 0.6));
+      tImg.data[o + 3] = Math.round(255 * Math.min(0.72, 0.1 + h * 0.62));
     }
     hz.putImageData(hImg, 0, 0);
     ht.putImageData(tImg, 0, 0);
