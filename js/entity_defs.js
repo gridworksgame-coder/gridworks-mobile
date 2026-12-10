@@ -656,7 +656,7 @@ const EntityDefs = {
     // game, not a free pass to keep burning coal.
     powerInput:  120,
     throughput:  0,
-    cost:        120000,
+    cost:        75000,   // was 120,000 (2026-12-10)
     upkeep:      10,
     income:      0,
     width:       10,

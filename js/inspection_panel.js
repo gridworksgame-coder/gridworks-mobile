@@ -938,7 +938,7 @@ const InspectionPanel = (() => {
         {
           type: T.CARBONCAPTURE,
           name: 'Carbon Capture Plant',
-          desc: '10×8 direct-air-capture plant, $120,000, $10/s upkeep, 120 kW draw. While powered it captures half the emissions of every polluting plant within 40 tiles, cutting the carbon tax and the approval drain, and pulls smog out of the air there. Overlapping plants stack, each taking half of what is left. Unlocks after paying $200,000 in carbon tax once a Research Station MK3 is standing.',
+          desc: '10×8 direct-air-capture plant, $75,000, $10/s upkeep, 120 kW draw. While powered it captures half the emissions of every polluting plant within 40 tiles, cutting the carbon tax and the approval drain, and pulls smog out of the air there. Overlapping plants stack, each taking half of what is left. Unlocks after paying $200,000 in carbon tax once a Research Station MK3 is standing.',
           cost: 0,
           getProgress() {
             if (EntityRegistry.getByType(T.RESEARCH3).size === 0) return { current: 0, target: 1, unit: 'Research MK3 station placed' };
