@@ -1421,16 +1421,39 @@ function _drawCaptureRadius(cx, cy) {
   // Fixed on-screen width, so the ring still reads zoomed right out.
   const px1 = 1 / Math.max(0.05, Camera.zoom || 1);
   ctx.save();
+  // Full strength, not the ghost's see-through alpha: the ring and the
+  // plant outlines are the readout, and faded they were hard to make out.
+  ctx.globalAlpha = 1;
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(90,230,160,0.08)'; ctx.fill();
+  ctx.fillStyle = 'rgba(90,230,160,0.07)'; ctx.fill();
   ctx.strokeStyle = 'rgba(10,30,20,0.5)'; ctx.lineWidth = 4*px1; ctx.stroke();
   ctx.strokeStyle = 'rgba(110,245,175,0.9)'; ctx.lineWidth = 2*px1; ctx.setLineDash([10*px1, 7*px1]);
   ctx.stroke();
+  ctx.setLineDash([]);
+  // At 80 tiles the ring is wider than the screen even zoomed right out, so
+  // its edge is often out of view: outline every polluting plant it would
+  // reach (centre inside the ring, as PollutionSystem counts them).
+  for (const type of PollutionSystem.SOURCE_TYPES || []) {
+    for (const p of EntityRegistry.getByType(type)) {
+      const w = (p.width || 1) * TILE, h = (p.height || 1) * TILE;
+      const x = p.col * TILE, y = p.row * TILE;
+      if (Math.hypot(x + w / 2 - cx, y + h / 2 - cy) > R) continue;
+      const m = 3 * px1;
+      ctx.strokeStyle = 'rgba(10,30,20,0.6)'; ctx.lineWidth = 6*px1;
+      ctx.strokeRect(x - m, y - m, w + 2*m, h + 2*m);
+      ctx.strokeStyle = 'rgba(110,245,175,0.95)'; ctx.lineWidth = 3*px1;
+      ctx.strokeRect(x - m, y - m, w + 2*m, h + 2*m);
+    }
+  }
   ctx.restore();
 }
 
 function renderCarbonCapture(e, px, py, t) {
   if (e.col * TILE !== px || e.row * TILE !== py) return;
+  // The placement ghost's capture ring, drawn first so the building sits on
+  // it, and before the rendered art below returns (it used to be drawn only
+  // by the hand-drawn fallback, so it never showed).
+  if (e._ghost) _drawCaptureRadius(px + (e.width || 10) * TILE / 2, py + (e.height || 8) * TILE / 2);
   if (_wfOK(e, 'cc', 10, 8, ['cc_base', 'hyp_fan'])) {   // rendered (end of this file)
     _ccArt(e, px, py, t);
     return;
@@ -1449,7 +1472,6 @@ function renderCarbonCapture(e, px, py, t) {
     ? Math.min(1, PollutionSystem.concAt(e.col + (e.width || 10) / 2, e.row + (e.height || 8) / 2) / 40) : 0;
   ctx.save();
 
-  if (e._ghost) _drawCaptureRadius(px + w/2, py + h/2);
 
   ctx.translate(px, py);
   ctx.scale(w / (AW*TILE/40), h / (AH*TILE/40));

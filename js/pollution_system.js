@@ -563,6 +563,7 @@ const PollutionSystem = (() => {
     taxPaid() { return _taxPaid; },
     capturedTonnes() { return _captured * T_PER_UNIT; },
     CAPTURE_RADIUS_TILES: CAPTURE_RADIUS * CELL, CAPTURE_SHARE,
+    SOURCE_TYPES: Object.keys(SOURCES),   // the polluting building types
     overAllowance,
     cleanFor() { return _cleanFor; },
     // Points knocked off the mayor's sentiment target: the public minds how much
