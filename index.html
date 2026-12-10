@@ -2978,6 +2978,13 @@
   .tool-tip-power.supply { color: #70e070; }
   .tool-tip-power.draw   { color: #f0b040; }
   .tool-tip-power.none   { color: var(--text-dim); }
+  /* "Right-click to open in Compendium", after a few seconds on a tile */
+  #tool-tip-float .tool-tip-hint {
+    display: block; margin-top: 3px; padding-top: 3px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    font-size: 8.5px; font-weight: 500; letter-spacing: 0.02em; text-transform: none;
+    color: var(--text-dim);
+  }
 
   /* Every button's hover hint (ui_tooltips.js), in place of the browser's
      own title box: the game's dark glass, its blue accent and type. */

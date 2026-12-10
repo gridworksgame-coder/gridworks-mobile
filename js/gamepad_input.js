@@ -47,6 +47,7 @@ const GamepadInput = (() => {
   const REPEAT_DELAY  = 280;   // ms before a held D-pad starts repeating
   const REPEAT_EVERY  = 85;
   const FF_STEP       = 375;   // ms of holding R3 per fast-forward speed step
+  const TOOL_HOLD     = 3000;  // ms holding A on a build-menu tile to open it in the Compendium
   const VIEW_HOLD     = 500;   // ms holding View (with no combo) to open the Research Station
 
   // Player sensitivity (Options ▸ Controller), a multiplier on the speeds
@@ -73,6 +74,7 @@ const GamepadInput = (() => {
   let prev     = [];             // previous frame's pressed state per button
   let hoverEl  = null;
   let pressEl  = [null, null, null];   // element under cursor at press, per mouse button
+  let aDownAt   = 0;             // when A went down (TOOL_HOLD), 0 once a hold has been used
   let heldMouse = 0;             // MouseEvent.buttons bitmask we're holding
   let dpadNext = {};             // button index → timestamp of next repeat
   let zoomAcc  = 0;
@@ -517,6 +519,7 @@ const GamepadInput = (() => {
   function press(button) {
     const el = elAt();
     pressEl[button] = el;
+    if (button === 0) aDownAt = performance.now();
     heldMouse |= BIT[button];
     mouse('pointerdown', el, button);
     mouse('mousedown', el, button);
@@ -940,6 +943,14 @@ const GamepadInput = (() => {
     // A — left mouse.
     if (down(BTN.A)) press(0);
     if (up(BTN.A))   release(0);
+    // A held on a build-menu tile for TOOL_HOLD opens it in the Compendium,
+    // as right-clicking it does (hotbar_ui.js); letting go then picks
+    // nothing up.
+    if (pressed[BTN.A] && aDownAt && pressEl[0] && performance.now() - aDownAt >= TOOL_HOLD) {
+      aDownAt = 0;
+      const tile = pressEl[0].closest?.('.tool-item');
+      if (tile) { mouse('contextmenu', tile, 2); pressEl[0] = null; }
+    }
 
     // B — back out first, act second. It closes whatever is open (a HUD
     // dropdown, then any panel/popup Escape would close, wherever the cursor

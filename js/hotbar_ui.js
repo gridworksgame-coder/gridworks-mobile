@@ -511,6 +511,13 @@ function showToolTip(item, src) {
   }
   const el = _toolTipEl;
   el.innerHTML = src.innerHTML;
+  if (_tipHint && item === _tipItem) {
+    const h = document.createElement('span');
+    h.className = 'tool-tip-hint';
+    h.textContent = typeof GamepadInput !== 'undefined' && GamepadInput.active
+      ? 'Hold A to open in Compendium' : 'Right-click to open in Compendium';
+    el.appendChild(h);
+  }
   el.style.display = 'block';
   el.style.left = '0px'; el.style.top = '0px';
   const r = item.getBoundingClientRect(), tw = el.offsetWidth, th = el.offsetHeight;
@@ -519,7 +526,37 @@ function showToolTip(item, src) {
   if (y < 8) y = r.bottom + 6;             // no room above: drop below the icon
   el.style.left = `${x}px`; el.style.top = `${y}px`;
 }
-function hideToolTip() { _tipItem = null; if (_toolTipEl) _toolTipEl.style.display = 'none'; }
+function hideToolTip() { _tipItem = null; _tipHintArm(null); if (_toolTipEl) _toolTipEl.style.display = 'none'; }
+
+// Right-click a placeable tile (or hold A on it, gamepad_input.js) to open
+// its Compendium entry. Resting on one for TIP_HINT_MS adds a line to its
+// tooltip saying so.
+const TIP_HINT_MS = 3000;
+let _tipHint = false, _tipHintTimer = 0;
+const _cmpTypeOf = item => {
+  const type = item && item.dataset.tool;
+  return type && typeof CompendiumSystem !== 'undefined' && CompendiumSystem.findEntry(type) ? type : null;
+};
+function _tipHintArm(item) {
+  clearTimeout(_tipHintTimer);
+  _tipHint = false;
+  if (!_cmpTypeOf(item)) return;
+  _tipHintTimer = setTimeout(() => {
+    if (_tipItem !== item || !item.isConnected) return;
+    _tipHint = true;
+    const src = item.querySelector('.tool-tip-label');
+    if (src) showToolTip(item, src);
+  }, TIP_HINT_MS);
+}
+document.addEventListener('contextmenu', ev => {
+  const item = ev.target && ev.target.closest ? ev.target.closest('.tool-item') : null;
+  const type = _cmpTypeOf(item);
+  if (!type) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  hideToolTip();
+  if (CompendiumSystem.openTo(type)) SFX.click();
+}, true);
 
 // Which tile the tooltip belongs to is worked out from the pointer, not
 // from mouseenter/mouseleave on each tile. Those miss too much: a
@@ -533,7 +570,7 @@ let _tipItem = null, _tipX = -1, _tipY = -1;
 function _toolTipSync(item) {
   const src = item && item.isConnected && item.getClientRects().length ? item.querySelector('.tool-tip-label') : null;
   if (!src) { hideToolTip(); return; }
-  if (item !== _tipItem) { _tipItem = item; _seenUnlockedTool(item.dataset.tool); }
+  if (item !== _tipItem) { _tipItem = item; _seenUnlockedTool(item.dataset.tool); _tipHintArm(item); }
   showToolTip(item, src);
 }
 function _toolTipAtPointer() {
