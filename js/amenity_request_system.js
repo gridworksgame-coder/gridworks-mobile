@@ -122,6 +122,20 @@ const AmenityRequestSystem = (() => {
     return minD;
   }
 
+  // A card's click: centre the camera on building e. Requests rebuilt after
+  // a reload need one too, or their escalation card does nothing when clicked.
+  function jumpTo(e) {
+    return () => {
+      // The building is in the player's own city: from a contract
+      // site, go home first (a no-op when already there).
+      if (typeof ContractSystem !== 'undefined') ContractSystem.returnHome();
+      const wx = (e.col + (e.width  || 1) * 0.5) * TILE;
+      const wy = (e.row + (e.height || 1) * 0.5) * TILE;
+      Camera.recentreOn(wx, wy);
+      SFX.click();
+    };
+  }
+
   // Fire building e's request now. False when a lamp / camera beside it
   // already covers it (settled quietly, no card).
   function _fire(e) {
@@ -142,15 +156,7 @@ const AmenityRequestSystem = (() => {
       });
       const name      = e.businessName || e.def?.label || 'A resident';
       const amenLabel = amenityLabel(reqType);
-      const _jumpToEntity = () => {
-        // The building is in the player's own city: from a contract
-        // site, go home first (a no-op when already there).
-        if (typeof ContractSystem !== 'undefined') ContractSystem.returnHome();
-        const wx = (e.col + (e.width  || 1) * 0.5) * TILE;
-        const wy = (e.row + (e.height || 1) * 0.5) * TILE;
-        Camera.recentreOn(wx, wy);
-        SFX.click();
-      };
+      const _jumpToEntity = jumpTo(e);
       try { SFX.amenityRequest?.(); } catch (_e) {}
       const _newReq = requests[requests.length - 1];
       _newReq.jumpToEntity = _jumpToEntity;
@@ -230,6 +236,7 @@ const AmenityRequestSystem = (() => {
                 penaltyActive: false,
                 fulfilled: false,
                 expired: false,
+                jumpToEntity: jumpTo(e),
               });
             }
           }
@@ -283,7 +290,7 @@ const AmenityRequestSystem = (() => {
             message: `No ${_ign} yet: satisfaction is dropping. Click to jump there`,
             color: '#ff8040',
             border: '#804020',
-            onClick: req.jumpToEntity,
+            onClick: req.jumpToEntity || jumpTo(req.entity),
             glow: true,
           });
         }
