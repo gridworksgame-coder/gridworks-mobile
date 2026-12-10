@@ -1251,6 +1251,9 @@ const InspectionPanel = (() => {
     try { SFX.windowpop?.(); } catch (_e) {}
     filter = 'all';
     _setQuery('');
+    _expanded.clear();
+    _doneOpen = false;
+    _doneSel  = null;
     _frozenOrder = null;   // a fresh look: sort the list again
     document.getElementById('rp-unlocks').scrollTop = 0;
     buildHeader();
@@ -1343,6 +1346,46 @@ const InspectionPanel = (() => {
   };
   // Tier-wide tallies from the last rebuild, keyed like FILTERS
   let lastCounts = { all: 0, ready: 0, progress: 0, unlocked: 0 };
+
+  // Rows are compact: name, bar and what unlocks it. The description and the
+  // building's numbers open when the row is clicked (types kept here so a
+  // rebuild keeps them open). Unlocked items fold into a heading of small
+  // tiles under "All"; cleared when the panel is opened afresh.
+  const _expanded = new Set();
+  let _doneOpen = false;
+  let _doneSel  = null;   // the unlocked tile whose details show under the tiles
+
+  // What a row shows when opened: category and numbers, then the description.
+  function _moreOf(u, cat) {
+    const chips = [`<span class="rp-chip cat">${cat.label}</span>`, ..._chipsOf(u.type).map(c => `<span class="rp-chip">${c}</span>`)];
+    return `<div class="rp-chips">${chips.join('')}</div><div class="rp-item-desc">${_descOf(u)}</div>`;
+  }
+  function _toggleRow(el) {
+    const type = el.dataset.type;
+    try { SFX.click?.(); } catch (_e) {}
+    if (el.classList.contains('rp-done-tile')) {
+      _doneSel = _doneSel === type ? null : type;
+      buildUnlockItems();
+      return;
+    }
+    const open = !_expanded.has(type);
+    if (open) _expanded.add(type); else _expanded.delete(type);
+    el.classList.toggle('open', open);
+    el.setAttribute('aria-expanded', open);
+  }
+
+  // Cost and power draw as small tags, from the building's own def.
+  // Capabilities that aren't buildings (scans, tools) have none. Not size,
+  // upkeep or output: some descriptions give other figures for those (a
+  // footprint turned, a reactor's fuel cost), and two numbers would disagree.
+  function _chipsOf(type) {
+    const d = EntityDefs[type];
+    if (!d) return [];
+    const out = [];
+    if (d.cost > 0) out.push(`$${Math.round(d.cost).toLocaleString('en-US')}`);
+    if (d.powerInput > 0) out.push(`${formatPower(d.powerInput)} draw`);
+    return out;
+  }
 
   // Search box: every word typed has to appear somewhere in the item's name,
   // category or description ("solar 2" finds Solar Farm MK2). Kept while the
@@ -1495,9 +1538,22 @@ const InspectionPanel = (() => {
       const go = ev.target.closest('.rp-search-go');
       if (go) { switchTier(+go.dataset.tier); return; }
       const btn = ev.target.closest('.rp-unlock-btn');
-      if (!btn) return;
-      Progression.manualUnlock(btn.dataset.type);
-      buildUnlockItems();
+      if (btn) { Progression.manualUnlock(btn.dataset.type); buildUnlockItems(); return; }
+      // The Unlocked heading folds its tiles away (under "All" only).
+      if (ev.target.closest('.rp-cat.rp-fold')) { _doneOpen = !_doneOpen; buildUnlockItems(); return; }
+      // A row or tile opens its description; the toggle is local, no rebuild.
+      const item = ev.target.closest('.rp-item[data-type], .rp-done-tile[data-type]');
+      if (!item) return;
+      _toggleRow(item);
+    });
+    document.getElementById('rp-unlocks').addEventListener('keydown', ev => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const fold = ev.target.closest('.rp-cat.rp-fold');
+      const item = ev.target.closest('.rp-item[data-type], .rp-done-tile[data-type]');
+      if (!fold && (!item || ev.target !== item)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (fold) { _doneOpen = !_doneOpen; buildUnlockItems(); } else _toggleRow(item);
     });
   }
 
@@ -1579,50 +1635,85 @@ const InspectionPanel = (() => {
     const items = allItems.filter(it => _matches(it.u, it.cat));
     items.forEach(it => { counts.all++; counts[it.state]++; });
 
-    // One heading per state, over the items the filter shows
-    let section = null;
+    // One heading per state, over the items the filter shows. Ready and in
+    // progress are compact rows; unlocked items are tiles, folded away under
+    // "All" until their heading is clicked (shown while searching).
+    const searching = !!query.trim();
+    const foldable  = filter === 'all' && !searching;
+    const showDone  = !foldable || _doneOpen;
+    let section = null, doneGrid = null, doneSel = null;
     items.forEach(({ u, cat, state, pct }) => {
       if (filter !== 'all' && state !== filter) return;
       if (state !== section) {
         section = state;
         const head = document.createElement('div');
-        head.className = 'rp-cat';
-        head.innerHTML = `<span>${SECTION_LABEL[state]}</span><span class="rp-cat-n">${counts[state]}</span>`;
+        const fold = state === 'unlocked' && foldable;
+        head.className = 'rp-cat' + (fold ? ` rp-fold${_doneOpen ? ' open' : ''}` : '');
+        if (fold) { head.tabIndex = 0; head.setAttribute('role', 'button'); head.setAttribute('aria-expanded', _doneOpen); }
+        head.innerHTML = `<span>${state === 'unlocked' ? '✓ ' : ''}${SECTION_LABEL[state]}${fold ? '<span class="rp-chev">▶</span>' : ''}</span><span class="rp-cat-n">${counts[state]}</span>`;
         container.appendChild(head);
       }
+
+      if (state === 'unlocked') {
+        if (!showDone) return;
+        if (!doneGrid) {
+          doneGrid = document.createElement('div');
+          doneGrid.className = 'rp-done';
+          container.appendChild(doneGrid);
+        }
+        const tile = document.createElement('div');
+        tile.className = 'rp-done-tile' + (_doneSel === u.type ? ' open' : '');
+        tile.dataset.type = u.type;
+        tile.tabIndex = 0;
+        tile.setAttribute('role', 'button');
+        tile.title = u.name;
+        tile.innerHTML = `<div class="rp-icon"><canvas width="72" height="72"></canvas></div><span class="rp-done-name"></span>`;
+        tile.querySelector('.rp-done-name').textContent = u.name;
+        _drawIcon(tile.querySelector('canvas'), u.type);
+        doneGrid.appendChild(tile);
+        if (_doneSel === u.type) doneSel = { u, cat };
+        return;
+      }
+
       const stalled = state === 'progress' && _isStalled(u.type);
-      const pg      = _progressOf(u);
-
+      const open    = _expanded.has(u.type);
       const item = document.createElement('div');
-      item.className = `rp-item is-${state}`;
+      item.className = `rp-item is-${state}${open ? ' open' : ''}`;
+      item.dataset.type = u.type;
+      item.tabIndex = 0;
+      item.setAttribute('role', 'button');
+      item.setAttribute('aria-expanded', open);
 
-      const tag = state === 'unlocked' ? '<span class="rp-item-tag unlocked">✓ Unlocked</span>'
-                : state === 'ready'    ? '<span class="rp-item-tag ready">Ready</span>'
-                : stalled              ? '<span class="rp-item-tag paused">Paused</span>'
-                : '';
-      const foot = state === 'unlocked' ? ''
-                 : state === 'ready'    ? `<button class="rp-unlock-btn" data-type="${u.type}">Unlock</button>`
-                 : `<div class="rp-bar-row" data-type="${u.type}">
-                      <div class="rp-bar"><div class="rp-bar-fill${stalled ? ' stalled' : ''}" style="width:${pct}%"></div></div>
-                      <span class="rp-pct">${pct}%</span>
-                    </div>
-                    <div class="rp-bar-label">${_progText(pg)}</div>`;
+      const right = state === 'ready'
+        ? `<button class="rp-unlock-btn" data-type="${u.type}">Unlock</button>`
+        : `${stalled ? '<span class="rp-item-tag paused">Paused</span>' : ''}<span class="rp-pct">${pct}%</span>`;
+      const body = state === 'ready'
+        ? '<div class="rp-ready-line">✓ All requirements met</div>'
+        : `<div class="rp-bar"><div class="rp-bar-fill${stalled ? ' stalled' : ''}" style="width:${pct}%"></div></div>
+           <div class="rp-bar-label">${_progText(_progressOf(u))}</div>`;
 
       item.innerHTML = `
         <div class="rp-icon"><canvas width="72" height="72"></canvas></div>
         <div class="rp-item-main">
           <div class="rp-item-header">
             <span class="rp-item-name">${u.name}</span>
-            ${tag}
+            ${right}
+            <span class="rp-chev">▶</span>
           </div>
-          <div class="rp-item-cat">${cat.label}</div>
-          <div class="rp-item-desc">${_descOf(u)}</div>
-          ${foot}
+          ${body}
+          <div class="rp-more">${_moreOf(u, cat)}</div>
         </div>
       `;
       _drawIcon(item.querySelector('canvas'), u.type);
       container.appendChild(item);
     });
+    // A clicked unlocked tile's details, under the tiles
+    if (doneGrid && doneSel) {
+      const det = document.createElement('div');
+      det.className = 'rp-done-detail';
+      det.innerHTML = `<span class="rp-item-name">${doneSel.u.name}</span>${_moreOf(doneSel.u, doneSel.cat)}`;
+      container.appendChild(det);
+    }
 
     if (!container.firstChild) {
       const empty = document.createElement('div');
@@ -1663,6 +1754,10 @@ const InspectionPanel = (() => {
       + `${label}<span class="rp-filter-n">${counts[id]}</span></button>`
     ).join('');
     root.querySelector('.rp-count-val').textContent = `${tierUnlocked} / ${tierTotal}`;
+    const readyVal = root.querySelector('.rp-ready-val');
+    readyVal.textContent = lastCounts.ready;
+    readyVal.classList.toggle('has-ready', lastCounts.ready > 0);
+    root.querySelector('.rp-progress-val').textContent = lastCounts.progress;
     root.querySelector('.rp-overall-fill').style.width = `${tierTotal ? Math.round(tierUnlocked / tierTotal * 100) : 0}%`;
 
     lastReadySnapshot = snapshotReady();
@@ -1727,14 +1822,13 @@ const InspectionPanel = (() => {
     LightningDamageSystem.attachRepairUI(root, targetEntity, refresh);
 
     // Update progress bars + readouts in-place (no DOM recreation)
-    root.querySelectorAll('.rp-bar-row[data-type]').forEach(row => {
+    root.querySelectorAll('.rp-item.is-progress[data-type]').forEach(row => {
       const u = RESEARCH_UNLOCKS.find(u => u.type === row.dataset.type);
       if (!u) return;
-      const p   = _progressOf(u);
       const pct = Math.round(_fracOf(u) * 100);
       row.querySelector('.rp-bar-fill').style.width = `${pct}%`;
       row.querySelector('.rp-pct').textContent = `${pct}%`;
-      row.nextElementSibling.textContent = _progText(p);
+      row.querySelector('.rp-bar-label').textContent = _progText(_progressOf(u));
     });
 
     // Rebuild DOM only if ready-state actually changed (e.g. threshold just

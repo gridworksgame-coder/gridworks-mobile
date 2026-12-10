@@ -5356,8 +5356,18 @@
     border: 1px solid var(--rp-line);
   }
   .rp-emblem-icon { width: 30px; height: 30px; }
+  .rp-heading-col { flex: 1; min-width: 0; }
+  .rp-sub {
+    margin-top: 2px;
+    font-size: 10.5px;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rp-sub span { color: var(--text); font-weight: 600; }
   .rp-heading {
-    flex: 1;
     min-width: 0;
     display: flex;
     align-items: center;
@@ -5453,7 +5463,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .rp-stat-val.rp-count-val { color: var(--rp-hi); }
+  .rp-stat-val.rp-count-val, .rp-stat-val.rp-ready-val.has-ready { color: var(--rp-hi); }
   .rp-overall {
     margin-top: 9px;
     height: 4px;
@@ -5644,12 +5654,95 @@
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr);
     gap: 10px;
-    padding: 9px 8px;
+    padding: 7px 8px;
     border-radius: 10px;
     border: 1px solid transparent;
     transition: background 0.12s;
+    cursor: pointer;
+    outline: none;
   }
   .rp-item:hover { background: rgba(255,255,255,0.03); }
+  .rp-item.open { background: rgba(255,255,255,0.04); border-color: rgba(150,180,215,0.16); }
+  .rp-item:focus-visible { border-color: var(--rp-line); }
+  /* Compact by default: the description and numbers open on click */
+  .rp-more { display: none; margin-top: 4px; }
+  .rp-item.open .rp-more { display: block; }
+  .rp-chev {
+    flex: none;
+    font-size: 8px;
+    color: var(--text-dim);
+    transition: transform 0.15s;
+  }
+  .rp-item.open .rp-chev { transform: rotate(90deg); }
+  .rp-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .rp-chip {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(150,180,215,0.08);
+    border: 1px solid rgba(150,180,215,0.16);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .rp-chip.cat { color: var(--rp-hi); background: var(--rp-faint); border-color: var(--rp-line); }
+  .rp-ready-line { font-size: 10.5px; color: var(--rp-hi); }
+  .rp-item-header .rp-unlock-btn {
+    flex: none;
+    width: auto;
+    height: 24px;
+    margin: 0;
+    padding: 0 12px;
+    font-size: 10.5px;
+  }
+  .rp-cat.rp-fold { cursor: pointer; user-select: none; outline: none; }
+  .rp-cat.rp-fold:hover, .rp-cat.rp-fold:focus-visible { color: var(--text-hi); }
+  .rp-cat.rp-fold .rp-chev { display: inline-block; margin-left: 6px; }
+  .rp-cat.rp-fold.open .rp-chev { transform: rotate(90deg); }
+  /* Unlocked items: small tiles; a clicked tile's details open below them */
+  .rp-done {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 4px 4px 8px;
+  }
+  .rp-done-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 3px 6px;
+    border-radius: 8px;
+    background: rgba(61,220,132,0.05);
+    border: 1px solid rgba(61,220,132,0.16);
+    cursor: pointer;
+    outline: none;
+    min-width: 0;
+  }
+  .rp-done-tile:hover, .rp-done-tile:focus-visible { background: rgba(61,220,132,0.10); }
+  .rp-done-tile.open { border-color: rgba(61,220,132,0.5); background: rgba(61,220,132,0.12); }
+  .rp-done-tile .rp-icon { width: 30px; height: 30px; background: none; border: none; }
+  .rp-done-tile .rp-icon canvas { width: 26px; height: 26px; }
+  .rp-done-name {
+    font-size: 9.5px;
+    line-height: 1.2;
+    color: var(--text);
+    text-align: center;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+  }
+  .rp-done-detail {
+    margin: 0 4px 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(61,220,132,0.22);
+  }
+  .rp-done-detail .rp-item-name { display: block; margin-bottom: 5px; }
   .rp-item.is-ready { background: var(--rp-faint); border-color: var(--rp-line); margin: 2px 0; }
   .rp-icon {
     width: 36px; height: 36px;
@@ -5671,7 +5764,9 @@
   }
   .rp-item.is-progress .rp-icon canvas { filter: saturate(0.35) brightness(0.8); }
   .rp-item.is-ready .rp-icon { border-color: var(--rp-line); background: rgba(167,139,250,0.14); }
-  .rp-item-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .rp-item-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .rp-item-header .rp-item-name { flex: 1; }
+  .rp-item-main > .rp-bar { flex: none; margin-top: 2px; }
 
   .rp-item-header {
     display: flex;
@@ -7365,9 +7460,12 @@ window.addEventListener('pointerdown', e => {
     <div class="rp-tabs"><!-- MK1…MK5 station tabs, populated by JS --></div>
     <div class="rp-header">
       <div class="rp-emblem"><canvas class="rp-emblem-icon" width="72" height="72"></canvas></div>
-      <div class="rp-heading">
-        <span class="rp-title">Research Station</span>
-        <span class="rp-tier">MK1</span>
+      <div class="rp-heading-col">
+        <div class="rp-heading">
+          <span class="rp-title">Research Station</span>
+          <span class="rp-tier">MK1</span>
+        </div>
+        <div class="rp-sub">Upkeep <span class="rp-upkeep-val">$0/s</span> · Draw <span class="rp-draw-val">0 kW</span></div>
       </div>
       <span class="rp-status offline">Offline</span>
       <button class="rp-close" title="Close">✕</button>
@@ -7375,8 +7473,8 @@ window.addEventListener('pointerdown', e => {
     <div class="rp-summary">
       <div class="rp-stats">
         <div class="rp-stat"><span class="rp-stat-label">Researched</span><span class="rp-stat-val rp-count-val">0 / 0</span></div>
-        <div class="rp-stat"><span class="rp-stat-label">Upkeep</span><span class="rp-stat-val rp-upkeep-val">$0/s</span></div>
-        <div class="rp-stat"><span class="rp-stat-label">Draw</span><span class="rp-stat-val rp-draw-val">0 kW</span></div>
+        <div class="rp-stat"><span class="rp-stat-label">Ready</span><span class="rp-stat-val rp-ready-val">0</span></div>
+        <div class="rp-stat"><span class="rp-stat-label">In progress</span><span class="rp-stat-val rp-progress-val">0</span></div>
       </div>
       <div class="rp-overall"><div class="rp-overall-fill"></div></div>
     </div>
