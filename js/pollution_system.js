@@ -116,7 +116,7 @@ const PollutionSystem = (() => {
   // pointless. Rings that overlap stack on what is left: each takes
   // CAPTURE_SHARE of the remainder (50%, 75%, 87.5%...), so a second plant
   // over the same coal row still pays and capture never passes 100%.
-  const CAPTURE_RADIUS  = 5;      // cells (×CELL tiles)
+  const CAPTURE_RADIUS  = 10;     // cells (×CELL tiles): 80 tiles (was 40, 2026-12-10)
   const CAPTURE_RATE    = 0.035;  // fraction of local smog removed per second at the plant
   const CAPTURE_SHARE   = 0.5;    // share of each in-range plant's emissions it captures
   const T_PER_UNIT      = 0.5;    // tonnes CO₂ shown per unit captured

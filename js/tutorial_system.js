@@ -703,8 +703,8 @@ const TutorialSystem = (() => {
       trigger: () => T.CARBONCAPTURE && (Progression.isReady(T.CARBONCAPTURE) || Progression.isUnlocked(T.CARBONCAPTURE)),
       steps: [
         {
-          text: "You can now unlock the Carbon Capture Plant! While powered, it captures half the emissions of every polluting plant within 40 tiles.\n\nBuild it beside your dirtiest plants.",
-          more: "You can now unlock the Carbon Capture Plant (Research Station MK3)!\n\nIt\'s a building of its own. While powered it captures half the emissions of every polluting plant within 40 tiles, straight off the carbon tax (the approval hit goes too once the city is under its 12-unit allowance), and pulls smog from the air in that ring.\n\nBuild it beside your dirtiest plants: the placement ring shows its reach, and a second plant overlapping it takes half of what\'s left. It draws 120 kW plus upkeep. Pair it with scrubbers: they shrink each plant\'s output, and capture takes half the rest.",
+          text: "You can now unlock the Carbon Capture Plant! While powered, it captures half the emissions of every polluting plant within 80 tiles.\n\nBuild it beside your dirtiest plants.",
+          more: "You can now unlock the Carbon Capture Plant (Research Station MK3)!\n\nIt\'s a building of its own. While powered it captures half the emissions of every polluting plant within 80 tiles, straight off the carbon tax (the approval hit goes too once the city is under its 12-unit allowance), and pulls smog from the air in that ring.\n\nBuild it beside your dirtiest plants: the placement ring shows its reach, and a second plant overlapping it takes half of what\'s left. It draws 120 kW plus upkeep. Pair it with scrubbers: they shrink each plant\'s output, and capture takes half the rest.",
           subject: [T.CARBONCAPTURE],
           manual: true,
           highlight: T.CARBONCAPTURE,
