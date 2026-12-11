@@ -1390,7 +1390,7 @@ const ContractSites = (() => {
           { ind: 'supercon',      name: 'Magnet Works' },
           { ind: 'aicompute',     n: 2, names: ['Mission Compute', 'Guidance Compute'] },
           { sub: 'quantumx',      name: 'Quantum Labs' },
-          { ind: 'collider',      name: 'Beamline Ring' },
+          { ind: 'collider',      name: 'Hyperion Particle Collider' },
         ]),
         ...zone(98, 42, 70, [{ sub: 'coworking', n: 3 }, { sub: 'hotel', name: 'Crew Quarters' }, { ind: 'verticalfarm', name: 'Crew Greens' }, { sub: 'cafe', n: 3 }, { sub: 'radiology', name: 'Flight Medical' }, { t: T.HOUSE, n: 20 }]),
         at(T.LAMP, 111, 33), at(T.LAMP, 111, 41), at(T.LAMP, 135, 33), at(T.LAMP, 135, 41),
