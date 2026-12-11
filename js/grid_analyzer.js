@@ -447,7 +447,8 @@ const GridAnalyzer = (() => {
       ? `${Math.round(solar / rated * 100)}% of the rated generation here is solar, which makes nothing at night. Check the storage holds enough to carry the night.`
       : `${Math.round(solar / rated * 100)}% of the rated generation here is solar and there is no storage. Supply collapses at dusk: add a Substation or Battery Block, or a plant that runs at night.`);
     else if (rated > 0 && (solar + wind) / rated >= 0.7) add('info', `${Math.round((solar + wind) / rated * 100)}% of rated generation is wind and solar. A calm night gives almost nothing; storage or a fuelled plant covers it.`);
-    const biggest = srcs.filter(([k]) => k !== 'storage' && k !== 'congestion').sort((a, b) => b[1].w - a[1].w)[0];
+    if (srcs.some(([k, v]) => k === 'crewStarter' && v.w > 0.05)) add('warn', `Your crew's portable generator is covering a shortfall to get this plant started. It packs up once the plant carries the network on its own.`);
+    const biggest = srcs.filter(([k]) => k !== 'storage' && k !== 'congestion' && k !== 'crewStarter').sort((a, b) => b[1].w - a[1].w)[0];
     if (biggest && g > 0 && biggest[1].count === 1 && biggest[1].w / g >= 0.6 && c > 0.01)
       add('info', `One ${esc((EntityDefs[biggest[0]] || {}).label || biggest[0])} is giving ${Math.round(biggest[1].w / g * 100)}% of the supply. If it stops, so does most of this network.`);
 
@@ -626,7 +627,7 @@ const GridAnalyzer = (() => {
       genRows.push({ type, list, live, rated: r, down: list.length - ok });
     }
     genRows.sort((a, b) => b.live - a.live || b.rated - a.rated);
-    const extra = srcs.filter(([k]) => k === 'storage' || k === 'congestion');
+    const extra = srcs.filter(([k]) => k === 'storage' || k === 'congestion' || k === 'crewStarter');
     html += `<div class="ga-sec">${head('GENERATION', genRows.length ? 'click a row to find the next one' : '')}`;
     if (!genRows.length && !extra.length) html += `<div class="ga-note">No generators on this network.</div>`;
     for (const r of genRows) {
@@ -637,7 +638,7 @@ const GridAnalyzer = (() => {
           <b>${fp(r.live)} <i>/ ${fp(r.rated, 0)}</i></b></div>
         <div class="ga-item-bar">${meter(u, '#ffe080')}<em>${Math.round(u * 100)}% · ${g > 0 ? Math.round(Math.max(0, r.live) / g * 100) : 0}% of supply</em></div></div>`;
     }
-    for (const [k, v] of extra) html += row(k === 'storage' ? 'Storage discharge' : 'Lost to line congestion',
+    for (const [k, v] of extra) html += row(k === 'storage' ? 'Storage discharge' : k === 'crewStarter' ? "Crew's portable generator" : 'Lost to line congestion',
       `${v.w < 0 ? '−' : '+'}${fp(Math.abs(v.w))}`, v.w < 0 ? '#e05040' : '#f0c040');
     html += `</div>`;
 

@@ -1277,6 +1277,7 @@ const ContractSystem = (() => {
   function complete() {
     const job = currentJob();
     if (!job || job._wreck || !job.reqs.allPass()) return;
+    if (starterOut(job)) return;   // the crew's portable generator is still out (starterOn)
     if (job.crew) { settleCrew(job); return; }
     // Read what we need off the job before closeJob() drops it. Materials
     // were funded on acceptance; what is outstanding is the margin, which
@@ -2256,6 +2257,50 @@ const ContractSystem = (() => {
     return false;
   }
 
+  // ── The crew's portable starter ──────────────────────────────────
+  //
+  // Plenty of jobs need power before they can make any: a coal mine has to
+  // dig and an extractor pump before the generator burns, a pump jack and a
+  // refinery run before the fuel generator does. On site the player gets
+  // that going with something of their own and often takes it down again
+  // once the plant runs, so the build a crew repeats has no way to start.
+  // A crew brings a portable generator for that. Once the whole build is
+  // standing on the site, it covers whatever any network of the crew's own
+  // is short of (PowerNetwork step 3c'), and is packed up for good as soon
+  // as the plant has carried its networks alone for a little while, or once
+  // STARTER_HOURS have gone by, when the build is left to stand or fall on
+  // its own. The job cannot be signed off while it is still out, so it never
+  // passes a checklist for a plant that cannot run.
+  const STARTER_HOURS = 1;         // in-game hours the starter may run at most
+  const STARTER_QUIET = 0.1;       // in-game hours the plant must carry itself before it is packed up
+  function starterOn() {
+    const job = currentJob(), cr = job && job.crew;
+    return !!(cr && !job._wreck && !cr.starterDone && crewBuilt(job) && cr.onGrid >= cr.pieces.length);
+  }
+  function starterTick(w, dt) {
+    const job = currentJob(), cr = job && job.crew;
+    if (!cr || !(dt > 0)) return;
+    const hour = DayNight.secondsPerGameHour();
+    if (w > 0.5) {
+      if (!cr.starterRan) MessageLog.add(`${job.site.client} crew has a portable generator running to start the plant`, '#ffb060');
+      cr.starterRan = true;
+      cr.starterQuiet = 0;
+      cr.starterT = (cr.starterT || 0) + dt;
+      if (cr.starterT >= STARTER_HOURS * hour) {
+        cr.starterDone = true;
+        MessageLog.add(`${job.site.client} crew has packed up its portable generator: the plant could not carry the site on its own`, '#ff9060');
+      }
+    } else {
+      cr.starterQuiet = (cr.starterQuiet || 0) + dt;
+      if (cr.starterQuiet >= STARTER_QUIET * hour) {
+        cr.starterDone = true;
+        if (cr.starterRan) MessageLog.add(`${job.site.client} plant is running on its own; the crew has packed up its portable generator`, '#40d090');
+      }
+    }
+  }
+  // Whether the starter is still out (and so the job cannot be signed off).
+  const starterOut = job => !!(job && job.crew && job === currentJob() && starterOn());
+
   // What the crew has built that is not on the ground yet, as stand-ins for
   // the away model of the site (simulateSiteAway): they generate, draw and
   // store, so a hold is judged against the plant the crew has put up.
@@ -2352,6 +2397,9 @@ const ContractSystem = (() => {
       if (why === 'build')   return 'CREW FINISHED · reactor fuel held until the build is whole';
       return 'CREW FINISHED · reactor fuel held: its cooling is not running. Get the cooling towers powered and watered';
     }
+    if (starterOut(job)) return cr.starterRan
+      ? 'CREW FINISHED · portable generator running to start the plant'
+      : 'CREW FINISHED · checking the plant runs on its own';
     if (cr.broken) return 'CREW FINISHED · the build is not passing the checklist; it needs you on site';
     return atSite ? `CREW FINISHED · sign the job off once every line is ticked · ${pay}`
                   : `CREW FINISHED · waiting on the client's sign-off · ${pay}`;
@@ -2927,7 +2975,7 @@ const ContractSystem = (() => {
       results = results.map((r, i) => active.reqs.awayRow(i) || r);
     }
     results = limitFirst(results);
-    const done    = atSite && results.every(r => r.pass);
+    const done    = atSite && results.every(r => r.pass) && !starterOut(active);
     const site    = active.site;
     const passed  = results.filter(r => r.pass).length;
 
@@ -3741,5 +3789,6 @@ const ContractSystem = (() => {
     heldContractIds: () => new Set([...offers.map(o => o.contractId), ...jobs.map(j => j.contract.id)]),
     devPostOffer, devFindContract, devFillBoard, devClearOffers, devExpireOffers,
     tick, frameTick, renderOverlay, renderLabels, renderGrade, renderBanner,
+    starterOn, starterTick,
   };
 })();

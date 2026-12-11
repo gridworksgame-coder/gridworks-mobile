@@ -2054,6 +2054,11 @@ const PowerNetwork = (() => {
       const { sig: _relaySig, n: _relayCount } = _deadRelaySignature();
       const _components = _getComponents(_failSig, _failCount, _relaySig, _relayCount);
       PerfMonitor.record('PN: components', _components.length);
+      // A crew's portable starter (ContractSystem.starterOn): on a finished
+      // crew build it tops up any wired network of the crew's own until that
+      // network's plant can carry it alone. Off everywhere else.
+      const _starterOn = typeof ContractSystem !== 'undefined' && ContractSystem.starterOn ? ContractSystem.starterOn() : false;
+      let _starterW = 0;
       for (const component of _components) {
 
           // 3. Sum supply and demand; dynamic curves applied to consumers
@@ -2083,6 +2088,7 @@ const PowerNetwork = (() => {
           let _autoSwitches = null;   // Circuit Switch MK2s, for automatic load shedding (step 3d)
           let worstCongestion = 0;
           let _gridSrc = false;   // any working generator in this component (see _isGridSource)
+          let _crewNet = false;   // holds something not the client's (a crew starter may feed it)
           let _srcs = null;   // lazily created — most components generate nothing
           let _cons = null;
           let _consEntities = null;   // per-building detail for the consumption breakdown's drill-down
@@ -2142,6 +2148,7 @@ const PowerNetwork = (() => {
               return;
             }
             if (!_gridSrc && _isGridSource(e)) _gridSrc = true;
+            if (_starterOn && !e._clientOwned) _crewNet = true;
             // Storage knocked offline by lightning is out of the charge/
             // discharge loop until it is repaired. Without this a struck bank
             // refills from the next surplus while still visibly broken, which
@@ -2346,6 +2353,17 @@ const PowerNetwork = (() => {
             stDrain += sub.charge * (def.dischargeScale || 1);   // kW·s it can still deliver
           });
 
+          // 3c'. The crew's portable starter covers whatever generation and
+          // storage left short, so mines, pumps and cooling get the power to
+          // start the plant that will then carry them.
+          if (_crewNet && _hasWire && demand > 0 && supply < demand - 0.01) {
+            const _kick = demand - supply;
+            supply  += _kick;
+            surplus  = supply - demand;
+            _starterW += _kick;
+            _addSrc('crewStarter', _kick);
+          }
+
           // 3d. Automatic load shedding — Circuit Switch MK2s in auto mode.
           // Still short after storage means this network is about to go
           // dark: open just enough switches to cover the gap, and take their
@@ -2539,6 +2557,8 @@ const PowerNetwork = (() => {
 
           netId++;
       }
+      // dt here is the fixed real-time step; the crew's clock is sim time.
+      if (_starterOn) ContractSystem.starterTick(_starterW, dt * (typeof DevMode !== 'undefined' ? (DevMode.timeScale ?? 1) : 1));
 
       if (_checkGrid) { _syncBackupNotification(); _syncStrandedGenNotification(); }
       if (_checkGrid) {

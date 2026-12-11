@@ -625,6 +625,7 @@ function updateStats() {
     // network that contributes to the total gets its own section.
     const _labelFor = (key) => key === 'storage'    ? 'Storage Discharge'
                              : key === 'congestion' ? 'Cable Congestion Loss'
+                             : key === 'crewStarter' ? "Crew's Portable Generator"
                              : GEN_LABELS[key] || EntityDefs[key]?.label || key;
     const _byNetwork = new Map();  // networkId -> { label -> {w,count} }
     for (const _net of (s.genSources || [])) {
