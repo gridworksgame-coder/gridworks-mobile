@@ -561,13 +561,19 @@ const PropPeople = {
     }
     return Math.max(a, e._ppKeep);
   },
+  // Who the art's people are: hard hats and hi-vis at a works (an industrial
+  // building, or a commercial one that is really a plant), street clothes
+  // everywhere else. The foundry's yard hands were drawn as shoppers (Pierce,
+  // 2026-12-11). Read by _indPerson.
+  kind: 'walker',
   begin(e) {
-    const prev = [this.share, this._seed, this._n];
+    const prev = [this.share, this._seed, this._n, this.kind];
     this.share = this.shareFor(e);
     this._seed = (e.col || 0) * 7.13 + (e.row || 0) * 3.71; this._n = 0;
+    this.kind = e.type === T.INDUSTRIAL || e.isIndustrial ? 'worker' : 'walker';
     return prev;
   },
-  end(prev) { this.share = prev[0]; this._seed = prev[1]; this._n = prev[2]; },
+  end(prev) { this.share = prev[0]; this._seed = prev[1]; this._n = prev[2]; this.kind = prev[3]; },
   // Draw this figure? Asked once per person by the sprites' person helpers.
   ok() {
     if (this.share >= 1) return true;

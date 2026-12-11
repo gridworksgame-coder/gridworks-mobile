@@ -1861,11 +1861,24 @@ const ZoneLife = (() => {
   // further south still overhangs them.
   let _hold = false, _held = null, _heldI = 0, _heldBase = null, _heldT = 0, _heldDark = 0, _heldDetail = true;
   function holdFigures(on) { _hold = !!on; }
+  // The row a held figure is drawn after: the one its feet are on, except
+  // when that is inside a building's footprint. Someone on the far edge of a
+  // sidewalk can have their feet a few px into the lot behind it; drawn after
+  // that row they came out on top of the building, walking across its roof
+  // (Pierce, 2026-12-11: the ice rink). They're behind it, so they go down
+  // just before it and its art covers them.
+  function _heldRow(r) {
+    const row = Math.floor(r.y / TILE);
+    const e = GridManager.getEntity(Math.floor(r.x / TILE), row);
+    if (!e || e.type === T.WIRE || e.type === T.ROAD || GridManager.isVegetation(e)) return row;
+    if (!e.fromRequest && (e.width || 1) <= 1 && (e.height || 1) <= 1) return row;   // poles and other small kit
+    return Math.min(row, e.row - 1);
+  }
+  const _byRow = (p, q) => p.row - q.row || p.y - q.y || p.x - q.x;
   function drawHeldUpTo(ctx, row) {
     if (!_held || _heldI >= _held.length) return;
-    const lim = (row + 1) * TILE;
     let j = _heldI;
-    while (j < _held.length && _held[j].y < lim) j++;
+    while (j < _held.length && _held[j].row <= row) j++;
     if (j === _heldI) return;
     ctx.save();
     ctx.setTransform(_heldBase);
@@ -1877,7 +1890,7 @@ const ZoneLife = (() => {
     if (!_qn) return;
     const list = _q.slice(0, _qn).sort(_byFeet);
     _qn = 0;
-    if (_hold) { _held = list; _heldI = 0; _heldBase = base; _heldT = t; _heldDark = dark; _heldDetail = detail; return; }
+    if (_hold) { for (const r of list) r.row = _heldRow(r); list.sort(_byRow); _held = list; _heldI = 0; _heldBase = base; _heldT = t; _heldDark = dark; _heldDetail = detail; return; }
     _drawList(ctx, base, list, 0, list.length, t, dark, detail);
   }
 
@@ -2245,5 +2258,5 @@ const ZoneLife = (() => {
     people: () => (performance.now() - _peopleT < 250 ? _people : []),
     emergency: () => (performance.now() - _emergT < 250 ? _emerg : []),
     rain: () => _rain, cold: () => _cold, pool: _pool,
-    _dev: { drawPerson, drawSmallPerson, drawGroup: _drawGroup, drawMachine: _drawMachine, ZONES, setRain: (r) => { _rain = r; } } };
+    _dev: { drawPerson, drawSmallPerson, drawGroup: _drawGroup, drawMachine: _drawMachine, ZONES, setRain: (r) => { _rain = r; }, heldRow: _heldRow, held: () => _held } };
 })();
