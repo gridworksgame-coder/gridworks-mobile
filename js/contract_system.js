@@ -3461,35 +3461,62 @@ const ContractSystem = (() => {
     // marker fills.
     if (_stragglers.length) {
       const beat = 0.5 + 0.5 * Math.sin(t * 3.2);
+      // Pale amber on white snow has almost no contrast, so on a snowed-in
+      // site the ring and its ticks get a dark edge under them and the amber
+      // deepens toward orange, both in proportion to the cover. On grass
+      // (no snow) it looks as before.
+      const sn = Math.max(0, Math.min(1, snowCover));
+      const mix = (a, b) => Math.round(a + (b - a) * sn);
+      const ringRGB = `${mix(255, 255)},${mix(190, 120)},${mix(70, 20)}`;
+      const textRGB = `${mix(255, 255)},${mix(214, 150)},${mix(120, 40)}`;
+      const z = Camera.zoom;
       for (const e of _stragglers) {
         // A straggler can be removed or wired between refreshes.
         if (!e || e.powered) continue;
         const ex = e.col * TILE, ey = e.row * TILE;
         const ew = (e.width || 1) * TILE, eh = (e.height || 1) * TILE;
-        const pad = (3 + beat * 2) / Camera.zoom;
-
-        ctx.strokeStyle = `rgba(255,190,70,${0.55 + beat * 0.40})`;
-        ctx.lineWidth   = 2 / Camera.zoom;
-        ctx.setLineDash([6 / Camera.zoom, 4 / Camera.zoom]);
-        ctx.strokeRect(ex - pad, ey - pad, ew + pad * 2, eh + pad * 2);
-        ctx.setLineDash([]);
+        const pad = (3 + beat * 2) / z;
 
         // A tick down each side of the ring, so the eye catches it even
         // when the building itself is a single dim tile.
         const cxm = ex + ew / 2, cym = ey + eh / 2;
-        const reach = (14 + beat * 5) / Camera.zoom;
-        ctx.beginPath();
-        ctx.moveTo(cxm, ey - pad);            ctx.lineTo(cxm, ey - pad - reach);
-        ctx.moveTo(cxm, ey + eh + pad);       ctx.lineTo(cxm, ey + eh + pad + reach);
-        ctx.moveTo(ex - pad, cym);            ctx.lineTo(ex - pad - reach, cym);
-        ctx.moveTo(ex + ew + pad, cym);       ctx.lineTo(ex + ew + pad + reach, cym);
-        ctx.stroke();
+        const reach = (14 + beat * 5) / z;
+        const ticks = () => {
+          ctx.beginPath();
+          ctx.moveTo(cxm, ey - pad);            ctx.lineTo(cxm, ey - pad - reach);
+          ctx.moveTo(cxm, ey + eh + pad);       ctx.lineTo(cxm, ey + eh + pad + reach);
+          ctx.moveTo(ex - pad, cym);            ctx.lineTo(ex - pad - reach, cym);
+          ctx.moveTo(ex + ew + pad, cym);       ctx.lineTo(ex + ew + pad + reach, cym);
+          ctx.stroke();
+        };
 
-        if (Camera.zoom > 0.45) {
-          ctx.fillStyle = `rgba(255,214,120,${0.75 + beat * 0.25})`;
-          ctx.font = `${Math.max(8, 11 / Camera.zoom)}px monospace`;
+        if (sn > 0.05) {
+          // Solid dark edge under the dashed ring and the ticks.
+          ctx.strokeStyle = `rgba(28,14,4,${(0.75 * sn).toFixed(3)})`;
+          ctx.lineWidth   = 4.5 / z;
+          ctx.strokeRect(ex - pad, ey - pad, ew + pad * 2, eh + pad * 2);
+          ticks();
+        }
+
+        ctx.strokeStyle = `rgba(${ringRGB},${0.55 + beat * 0.40})`;
+        ctx.lineWidth   = (2 + sn) / z;
+        ctx.setLineDash([6 / z, 4 / z]);
+        ctx.strokeRect(ex - pad, ey - pad, ew + pad * 2, eh + pad * 2);
+        ctx.setLineDash([]);
+        ticks();
+
+        if (z > 0.45) {
+          ctx.font = `${sn > 0.05 ? 'bold ' : ''}${Math.max(8, 11 / z)}px monospace`;
           ctx.textAlign = 'center';
-          ctx.fillText('NO POWER', cxm, ey - pad - reach - 4 / Camera.zoom);
+          const ty = ey - pad - reach - 4 / z;
+          if (sn > 0.05) {
+            ctx.strokeStyle = `rgba(28,14,4,${(0.85 * sn).toFixed(3)})`;
+            ctx.lineWidth   = 3 / z;
+            ctx.lineJoin    = 'round';
+            ctx.strokeText('NO POWER', cxm, ty);
+          }
+          ctx.fillStyle = `rgba(${textRGB},${0.75 + beat * 0.25})`;
+          ctx.fillText('NO POWER', cxm, ty);
           ctx.textAlign = 'left';
         }
       }
