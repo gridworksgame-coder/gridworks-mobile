@@ -3,9 +3,15 @@
    The "big letters" moment for unlocking a Research Station tier
    (MK1–MK5), in the same cinematic language as FUSION ACHIEVED and the
    contract arrival card: letterbox bars, a mono eyebrow, a huge Orbitron
-   title that slams in. Each tier takes its station's own glow colour, reads
-   its spec sheet live from EntityDefs, and piles on more spectacle than the
-   one before (rings, light rays, sparks, screen shake).
+   title that slams in. Dressed as a grid-control event: the bars are live
+   busbars with current running along them, the city sits on a faint
+   schematic grid, arcs jump in from both edges and energise the title
+   (which flickers on like a lamp on a fresh feed), the MK1–MK5 track is a
+   bus with its breakers closing, the spec sheet is the station's rating
+   plate, and leaving trips the breaker. Each tier takes its station's own
+   glow colour, reads its spec sheet live from EntityDefs, and piles on more
+   spectacle than the one before (more arcs, re-strikes, light, sparks,
+   screen shake).
 
    Fired from Progression (MK1 auto-unlock, MK2–MK5 manualUnlock). Held
    until the player clicks / presses a key / hits Ⓐ; that first input is
@@ -23,6 +29,10 @@ const ResearchMilestone = (() => {
 
   const queue = [];
   let root = null, armedAt = 0, cv = null, g = null, raf = 0, sparks = [], t0 = 0, curTier = 0, glowRGB = '255,255,255';
+  // Arcs: jagged bolts from both screen edges into the title's sides,
+  // re-rolled every few frames while a strike window is open.
+  let arcFrom = 0, arcTo = 0, arcN = 0, arcs = [], arcRoll = 0, strikeTimer = 0;
+  let tgtX = 0, tgtY = 0, tgtW = 0, tgtH = 0;
 
   const _def = tier => (typeof EntityDefs !== 'undefined' && EntityDefs[TIERS[tier].type()]) || {};
   const _hex = h => { const n = parseInt(h.slice(1), 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; };
@@ -87,9 +97,8 @@ const ResearchMilestone = (() => {
     curTier = tier; glowRGB = _hex(glow);
 
     const specs = _specs(tier).map(([k, v, note], i) =>
-      `<div class="rm-spec" style="--i:${i}"><span class="rm-k">${k}</span><b class="rm-v">${v}</b><i class="rm-n">${note}</i></div>`).join('');
+      `<div class="rm-spec${k === 'RESEARCH RATE' ? ' rm-rate' : ''}" style="--i:${i}"><span class="rm-k">${k}</span><b class="rm-v">${v}</b><i class="rm-n">${note}</i></div>`).join('');
     const pips = [1, 2, 3, 4, 5].map(n => `<span class="rm-pip${n <= tier ? ' on' : ''}${n === tier ? ' cur' : ''}" style="--i:${n}">MK${n}</span>`).join('');
-    const rings = Array.from({ length: tier }, (_x, i) => `<i class="rm-ring" style="--d:${0.15 + i * 0.22}s"></i>`).join('');
 
     root = document.createElement('div');
     root.id = 'gw-rmile';
@@ -97,19 +106,18 @@ const ResearchMilestone = (() => {
     root.style.setProperty('--rm-c', glow);
     root.innerHTML =
       `<div class="rm-rays"></div>
-       <div class="rm-rings">${rings}</div>
        <canvas class="rm-fx"></canvas>
        <div class="rm-scan"></div>
-       <div class="rm-bar rm-top"><span>⚗ ${d.label || 'RESEARCH STATION MK' + tier}</span><span class="rm-r">ONLINE</span></div>
-       <div class="rm-bar rm-bot"><span>${t.sub}</span><span>TIER ${t.numeral} / V</span></div>
+       <div class="rm-bar rm-top"><span>⚡ ${d.label || 'RESEARCH STATION MK' + tier}</span><span class="rm-mid">LOAD +${formatPower(d.powerInput || 0)}</span><span class="rm-r">ENERGISED</span><i class="rm-bus"></i></div>
+       <div class="rm-bar rm-bot"><span>${t.sub}</span><span class="rm-mid">BREAKER MK${tier} · CLOSED</span><span>TIER ${t.numeral} / V</span><i class="rm-bus"></i></div>
        <div class="rm-flash"></div>
        <div class="rm-halo"></div>
        <div class="rm-title">
-         <div class="rm-eyebrow">${city.toUpperCase()}${city ? ' · ' : ''}RESEARCH DIVISION</div>
+         <div class="rm-eyebrow">${city.toUpperCase()}${city ? ' · ' : ''}GRID CONTROL · RESEARCH DIVISION</div>
          <div class="rm-big">MK${tier} RESEARCH</div>
          <div class="rm-sub">UNLOCKED</div>
          <div class="rm-pips">${pips}</div>
-         <div class="rm-specs">${specs}</div>
+         <div class="rm-specs"><div class="rm-plate">RATING PLATE · ${(d.label || 'RESEARCH STATION MK' + tier).toUpperCase()}</div>${specs}</div>
          ${_hasWarning(tier) ? _warning(tier) : ''}
          <div class="rm-go">${typeof GamepadInput !== 'undefined' && GamepadInput.connected ? 'PRESS Ⓐ TO CONTINUE' : 'CLICK TO CONTINUE'}</div>
        </div>`;
@@ -118,12 +126,15 @@ const ResearchMilestone = (() => {
     cv = root.querySelector('.rm-fx');
     g = cv.getContext('2d');
     _resize();
+    _arcsIn(tier);
     window.addEventListener('resize', _resize);
 
     // No unlock chime of its own: every tier from MK2 up lands through
     // Progression.manualUnlock, which has just played it, so MK3-MK5 heard
     // it twice.
     try { SFX.achievement?.(); } catch (_e) {}
+    // The feed closing onto the title: a relay clunk and the load spooling up.
+    setTimeout(() => { try { if (root) SFX.goodConnect?.(0.35); } catch (_e) {} }, 480);
     if (tier >= 4 && typeof Camera !== 'undefined' && Camera.shake) Camera.shake(tier === 5 ? 20 : 10);
 
     // Sparks: a burst on the slam, thicker with each tier (none for MK1/2).
@@ -136,7 +147,7 @@ const ResearchMilestone = (() => {
         sparks.push({ a, sp, life: 1 + Math.random() * 1.8, age: -0.35 - Math.random() * 0.05 });
       }
     }
-    if (sparks.length) raf = requestAnimationFrame(_frame);
+    if (!raf) raf = requestAnimationFrame(_frame);
 
     // Held until the player clicks (or presses a key); the first input is
     // swallowed so it doesn't also land on the world underneath. A card with
@@ -154,6 +165,82 @@ const ResearchMilestone = (() => {
     const dpr = Math.min(1, window.devicePixelRatio || 1);
     cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    _measure();
+  }
+
+  // Where the arcs land: the title's own box. It is mid-slam (scaled) when
+  // this runs, but a scale about its centre keeps the centre, and the
+  // offset sizes are the unscaled layout box.
+  function _measure() {
+    const big = root && root.querySelector('.rm-big');
+    if (!big) return;
+    const r = big.getBoundingClientRect();
+    tgtX = r.left + r.width / 2; tgtY = r.top + r.height / 2;
+    tgtW = big.offsetWidth; tgtH = big.offsetHeight;
+  }
+
+  // The opening strike lands with the slam; from MK3 up the title keeps
+  // crackling now and then (a short strike, timed out, so the canvas loop
+  // still stops between them).
+  function _arcsIn(tier) {
+    const now = performance.now();
+    arcN = [0, 1, 1, 2, 3, 4][tier] || 1;
+    arcFrom = now + 450; arcTo = now + 1500 + tier * 160;
+    arcs = []; arcRoll = 0;
+    clearTimeout(strikeTimer);
+    if (tier >= 3) {
+      const again = () => {
+        strikeTimer = setTimeout(() => {
+          if (!root || root.classList.contains('out')) return;
+          const t = performance.now();
+          arcFrom = t; arcTo = t + 180 + Math.random() * 160; arcRoll = 0;
+          try { SFX.spark?.(); } catch (_e) {}
+          if (!raf) raf = requestAnimationFrame(_frame);
+          again();
+        }, (tier === 5 ? 1600 : 2600) + Math.random() * 1800);
+      };
+      again();
+    }
+  }
+
+  // A bolt by midpoint displacement: mostly sideways travel, so the kinks
+  // are mostly vertical, halving each pass.
+  function _bolt(x0, y0, x1, y1) {
+    let pts = [x0, y0, x1, y1], d = Math.abs(x1 - x0) * 0.22;
+    for (let k = 0; k < 6; k++, d *= 0.55) {
+      const out = [pts[0], pts[1]];
+      for (let i = 2; i < pts.length; i += 2) {
+        const ax = pts[i - 2], ay = pts[i - 1], bx = pts[i], by = pts[i + 1];
+        out.push((ax + bx) / 2 + (Math.random() - 0.5) * d * 0.35, (ay + by) / 2 + (Math.random() - 0.5) * d, bx, by);
+      }
+      pts = out;
+    }
+    return pts;
+  }
+  function _rollArcs() {
+    arcs = [];
+    const spreadY = Math.min(innerHeight * 0.3, 260), gap = 10;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < arcN; i++) {
+        const x0 = side < 0 ? 0 : innerWidth, y0 = tgtY + (Math.random() - 0.5) * spreadY;
+        const x1 = tgtX + side * (tgtW / 2 + gap), y1 = tgtY + (Math.random() - 0.5) * tgtH * 0.6;
+        const pts = _bolt(x0, y0, x1, y1);
+        // A fork: a short limb off a random kink, heading back outward.
+        let fork = null;
+        if (Math.random() < 0.6) {
+          const j = 2 * (8 + Math.floor(Math.random() * (pts.length / 2 - 16)));
+          const fx = pts[j], fy = pts[j + 1];
+          fork = _bolt(fx, fy, fx + side * -(40 + Math.random() * 90), fy + (Math.random() - 0.5) * 120);
+        }
+        arcs.push({ pts, fork, a: 0.55 + Math.random() * 0.45 });
+      }
+    }
+  }
+  function _strokeBolt(pts, w, style) {
+    g.lineWidth = w; g.strokeStyle = style;
+    g.beginPath(); g.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+    g.stroke();
   }
 
   let last = 0;
@@ -163,7 +250,19 @@ const ResearchMilestone = (() => {
     g.clearRect(0, 0, innerWidth, innerHeight);
     const cx = innerWidth / 2, cy = innerHeight / 2;
     g.globalCompositeOperation = 'lighter';
-    let live = false;
+    let live = now < arcTo;
+    if (now >= arcFrom && now < arcTo) {
+      if (now >= arcRoll) { _rollArcs(); arcRoll = now + 45 + Math.random() * 50; }
+      const fade = Math.min(1, (arcTo - now) / 250);
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      for (const b of arcs) {
+        const a = b.a * fade * (0.7 + Math.random() * 0.3);
+        _strokeBolt(b.pts, 9, `rgba(${glowRGB},${a * 0.22})`);
+        _strokeBolt(b.pts, 3.5, `rgba(${glowRGB},${a * 0.7})`);
+        _strokeBolt(b.pts, 1.4, `rgba(255,255,255,${a})`);
+        if (b.fork) { _strokeBolt(b.fork, 3, `rgba(${glowRGB},${a * 0.5})`); _strokeBolt(b.fork, 1, `rgba(255,255,255,${a * 0.7})`); }
+      }
+    }
     for (const s of sparks) {
       s.age += dt;
       if (s.age <= s.life) live = true;
@@ -194,11 +293,13 @@ const ResearchMilestone = (() => {
     window.removeEventListener('mousedown', _onInput, true);
     window.removeEventListener('keydown', _onInput, true);
     r.classList.add('out');
-    // Exit shockwave: one last ring and a flash that the letters blow through.
-    r.insertAdjacentHTML('beforeend', '<i class="rm-ring rm-xring"></i><div class="rm-xflash"></div>');
+    // The breaker trips: the title browns out and collapses to a line, and
+    // the last of the charge snaps across the screen.
+    clearTimeout(strikeTimer); arcTo = 0;
+    r.insertAdjacentHTML('beforeend', '<div class="rm-xflash"></div>');
     try { SFX.click?.(); } catch (_e) {}
     setTimeout(() => {
-      cancelAnimationFrame(raf); last = 0;
+      cancelAnimationFrame(raf); raf = 0; last = 0;
       window.removeEventListener('resize', _resize);
       r.remove();
       if (root === r) root = null;
