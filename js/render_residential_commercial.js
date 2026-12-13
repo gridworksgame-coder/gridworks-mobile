@@ -11227,9 +11227,14 @@ function _parkArtTry(e, px, py, t) {
   if (!L || !base || !fn || !fn.ready()) return false;
   ctx.save(); ctx.translate(px, py); ctx.scale(kx, ky); ctx.translate(-px, -py);
   e.width = W; e.height = H;
-  try { fn.draw(e, px, py, t, L, base); _indWaterOver(e, px, py, key, L); _indTreesOver(e, px, py, key, L); } finally { ctx.restore(); e.width = fw; e.height = fh; }
+  _indLate.length = 0;
+  try { fn.draw(e, px, py, t, L, base); _indWaterOver(e, px, py, key, L); for (const f of _indLate) f(); _indTreesOver(e, px, py, key, L); } finally { _indLate.length = 0; ctx.restore(); e.width = fw; e.height = fh; }
   return true;
 }
+// What a park's live layer draws after the props laid back over its water
+// (_indWaterOver): someone sitting on a bench that stands over the pond's
+// edge, which that pass would otherwise lay back on top of them.
+const _indLate = [];
 const _parkHash = (e, k) => _cmFrac((e.col || 0) * 7.13 + (e.row || 0) * 3.71 + k * 1.37);
 // Fireflies over a patch after dark.
 function _parkFireflies(F, t, x0, x1, y0, y1, n) {
@@ -11250,7 +11255,7 @@ function _indSpkArt(e, px, py, t, L, base) {
   { const [cx, cy, rx, ry, z] = L.pond; _parkWater(F, cx, cy, rx, ry, z, t);
     const a = t * 0.25, dx = cx + Math.cos(a) * rx * 0.55, dy = cy + Math.sin(a) * ry * 0.5, [qx, qy] = P(dx, dy, z + 0.05);
     ctx.fillStyle = '#5a3a20'; ctx.beginPath(); ctx.ellipse(qx, qy, 0.16 * M, 0.09 * M, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#1e6a3a'; ctx.beginPath(); ctx.arc(qx + Math.cos(a + Math.PI / 2) * 0.12 * M, qy - 0.06 * M, 0.06 * M, 0, Math.PI * 2); ctx.fill(); }
-  if (day) { const [bx, by] = L.bench; _indPerson(F, bx + 0.25, by + 0.05, _IND_SHIRT[(_parkHash(e, 1) * 8) | 0], _IND_SKIN[(_parkHash(e, 2) * 6) | 0]);
+  if (day) { const [bx, by] = L.bench; _indLate.push(() => _indPerson(F, bx + 0.25, by - 0.3, _IND_SHIRT[(_parkHash(e, 1) * 8) | 0], _IND_SKIN[(_parkHash(e, 2) * 6) | 0], 0, true));   // seated on the bench (Pierce 2026-12-13: was standing behind it); after the water pass, which lays the bench back over the pond
     const pts = L.path, u = (t / 26) % 1, seg = u * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(seg)), f = seg - i, wx = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, wy = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f;
     _indPerson(F, wx, wy, _IND_SHIRT[(_parkHash(e, 3) * 8) | 0], _IND_SKIN[(_parkHash(e, 4) * 6) | 0], Math.abs(Math.sin(t * 6)) * 0.03);
     const [dx, dy] = P(wx + 0.4, wy - 0.1, 0.12); ctx.fillStyle = '#8a5a30'; ctx.beginPath(); ctx.ellipse(dx, dy, 0.18 * M, 0.08 * M, 0, 0, Math.PI * 2); ctx.fill(); }

@@ -227,6 +227,29 @@ const PowerNetwork = (() => {
     }
     return { near, inReach, span: d.hvSpan };
   }
+  // What a pole, tower or HV pylon put down at (col, row) would string a
+  // line to, for the placement preview: every pole, tower or pylon within
+  // its span (LINE_SPAN; hvSpan pylon to pylon), and the nearest of them,
+  // which the spanning tree always links. span: the reach to its own kind,
+  // drawn as the ring. ghost: the would-be entity, for its clamp points.
+  function linePreview(type, col, row) {
+    const d = EntityDefs[type]; if (!d) return { near: null, inReach: [], span: 0, ghost: null };
+    const g = { type, col, row, width: d.width || 1, height: d.height || 1 };
+    const c = _plCentre(g), hv = type === T.HVPYLON, hvSpan = (EntityDefs[T.HVPYLON] && EntityDefs[T.HVPYLON].hvSpan) || 40;
+    const span = hv ? hvSpan : type === T.POLE ? LINE_SPAN.pp : LINE_SPAN.tt;
+    const inReach = [], kinds = [T.POLE, T.POWERTOWER];
+    if (T.HVPYLON) kinds.push(T.HVPYLON);
+    let near = null, best = Infinity;
+    for (const k of kinds) for (const p of EntityRegistry.getByType(k)) {
+      const s = hv && p.type === T.HVPYLON ? hvSpan : _plSpan(g, p);
+      if (!s) continue;
+      const q = _plCentre(p), dist = Math.hypot(c.x - q.x, c.y - q.y);
+      if (dist > s) continue;
+      inReach.push(p);
+      if (dist < best) { best = dist; near = p; }
+    }
+    return { near, inReach, span, ghost: g };
+  }
   // Parks are decorative: powerInput 0, powerOutput 0. They must never join a
   // network at all — otherwise a park touching a wire pulls itself onto the
   // grid and reads as "powered", and any rule that later treats network
@@ -1842,6 +1865,7 @@ const PowerNetwork = (() => {
     hvLinks,
     lineLinks,
     hvPreview,
+    linePreview,
     // Escape hatch: drop the cached network components. The cache keys off
     // topology, wire-failure signature, and dead-relay signature; hops
     // recompute also clears it when outOfRange may have changed. Use this

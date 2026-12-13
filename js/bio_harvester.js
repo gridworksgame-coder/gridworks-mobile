@@ -886,15 +886,18 @@ const BioHarvester = (() => {
       try { out.disconnect(); if (pan) pan.disconnect(); } catch (_e) {}
     } };
   }
-  function _hear(e) {
+  // reach: tiles from the middle of the view at which it fades out.
+  function _hear(e, reach = 26) {
     const viewW = window.innerWidth / Camera.zoom;
     const vx = Camera.x + viewW / 2, vy = Camera.y + window.innerHeight / 2 / Camera.zoom;
     const [cx, cy] = centre(e);
     const d = Math.hypot(cx - vx, cy - vy) / TILE;
+    const vh = window.innerHeight / Camera.zoom;
+    const onScreen = cx > Camera.x - TILE && cx < Camera.x + viewW + TILE && cy > Camera.y - TILE && cy < Camera.y + vh + TILE;
     const ZMIN = 0.25 * Math.pow(1.12, 2), ZMAX = 3.0;
     const zoomT = Math.max(0, Math.min(1, (Camera.zoom - ZMIN) / (ZMAX - ZMIN)));
     const master = SFX.getVolume ? SFX.getVolume() : 1;
-    return { d, vol: Math.max(0, (1 - d / 26)) * (0.05 + zoomT * 0.2) * master, panX: Math.max(-0.7, Math.min(0.7, (cx - vx) / (viewW / 2) * 0.7)) };
+    return { d, onScreen, vol: Math.max(0, (1 - d / reach)) * (0.05 + zoomT * 0.2) * master, panX: Math.max(-0.7, Math.min(0.7, (cx - vx) / (viewW / 2) * 0.7)) };
   }
   function audioTick() {
     if (typeof SFX === 'undefined' || !SFX.context) return;
@@ -1032,7 +1035,12 @@ const BioHarvester = (() => {
   }
   function _sfx(kind, e) {
     if (typeof SFX === 'undefined' || !SFX.context) return;
-    const h = _hear(e); if (h.d > 26 || h.vol <= 0.001) return;
+    // Trees and bushes going down carry 40% less far than the machine, and
+    // not at all from off screen (Pierce, 2026-12-13: "it shouldn't be
+    // audible if its happening off screen").
+    const veg = kind === 'crash' || kind === 'bushcut' || kind === 'knock' || kind === 'crack' || kind === 'mulch';
+    const reach = veg ? 16 : 26;
+    const h = _hear(e, reach); if (h.d > reach || h.vol <= 0.001 || (veg && !h.onScreen)) return;
     const ctx = SFX.context(); if (!ctx) return;
     const now = ctx.currentTime, dest = SFX.bedsBus();
     const g = ctx.createGain(); g.connect(dest);

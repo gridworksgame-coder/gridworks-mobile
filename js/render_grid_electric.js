@@ -2518,27 +2518,33 @@ function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
   ctx.restore();
 }
 
-// Placing an HV pylon: its reach as a dashed ring, a faint line to every
-// pylon in reach and a solid one to the nearest (the one a new pylon is
-// sure to link to), or a note that this one starts a line of its own.
-function renderHVPlacement(col, row, t) {
-  if (typeof PowerNetwork === 'undefined' || !PowerNetwork.hvPreview) return;
-  const d = EntityDefs[T.HVPYLON], P = PowerNetwork.hvPreview(col, row);
-  const cx = (col + d.width / 2) * TILE, cy = (row + d.height / 2) * TILE, z = Camera.zoom;
+// Placing a pole, power tower or HV pylon (Pierce 2026-12-13: the ring
+// and line the pylon had, on all three, with a wire for the line): its
+// reach as a dashed ring, and the line it would string to everything in
+// reach drawn as real conductors, insulator to insulator and sagging like
+// a built span. The nearest (the link it is sure to make) solid, the
+// rest faint. A pylon with none in reach says it starts a
+// line of its own.
+function renderLinePlacement(type, col, row, t) {
+  if (typeof PowerNetwork === 'undefined' || !PowerNetwork.linePreview) return;
+  const P = PowerNetwork.linePreview(type, col, row), g = P.ghost;
+  if (!g) return;
+  const cx = (col + g.width / 2) * TILE, cy = (row + g.height / 2) * TILE, z = Camera.zoom;
   ctx.save();
   ctx.lineWidth = 1.5 / z; ctx.setLineDash([8 / z, 7 / z]); ctx.lineDashOffset = -t * 12 / z;
   ctx.strokeStyle = 'rgba(127,208,255,0.55)';
   ctx.beginPath(); ctx.arc(cx, cy, P.span * TILE, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = 'rgba(127,208,255,0.04)'; ctx.fill();
+  ctx.setLineDash([]); ctx.lineCap = 'round';
+  const TA = towerTips(g), gx = cx, gy = (row + g.height) * TILE;
   for (const p of P.inReach) {
-    const px = (p.col + p.width / 2) * TILE, py = (p.row + p.height / 2) * TILE, near = p === P.near;
-    ctx.setLineDash(near ? [] : [5 / z, 6 / z]);
-    ctx.strokeStyle = near ? 'rgba(150,230,255,0.9)' : 'rgba(127,208,255,0.35)';
-    ctx.lineWidth = (near ? 2.4 : 1.4) / z;
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+    const near = p === P.near, poles = (type === T.POLE) + (p.type === T.POLE);
+    const lw = type === T.HVPYLON || p.type === T.HVPYLON ? 1.15 : poles === 2 ? 0.7 : 0.85;
+    ctx.globalAlpha = near ? 0.95 : 0.4;
+    _drawOverheadSpan(TA, towerTips(p), [gx, gy, (p.col + (p.width || 1) / 2) * TILE, (p.row + (p.height || 1)) * TILE], 'live', t, lw, false);
   }
-  ctx.setLineDash([]);
-  if (!P.near && EntityRegistry.getByType(T.HVPYLON).size > 0) {
+  ctx.globalAlpha = 1;
+  if (type === T.HVPYLON && !P.near && EntityRegistry.getByType(T.HVPYLON).size > 0) {
     ctx.font = `bold ${Math.round(12 / z)}px sans-serif`; ctx.textAlign = 'center';
     ctx.lineWidth = 3 / z; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#ffd27a';
     const msg = `No pylon within ${P.span} tiles: this one starts a new line`;
@@ -2546,6 +2552,7 @@ function renderHVPlacement(col, row, t) {
   }
   ctx.restore();
 }
+function renderHVPlacement(col, row, t) { renderLinePlacement(T.HVPYLON, col, row, t); }
 
 // ── Monitoring Station MK2 (4×4) ─────────────────────────────────────────
 // The grid operations centre, authored natively at 160×160 units. A low

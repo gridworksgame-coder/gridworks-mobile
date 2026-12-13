@@ -185,7 +185,7 @@ const InspectionPanel = (() => {
         {
           type: T.URANIUMMINE,
           name: 'Uranium Mine',
-          desc: '4×5. $80,000, 25 kW draw, $25/s upkeep. Extracts uranium from deposits. Unlocks after discovering a uranium deposit.',
+          desc: '4×5. $175,000, 25 kW draw, $25/s upkeep. Extracts uranium from deposits. Unlocks after discovering a uranium deposit.',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
@@ -195,7 +195,7 @@ const InspectionPanel = (() => {
         {
           type: T.SULFURMINE,
           name: 'Sulfur Mine',
-          desc: '4×5. $80,000, 25 kW draw, $15/s upkeep. Extracts sulfur from deposits. Unlocks after discovering a sulfur deposit.',
+          desc: '4×5. $120,000, 25 kW draw, $15/s upkeep. Extracts sulfur from deposits. Unlocks after discovering a sulfur deposit.',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };

@@ -2056,19 +2056,27 @@ const WaterAudio = (() => {
       // Scan a box of tiles around the camera centre for the nearest
       // water tile — WaterSystem.isWater() is an O(1) Set lookup, so
       // a 41x41 box (radius 20) per tick is cheap.
+      // Water off screen is much quieter (Pierce, 2026-12-13: "water volume
+      // should be less audible when offscreen too"): under half as loud and
+      // gone OFF_FADE tiles past the edge of the view. On screen, as before.
+      const OFF_FADE = 6, OFF_GAIN = 0.45;
+      const hw = window.innerWidth / 2 / Camera.zoom / TILE, hh = window.innerHeight / 2 / Camera.zoom / TILE;
+      const RC = Math.min(HEAR_RADIUS, Math.ceil(hw) + OFF_FADE), RR = Math.min(HEAR_RADIUS, Math.ceil(hh) + OFF_FADE);
       const baseC = Math.floor(cx), baseR = Math.floor(cy);
-      let nearestDist = Infinity;
-      for (let dr = -HEAR_RADIUS; dr <= HEAR_RADIUS; dr++) {
+      let proximityT = 0;
+      for (let dr = -RR; dr <= RR; dr++) {
         const r = baseR + dr;
-        for (let dc = -HEAR_RADIUS; dc <= HEAR_RADIUS; dc++) {
+        for (let dc = -RC; dc <= RC; dc++) {
           const c = baseC + dc;
           if (!WaterSystem.isWater(c, r)) continue;
           const dist = Math.sqrt((c - cx) ** 2 + (r - cy) ** 2);
-          if (dist < nearestDist) nearestDist = dist;
+          if (dist >= HEAR_RADIUS) continue;
+          const out = Math.hypot(Math.max(0, Math.abs(c + 0.5 - cx) - hw), Math.max(0, Math.abs(r + 0.5 - cy) - hh));
+          const lv = (1 - dist / HEAR_RADIUS) * (out > 0 ? OFF_GAIN * Math.max(0, 1 - out / OFF_FADE) : 1);
+          if (lv > proximityT) proximityT = lv;
         }
       }
 
-      const proximityT = nearestDist < HEAR_RADIUS ? 1 - (nearestDist / HEAR_RADIUS) : 0;
       audio.setVolume(Math.max(0, Math.min(1.0, zoomT * proximityT * VOL_MAX)));
     }
   };

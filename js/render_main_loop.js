@@ -2992,7 +2992,7 @@ RenderSystem.render = function (t, inputState) {
           _drawRodZone({ col: _ga ? _ga.col : inputState.hoverCol, row: _ga ? _ga.row : inputState.hoverRow,
                          width: _d.width || 1, height: _d.height || 1 }, _d.protectRange ?? 7, t, null);
         }
-        if (inputState.selectedTool === T.HVPYLON && typeof renderHVPlacement === 'function') renderHVPlacement(inputState.hoverCol, inputState.hoverRow, t);
+        if ((_st === T.HVPYLON || _st === T.POLE || _st === T.POWERTOWER) && typeof renderLinePlacement === 'function') renderLinePlacement(_st, _ga ? _ga.col : inputState.hoverCol, _ga ? _ga.row : inputState.hoverRow, t);
         renderGhost(
           _ga ? _ga.col : inputState.hoverCol,
           _ga ? _ga.row : inputState.hoverRow,
