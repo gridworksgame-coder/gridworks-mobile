@@ -5,6 +5,58 @@
    vx/vy velocity, and angle (radians, 0=up). The grid col/row follows
    the world position each frame so the entity stays grid-aware.
    ═══════════════════════════════════════════════════════════════════ */
+// Sprite rects [x0, x1, y0, y1] in metres (nose +y) from scripts/render_trucks.py
+// ("blender stuff"/trk_layout.json; re-paste after a re-render).
+const TRUCK_ART_LAYOUT = {"trk_base": {"rect": [-1.3, 1.3, -3.35, 3.35]}, "trk_cab_w": {"rect": [-1.5, 1.5, 1.0, 3.4]}, "trk_cab_h": {"rect": [-1.5, 1.5, 1.0, 3.4]}, "trk_bed": {"rect": [-1.3, 1.3, -3.15, 1.75]}, "trk_load_ash_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_ash_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_ash_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_ash_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_coal_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_coal_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_coal_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_coal_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_uranium_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_uranium_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_uranium_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_uranium_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_sulfur_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_sulfur_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_sulfur_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_sulfur_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_lithium_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_lithium_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_lithium_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_lithium_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_compound_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_compound_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_compound_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_compound_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_pellets_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_pellets_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_pellets_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_pellets_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_rods_1": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_rods_2": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_rods_3": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_load_rods_4": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_drum": {"rect": [-0.6, 0.6, -0.6, 0.6]}, "trk_drumr": {"rect": [-0.6, 0.6, -0.6, 0.6]}, "trk_cask": {"rect": [-0.68, 0.68, -0.68, 0.68]}, "trk_tank": {"rect": [-1.15, 1.15, -3.0, 1.5]}, "trk_wheel_0": {"rect": [-0.5, 0.5, -0.68, 0.68]}, "trk_wheel_1": {"rect": [-0.5, 0.5, -0.68, 0.68]}, "trk_wheel_2": {"rect": [-0.5, 0.5, -0.68, 0.68]}, "trk_wheel_3": {"rect": [-0.5, 0.5, -0.68, 0.68]}, "trk_wheel_4": {"rect": [-0.5, 0.5, -0.68, 0.68]}, "trk_wheel_5": {"rect": [-0.5, 0.5, -0.68, 0.68]}};
+// A sprite's silhouette in black, made once per sprite (composited, never read
+// back, so it is safe under file://). Used for the trucks' cast shadows.
+const _trkSilCache = {};
+function _trkSilhouette(k, soft = false) {
+  const id = soft ? k + '~' : k;
+  if (_trkSilCache[id]) return _trkSilCache[id];
+  const im = typeof IndArt !== 'undefined' && IndArt.get('ind_' + k); if (!im) return null;
+  const c = document.createElement('canvas'); c.width = Math.max(1, im.width >> 1); c.height = Math.max(1, im.height >> 1);   // half size: it is blurred anyway
+  const g = c.getContext('2d');
+  if (soft) { const s = _trkSilhouette(k); if (!s) return null; g.filter = 'blur(3px)'; g.drawImage(s, 0, 0); return (_trkSilCache[id] = c); }
+  g.drawImage(im, 0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-in'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+  return (_trkSilCache[id] = c);
+}
+// Lit variants (scripts/render_trucks.py, <key>_l<i>: the part under a lower
+// sun from LIT_N bearings round it), as the Biofuel Harvester has them
+// (Pierce, 2026-12-13: "improve the trucks in a similar way to how the
+// harvester is built"). The two nearest the real light's bearing on the
+// turned truck, and the weight of the second, or null while they load.
+const TRK_LIT_N = 8;
+const TRK_LIT = new Set(['trk_base', 'trk_cab_w', 'trk_cab_h', 'trk_bed', 'trk_tank', 'trk_wheel_0', 'trk_wheel_1', 'trk_wheel_2', 'trk_wheel_3', 'trk_wheel_4', 'trk_wheel_5']);
+function _trkLitPair(k, a) {
+  if (!TRK_LIT.has(k) || typeof IndArt === 'undefined') return null;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const lx = -0.6 * ca - 0.8 * sa, ly = 0.6 * sa - 0.8 * ca;      // toward the light, in the truck's screen frame
+  let f = Math.atan2(-ly, lx) / (Math.PI * 2) * TRK_LIT_N;        // its bearing in the part's own (y-up) frame, in steps
+  f = ((f % TRK_LIT_N) + TRK_LIT_N) % TRK_LIT_N;
+  const i0 = Math.floor(f) % TRK_LIT_N, i1 = (i0 + 1) % TRK_LIT_N;
+  const A = IndArt.get(`ind_${k}_l${i0}`), B = IndArt.get(`ind_${k}_l${i1}`);
+  return A && B ? [A, B, f - Math.floor(f)] : null;
+}
+// A tyre sprite with a curve baked over it: dark where the tread turns
+// away top and bottom, a sheen across the crown (t0..t1: the tyre's span
+// down the image), so it reads round rather than as a flat strip.
+const _trkRound = new WeakMap();
+function _trkRounded(im, t0, t1) {
+  let c = _trkRound.get(im); if (c) return c;
+  c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const at = (u) => t0 + (t1 - t0) * u;
+  const gr = g.createLinearGradient(0, 0, 0, c.height);
+  gr.addColorStop(0, 'rgba(0,0,0,0.7)'); gr.addColorStop(at(0), 'rgba(0,0,0,0.7)');
+  gr.addColorStop(at(0.12), 'rgba(0,0,0,0.38)'); gr.addColorStop(at(0.3), 'rgba(0,0,0,0.08)');
+  gr.addColorStop(at(0.44), 'rgba(255,255,255,0.1)'); gr.addColorStop(at(0.56), 'rgba(255,255,255,0.1)');
+  gr.addColorStop(at(0.7), 'rgba(0,0,0,0.08)'); gr.addColorStop(at(0.88), 'rgba(0,0,0,0.38)');
+  gr.addColorStop(at(1), 'rgba(0,0,0,0.7)'); gr.addColorStop(1, 'rgba(0,0,0,0.7)');
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+  _trkRound.set(im, c); return c;
+}
 const TruckSystem = (() => {
   const SPEED        = 299;   // patrol-only top speed (was 352; -15%). truck_dispatch.js PATROL_SPEED_PX mirrors it
   const ACCEL        = 2400;
@@ -1708,6 +1760,27 @@ const TruckSystem = (() => {
       const lowFuel = e._fuel !== undefined && e._fuel / fuelCap < 0.2;
       const rr = (x, y, ww, hh2, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x, y, ww, hh2, r); ctx.fill(); };
       const disc = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill(); };
+      // Rendered in Blender (scripts/render_trucks.py, straight down, sun
+      // overhead): chassis, cab and tipper bed; the painted parts below are
+      // the fallback while they load (or with image fills off).
+      const TA = typeof TRUCK_ART_LAYOUT !== 'undefined' && typeof IndArt !== 'undefined' && !(typeof _imageFillsOff !== 'undefined' && _imageFillsOff) ? TRUCK_ART_LAYOUT : null;
+      const cabKey = e._hauler ? 'trk_cab_h' : 'trk_cab_w';
+      const art = !!TA && ['trk_base', 'trk_bed', cabKey].every(k => IndArt.get('ind_' + k));
+      // Cargo sprites: heaps at four fill stages, drums, casks, the tank.
+      const loadArt = (k) => !!TA[k] && !!IndArt.get('ind_' + k);
+      const heapKey = (k) => 'trk_load_' + k + '_' + Math.max(1, Math.min(4, Math.ceil(fill * 4)));
+      // The lit pair nearest the light's bearing where they are in, else the base sprite.
+      const spr = (k) => {
+        const [x0, x1, y0, y1] = TA[k].rect, X = P(x0 * 20), Y = P(-y1 * 20), W = P((x1 - x0) * 20), H = P((y1 - y0) * 20);
+        const lp = _trkLitPair(k, e._angle || 0);
+        if (!lp) { ctx.drawImage(IndArt.get('ind_' + k), X, Y, W, H); return false; }
+        const a0 = ctx.globalAlpha;
+        ctx.drawImage(lp[0], X, Y, W, H);
+        if (lp[2] > 0.01) { ctx.globalAlpha = a0 * lp[2]; ctx.drawImage(lp[1], X, Y, W, H); ctx.globalAlpha = a0; }
+        return true;
+      };
+      // Rendered tyres (trk_wheel_<phase>, six steps of one lug pitch).
+      const wheelArt = art && !!TA.trk_wheel_0 && !!IndArt.get('ind_trk_wheel_0');
 
       // Light from the screen's top-left, turned into the truck's own frame
       // (the truck rotates under it), so highlights and shadows stay put in
@@ -1758,7 +1831,36 @@ const TruckSystem = (() => {
       const pitch = e._visPitch || 0;
       const steerA = e._visSteer || 0;
       const odo = e._visOdo || 0;
-      {
+      if (art) {
+        // Cast from the sprites' own silhouettes, away from the sun, each part
+        // by its height (cab ~3.2 m, bed ~2 m, chassis ~1 m), two soft passes;
+        // it fades out after dark.
+        // Darker since 2026-12-13, with a soft far edge and a contact shadow
+        // tight under the chassis and each tyre, as the harvester has, so the
+        // truck stands on the road rather than floating over it.
+        const sa = 0.68 * (1 - Math.min(1, dark * 1.2));
+        if (sa > 0.01) {
+          ctx.save();
+          const cast = (k, len, a, soft = false, grow = 1, ox = 0, oy = 0) => {
+            const sil = _trkSilhouette(k, soft); if (!sil) return;
+            const [x0, x1, y0, y1] = TA[k].rect, W = P((x1 - x0) * 20), H = P((y1 - y0) * 20), gx = W * (grow - 1) / 2, gy = H * (grow - 1) / 2;
+            ctx.globalAlpha = a;
+            ctx.drawImage(sil, ox + P(x0 * 20) - lx * P(len) - P(0.8) * lean - gx, oy + P(-y1 * 20) - ly * P(len) - P(0.8) * pitch - gy, W + 2 * gx, H + 2 * gy);
+          };
+          for (const [k, len] of [['trk_base', 12], ['trk_bed', 26], [cabKey, 40]]) {   // ~13 px a metre of height, as the harvester's
+            cast(k, len * 1.15, sa * 0.45, true);
+            cast(k, len, sa * 0.55);
+            cast(k, len * 0.6, sa * 0.5);
+          }
+          cast('trk_base', 3, sa * 0.9, true, 1.06);
+          if (wheelArt) for (const ty of [14, 78, 92, 106]) for (const sx of [-1, 1]) {
+            const ox = sx * P(17.9), oy = -hh + P(ty + 5);
+            cast('trk_wheel_0', 6, sa * 0.6, false, 1, ox, oy);
+            cast('trk_wheel_0', 1.5, sa * 0.8, true, 1.12, ox, oy);
+          }
+          ctx.restore();
+        }
+      } else {
         const sx = -lx * P(7) - P(0.8) * lean, sy = -ly * P(7) - P(0.8) * pitch;
         ctx.fillStyle = 'rgba(0,0,0,0.13)';
         ctx.beginPath(); ctx.roundRect(-hw + sx - P(1.5), -hh + sy - P(1), w + P(3), h + P(2), P(8)); ctx.fill();
@@ -1776,20 +1878,25 @@ const TruckSystem = (() => {
       {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const reach = P(34 + 40 * dark);
+        // A soft pool on the road ahead of each lamp (2026-11-28, Pierce: the
+        // lights looked unnatural as hard wedges): an ellipse stretched along
+        // the beam, brightest just ahead of the lamp and fading with no edge,
+        // toed out a touch; plus a small bloom at the lamp itself.
+        const reach = P(40 + 46 * dark);
         for (const sx of [-1, 1]) {
-          const ox = sx * P(11), oy = -hh + P(3);
-          const g = ctx.createRadialGradient(ox, oy, P(1), ox, oy, reach);
-          g.addColorStop(0,    `rgba(255,236,190,${(0.55 * beamStrength).toFixed(3)})`);
-          g.addColorStop(0.35, `rgba(255,220,160,${(0.26 * beamStrength).toFixed(3)})`);
-          g.addColorStop(0.75, `rgba(255,200,130,${(0.08 * beamStrength).toFixed(3)})`);
-          g.addColorStop(1,    'rgba(0,0,0,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.moveTo(ox - sx*P(1.5), oy);
-          ctx.lineTo(ox + sx*P(3) - P(15) - reach*0.12, oy - reach);
-          ctx.lineTo(ox + sx*P(3) + P(15) + reach*0.12, oy - reach);
-          ctx.closePath(); ctx.fill();
+          const ox = sx * P(art ? 13 : 11), oy = -hh + P(2);
+          ctx.save();
+          ctx.translate(ox + sx * P(2), oy - reach * 0.48); ctx.rotate(sx * 0.07); ctx.scale(0.4, 1);
+          const R = reach * 0.6, g = ctx.createRadialGradient(0, reach * 0.36, 0, 0, 0, R);
+          g.addColorStop(0,    `rgba(255,238,200,${(0.62 * beamStrength).toFixed(3)})`);
+          g.addColorStop(0.35, `rgba(255,226,176,${(0.3 * beamStrength).toFixed(3)})`);
+          g.addColorStop(0.7,  `rgba(255,210,150,${(0.09 * beamStrength).toFixed(3)})`);
+          g.addColorStop(1,    'rgba(255,200,140,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+          const b = ctx.createRadialGradient(ox, oy, 0, ox, oy, P(7));
+          b.addColorStop(0, `rgba(255,246,214,${(0.75 * beamStrength).toFixed(3)})`); b.addColorStop(1, 'rgba(255,240,200,0)');
+          ctx.fillStyle = b; ctx.beginPath(); ctx.arc(ox, oy, P(7), 0, Math.PI * 2); ctx.fill();
         }
         ctx.restore();
       }
@@ -1798,7 +1905,27 @@ const TruckSystem = (() => {
       // Treads scroll with distance rolled; the steer axle turns with the
       // wheel angle the truck's actual path implies.
       const treadOff = ((-odo % 2) + 2) % 2;
+      // The rendered tyre: the lit pair for its phase (the tread turning as
+      // the truck rolls, one 2.6 px lug pitch over the six phases), with the
+      // curve baked over it.
+      const wph = ((Math.floor(-odo / 2.6 * 6) % 6) + 6) % 6, wk = 'trk_wheel_' + wph;
+      const tyreArt = (y, steer) => {
+        const [x0, x1, y0, y1] = TA[wk].rect, t0 = (y1 - 0.33) / (y1 - y0), t1 = (y1 + 0.33) / (y1 - y0);
+        const lp = _trkLitPair(wk, (e._angle || 0) + (steer || 0)), base = IndArt.get('ind_' + wk);
+        for (const sx of [-1, 1]) {
+          ctx.save();
+          ctx.translate(sx * P(17.9), y + P(5));
+          if (steer) ctx.rotate(steer);
+          const X = P(x0 * 20), Y = P(-y1 * 20), W = P((x1 - x0) * 20), H = P((y1 - y0) * 20);
+          if (lp) {
+            ctx.drawImage(_trkRounded(lp[0], t0, t1), X, Y, W, H);
+            if (lp[2] > 0.01) { ctx.globalAlpha = lp[2]; ctx.drawImage(_trkRounded(lp[1], t0, t1), X, Y, W, H); }
+          } else if (base) ctx.drawImage(_trkRounded(base, t0, t1), X, Y, W, H);
+          ctx.restore();
+        }
+      };
       const tyre = (y, steer) => {
+        if (wheelArt && TA[wk] && IndArt.get('ind_' + wk)) { tyreArt(y, steer); return; }
         for (const sx of [-1, 1]) {
           const x = sx > 0 ? hw - P(4.6) : -hw - P(0.4);
           if (steer) {
@@ -1836,8 +1963,9 @@ const TruckSystem = (() => {
       ctx.translate(-P(2.1) * lean + shakeX, -P(1.9) * pitch + shakeY);   // +lean = turning right, +pitch = braking
 
       // ── Chassis rails and side fuel tanks ───────────────────────────
-      rr(-P(9), -hh + P(30), P(18), P(86), P(2), '#26221e');
-      for (const sx of [-1, 1]) {
+      if (art) spr('trk_base');
+      else rr(-P(9), -hh + P(30), P(18), P(86), P(2), '#26221e');
+      if (!art) for (const sx of [-1, 1]) {
         const x = sx > 0 ? hw - P(8) : -hw + P(1.5);
         const g = ctx.createLinearGradient(0, -hh + P(34), 0, -hh + P(46));
         g.addColorStop(0, '#7a7e82'); g.addColorStop(0.45, '#dfe3e6'); g.addColorStop(1, '#6a6e72');
@@ -1849,6 +1977,10 @@ const TruckSystem = (() => {
       // On its own mounts, so it moves a little further than the bed does.
       ctx.save();
       ctx.translate(-P(0.8) * lean, -P(0.7) * pitch);
+      if (art) {
+        if (!spr(cabKey)) shade(-hw + P(2.5), -hh + P(3.5), w - P(5), P(27), [P(7), P(7), P(3), P(3)], 0.16, 0.26);   // the turning light (the lit sprites have their own)
+      }
+      if (!art) {
       // bumper
       rr(-hw + P(2), -hh + P(0.5), w - P(4), P(4), P(2), '#2a2a2c');
       rr(-hw + P(3), -hh + P(1.2), w - P(6), P(1.2), P(0.6), '#8a8e92');
@@ -1865,9 +1997,12 @@ const TruckSystem = (() => {
       rr(-P(8), -hh + P(4), P(16), P(4.2), P(1), '#c8ccd0');
       ctx.fillStyle = '#3a3c40';
       for (let k = -6.5; k < 7; k += 2.2) ctx.fillRect(P(k), -hh + P(4.6), P(1.1), P(3));
+      }
       const lampC = beams ? '#fff6c8' : '#d8dcc8';
-      rr(-hw + P(3.5), -hh + P(4), P(5.5), P(3.4), P(1.2), lampC);
-      rr(hw - P(9), -hh + P(4), P(5.5), P(3.4), P(1.2), lampC);
+      if (!art || beams) {
+        rr(art ? -hw + P(1.5) : -hw + P(3.5), -hh + P(art ? 1.2 : 4), P(art ? 4.5 : 5.5), P(art ? 2.2 : 3.4), P(1.2), lampC);
+        rr(art ? hw - P(6) : hw - P(9), -hh + P(art ? 1.2 : 4), P(art ? 4.5 : 5.5), P(art ? 2.2 : 3.4), P(1.2), lampC);
+      }
       // turn signals
       const reversing = (e._recoverTimer || 0) > 0 || (driven && (e._fwdSpeed || 0) < -5);
       const flash = (t % 0.7) < 0.38;
@@ -1878,7 +2013,7 @@ const TruckSystem = (() => {
         disc(sx * (hw - P(4.5)), -hh + P(9.5), lit(sx) ? P(1.3) : P(0.9), lit(sx) ? '#ffd060' : '#e8a030');
       }
       // windscreen, split, with wipers and glare
-      {
+      if (!art) {
         const g = ctx.createLinearGradient(0, -hh + P(10.5), 0, -hh + P(17));
         if (dark > 0.4) { g.addColorStop(0, '#2a3a4c'); g.addColorStop(1, '#10161e'); }
         else { g.addColorStop(0, '#d4ecf8'); g.addColorStop(0.45, '#8fc0dc'); g.addColorStop(1, '#4a7a98'); }
@@ -1886,6 +2021,7 @@ const TruckSystem = (() => {
         ctx.beginPath(); ctx.roundRect(-hw + P(5), -hh + P(10.5), w - P(10), P(6.5), P(2)); ctx.fill();
         bevel(-hw + P(5), -hh + P(10.5), w - P(10), P(6.5), P(2), 0.7, P(0.7), P(1.2));
       }
+      if (!art) {
       ctx.fillStyle = CAB_S; ctx.fillRect(-P(0.5), -hh + P(10.5), P(1), P(6.5));
       ctx.strokeStyle = '#1c1c1e'; ctx.lineWidth = P(0.5);
       ctx.beginPath(); ctx.moveTo(-P(10), -hh + P(16.5)); ctx.lineTo(-P(4), -hh + P(12)); ctx.moveTo(P(2), -hh + P(16.5)); ctx.lineTo(P(8), -hh + P(12)); ctx.stroke();
@@ -1901,7 +2037,8 @@ const TruckSystem = (() => {
       ctx.beginPath(); ctx.ellipse(lx * P(7), -hh + P(24.2) + ly * P(2.5), P(6), P(1.6), 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
       ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(-hw + P(5), -hh + P(24), w - P(10), P(0.6));
-      for (const mx of [-6, -2, 2, 6]) disc(P(mx), -hh + P(18.1), P(0.7), dark > 0.35 ? '#ffb040' : '#c8902c');
+      }
+      if (!art || dark > 0.35) for (const mx of [-6, -2, 2, 6]) disc(P(mx), -hh + P(art ? 9.6 : 18.1), P(0.7), dark > 0.35 ? '#ffb040' : '#c8902c');
       // amber beacon: spins while working
       if (busy) {
         const a = t * 7;
@@ -1915,13 +2052,13 @@ const TruckSystem = (() => {
       // low-fuel lamp
       if (lowFuel) disc(-hw + P(8), -hh + P(26.5), P(1.2), Math.sin(t*8) > 0 ? '#ff3020' : '#5a1a14');
       // mirrors on arms
-      for (const sx of [-1, 1]) {
+      if (!art) for (const sx of [-1, 1]) {
         ctx.strokeStyle = '#1c1c1e'; ctx.lineWidth = P(0.7);
         ctx.beginPath(); ctx.moveTo(sx*(hw - P(3)), -hh + P(12)); ctx.lineTo(sx*(hw + P(2)), -hh + P(13)); ctx.stroke();
         rr(sx > 0 ? hw + P(1) : -hw - P(3.4), -hh + P(11.5), P(2.4), P(4.5), P(0.8), '#2a2a2c');
       }
       // chrome exhaust stacks behind the cab
-      for (const sx of [-1, 1]) {
+      if (!art) for (const sx of [-1, 1]) {
         const x = sx*(hw - P(5));
         disc(x, -hh + P(31.5), P(2.1), '#b8bcc0');
         disc(x, -hh + P(31.5), P(1.1), '#2a2a2c');
@@ -1935,6 +2072,9 @@ const TruckSystem = (() => {
       // hydraulic ram between cab and bed (extends while unloading)
       const ram = e._haulState === 'unloading' ? P(1.5) + P(1.5)*Math.sin(t*3) : 0;
       rr(-P(2), -hh + P(31) - ram, P(4), P(5) + ram, P(1), '#5a5e62');
+      if (art) {
+        if (!spr('trk_bed')) shade(bx, by, bw, bh, P(3), 0.14, 0.24);   // the turning light (the lit sprites have their own)
+      } else {
       // steel body with a darker floor inside
       rr(bx, by, bw, bh, P(3), '#6e7478');
       shade(bx, by, bw, bh, P(3), 0.2, 0.3);
@@ -1946,6 +2086,7 @@ const TruckSystem = (() => {
       ctx.fillStyle = 'rgba(255,255,255,0.06)';
       for (let k = 1; k < 8; k++) ctx.fillRect(bx + P(2.5), by + k*P(10) + P(0.8), bw - P(5), P(0.5));
       sunken(bx + P(2.5), by + P(2.5), bw - P(5), bh - P(5), P(2));
+      }
 
       // load, by what it is
       const inner = { x: bx + P(3.5), y: by + P(3.5), w: bw - P(7), h: bh - P(7) };
@@ -1960,7 +2101,14 @@ const TruckSystem = (() => {
         const ORE = { coal: ['#151517', '#3c3c42'], uranium: ['#2e4a22', '#7ab84a'], sulfur: ['#8a7414', '#f0d840'], lithium: ['#6a7a88', '#d4e0ea'],
                       compound: ['#6a5a84', '#d8c8f4'], rods: ['#2a3a2c', '#8ad890'], pellets: ['#4a2c5a', '#cc94ec'] };
         rr(bx, by, P(2.4), bh, P(1), CAB); rr(bx + bw - P(2.4), by, P(2.4), bh, P(1), CAB);   // painted side rails
-        if (ck && fill > 0.01 && LIQ[ck]) {
+        if (ck && fill > 0.01 && LIQ[ck] && art && loadArt('trk_tank')) {
+          spr('trk_tank');
+          const sx0 = inner.x + P(3), sy0 = inner.y + P(8), sh = inner.h - P(16);          // sight glass, to the real level
+          rr(sx0, sy0, P(2.6), sh, P(1.2), '#12161a');
+          rr(sx0 + P(0.5), sy0 + sh * (1 - fill), P(1.6), sh * fill, P(0.8), LIQ[ck]);
+        } else if (ck && fill > 0.01 && !LIQ[ck] && art && loadArt(heapKey(ck))) {
+          spr(heapKey(ck));
+        } else if (ck && fill > 0.01 && LIQ[ck]) {
           const g = ctx.createLinearGradient(inner.x, 0, inner.x + inner.w, 0);
           g.addColorStop(0, '#5e6874'); g.addColorStop(0.45, '#e6ecf0'); g.addColorStop(1, '#5a646e');
           ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(inner.x, inner.y, inner.w, inner.h, P(8)); ctx.fill();
@@ -1998,7 +2146,9 @@ const TruckSystem = (() => {
           }
         }
       } else if (kind && fill > 0.01) {
-        if (kind === 'ash') {
+        if (kind === 'ash' && art && loadArt(heapKey('ash'))) {
+          spr(heapKey('ash'));
+        } else if (kind === 'ash') {
           // a heap that fills from the back of the bed forward
           const len = inner.h * (0.25 + 0.75*fill);
           const top = inner.y + inner.h - len;
@@ -2029,6 +2179,12 @@ const TruckSystem = (() => {
             const row = rows - 1 - Math.floor(i / 2), col = i % 2;
             const cx = inner.x + inner.w*(col ? 0.72 : 0.28), cy = inner.y + step*(row + 0.5);
             disc(cx + P(0.8), cy + P(1), r, 'rgba(0,0,0,0.35)');
+            const dk = kind === 'oil' ? (i % 3 === 2 ? 'trk_drumr' : 'trk_drum') : 'trk_cask';
+            if (art && loadArt(dk)) {                      // rendered drum / cask, its own sprite per slot
+              const [x0, x1, y0, y1] = TA[dk].rect, s = r / P((dk === 'trk_cask' ? 0.33 : 0.26) * 20);   // modelled radii
+              ctx.drawImage(IndArt.get('ind_' + dk), cx + P(x0 * 20) * s, cy + P(-y1 * 20) * s, P((x1 - x0) * 20) * s, P((y1 - y0) * 20) * s);
+              continue;
+            }
             if (kind === 'oil') {
               disc(cx, cy, r, (i % 3 === 2) ? '#8a2a20' : '#1e2024');
               ctx.strokeStyle = '#8a8e92'; ctx.lineWidth = P(0.6);
@@ -2057,7 +2213,7 @@ const TruckSystem = (() => {
         ctx.restore();
       }
       // tailgate hinge rail, and the label of what it's hauling
-      rr(bx, by + bh - P(3), bw, P(3), P(1), '#565c60');
+      if (!art) rr(bx, by + bh - P(3), bw, P(3), P(1), '#565c60');
       if (kind && fill > 0.01 && z > 0.6) {
         ctx.fillStyle = kind === 'nuclear' ? '#e0b820' : kind === 'oil' ? '#c84a30' : '#b8b4ac';
         ctx.beginPath(); ctx.moveTo(-hw + P(4), by + P(6)); ctx.lineTo(-hw + P(7), by + P(3)); ctx.lineTo(-hw + P(10), by + P(6)); ctx.lineTo(-hw + P(7), by + P(9)); ctx.closePath(); ctx.fill();   // hazard diamond
@@ -2065,6 +2221,7 @@ const TruckSystem = (() => {
 
       // ── Rear: hazard bumper, plate, lamps ───────────────────────────
       const bumpY = hh - P(4.5);
+      if (!art) {
       rr(-hw + P(2), bumpY, w - P(4), P(4.5), P(2), '#1c1712');
       ctx.save();
       ctx.beginPath(); ctx.roundRect(-hw + P(2), bumpY, w - P(4), P(4.5), P(2)); ctx.clip();
@@ -2075,6 +2232,7 @@ const TruckSystem = (() => {
       ctx.restore();
       bevel(-hw + P(2), bumpY, w - P(4), P(4.5), P(2), 0.8, P(0.8), P(1.2));
       rr(-P(3.5), hh - P(3.6), P(7), P(2.8), P(0.6), '#d8d2c0');
+      }
       const braking = !!e._truckYielding || (!!e._braking && (driven || !!e._patrolling));
       for (const sx of [-1, 1]) {
         const x = sx > 0 ? hw - P(5.5) : -hw + P(2.5);
