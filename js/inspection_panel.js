@@ -289,11 +289,11 @@ const InspectionPanel = (() => {
         {
           type: T.PUMPJACK2,
           name: 'Pump Jack MK2',
-          desc: '4×4, centred on an oil deposit. Pumps 30% more crude than the MK1 (drawing the deposit down 30% faster). Unlocks with Research MK3 once an oil deposit has been pumped dry.',
+          desc: '4×4, centred on an oil deposit. Pumps 30% more crude than the MK1 (drawing the deposit down 30% faster). Unlocks at 200,000 fuel oil burned in Fuel Generators (Research MK3 required).',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
-            return { current: OilSystem.hasExhaustedDeposit() ? 1 : 0, target: 1, unit: 'oil deposit pumped dry' };
+            return { current: Math.min(Math.floor(OilSystem.getTotalFuelBurned?.() || 0), PUMPJACK2_FUEL_BURNED), target: PUMPJACK2_FUEL_BURNED, unit: 'fuel oil burned' };
           },
         },
         {

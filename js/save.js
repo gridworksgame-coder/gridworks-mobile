@@ -1492,6 +1492,7 @@ const SaveSystem = (() => {
         lightning:            (typeof LightningDamageSystem !== 'undefined' ? LightningDamageSystem.getState() : null),
         totalCrudeProduced:   OilSystem.getTotalCrude(),
         totalFuelOilProduced: OilSystem.getTotalFuelOil(),
+        totalFuelBurned:      OilSystem.getTotalFuelBurned(),
         totalLpgProduced:     OilSystem.getTotalLpg(),
         totalLpgFlared:       OilSystem.getTotalLpgFlared(),
         oilDepositExhausted:  OilSystem.hasExhaustedDeposit(),
@@ -1976,6 +1977,7 @@ const SaveSystem = (() => {
       if (typeof LightningDamageSystem !== 'undefined') LightningDamageSystem.loadState(data.progression.lightning);
       OilSystem.loadTotalCrude(data.progression.totalCrudeProduced);
       OilSystem.loadTotalFuelOil(data.progression.totalFuelOilProduced);
+      OilSystem.loadTotalFuelBurned(data.progression.totalFuelBurned);
       OilSystem.loadTotalLpg(data.progression.totalLpgProduced || 0);
       OilSystem.loadTotalLpgFlared(data.progression.totalLpgFlared || 0);
       OilSystem.loadDepositExhausted(data.progression.oilDepositExhausted);

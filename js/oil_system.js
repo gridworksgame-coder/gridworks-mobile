@@ -80,6 +80,7 @@ const OilSystem = (() => {
   let oilScans = 0;
   let totalCrudeProduced = 0;
   let totalFuelOilProduced = 0;
+  let totalFuelBurned = 0;        // fuel oil burned by Fuel Generators, all time (unlocks the Pump Jack MK2)
   let totalLpgProduced = 0;   // every unit of LPG made, recovered or flared
   let totalLpgFlared   = 0;
 
@@ -1211,6 +1212,8 @@ const OilSystem = (() => {
     loadTotalCrude(v)       { if (v !== undefined) totalCrudeProduced = v; },
     getTotalFuelOil()       { return totalFuelOilProduced; },
     loadTotalFuelOil(v)     { if (v !== undefined) totalFuelOilProduced = v; },
+    getTotalFuelBurned()    { return totalFuelBurned; },
+    loadTotalFuelBurned(v)  { totalFuelBurned = v || 0; },
     getTotalLpg()           { return totalLpgProduced; },
     loadTotalLpg(v)         { if (v !== undefined) totalLpgProduced = v; },
     getTotalLpgFlared()     { return totalLpgFlared; },
@@ -1323,6 +1326,7 @@ const OilSystem = (() => {
         const needed = mode.fuel * dt;
         const burned = Math.min(gen._fuelTank, needed);
         gen._fuelTank -= burned;
+        totalFuelBurned += burned;
         if (gen._fgFuelFrac === undefined) gen._fgFuelFrac = 1;
         gen._fgFuelFrac += ((needed > 0 ? burned / needed : 1) - gen._fgFuelFrac) * Math.min(1, 1.5 * dt);  // smooth delivery jitter
         supply    = gen._fgFuelFrac;

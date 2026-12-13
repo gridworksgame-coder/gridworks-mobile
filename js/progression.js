@@ -38,6 +38,11 @@ const CARBON_CAPTURE_TAX = 200000;
 const OILSCAN_COAL_MINED = 20000;
 // Coal mined (all mines, all time) that unlocks the Coal Mine MK2, with MK3.
 const COALMINE2_COAL_MINED = 125000;
+// Fuel oil burned in Fuel Generators (all time) that unlocks the Pump Jack MK2,
+// with MK3. Matched to COALMINE2_COAL_MINED in play time: one MK1 coal mine
+// digs 1.65 t/s (125,000 t in ~21 h of game time); one MK1 pump jack feeds a
+// refinery ~2.57 fuel/s, ~2.6 generators at Normal (200,000 in ~21.6 h).
+const PUMPJACK2_FUEL_BURNED = 200000;
 // Coal mined (all mines, all time) that unlocks the Coke Oven Battery, with MK4.
 const COKEOVEN_COAL_MINED = 250000;
 // Coke made (all ovens, all time) that unlocks the Graphitization Furnace.
@@ -1262,10 +1267,10 @@ const Progression = (() => {
       id:    T.PUMPJACK2,
       tier:  3,
       label: 'Pump Jack MK2',
-      // Earned by living through the problem it solves: the first well
-      // running dry is when a faster pump starts to matter.
-      check: () => Progression.isUnlocked(T.RESEARCH3) && OilSystem.hasExhaustedDeposit(),
-      hint:  'Research MK3 unlocked · Pump an oil deposit dry',
+      // Earned by running an oil-fired grid, like the Coal Mine MK2 is by
+      // mining coal (was: pump a deposit dry).
+      check: () => Progression.isUnlocked(T.RESEARCH3) && (OilSystem.getTotalFuelBurned?.() || 0) >= PUMPJACK2_FUEL_BURNED,
+      hint:  `Research MK3 unlocked · Burn ${PUMPJACK2_FUEL_BURNED.toLocaleString('en-US')} fuel oil in Fuel Generators`,
     },
     {
       id:    T.OILSTORAGE,
@@ -1917,12 +1922,7 @@ const Progression = (() => {
       }
       if (type === T.PUMPJACK2) {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
-        if (OilSystem.hasExhaustedDeposit()) return 1;
-        // Progress toward the first dry well: the most-drained live deposit.
-        let best = 0;
-        for (const d of EntityRegistry.getByType(T.OILDEPOSIT))
-          if (d._pressure !== undefined) best = Math.max(best, 1 - d._pressure);
-        return Math.min(0.99, best);
+        return Math.min(1, (OilSystem.getTotalFuelBurned?.() || 0) / PUMPJACK2_FUEL_BURNED);
       }
       if (type === T.OILSTORAGE)      return Math.min(1, OilSystem.getTotalCrude() / OILSTORAGE_CRUDE);
       if (type === T.REFINERY)        return Math.min(1, OilSystem.getTotalCrude() / REFINERY_CRUDE);
