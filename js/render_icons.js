@@ -48,6 +48,55 @@ function _iconTruck(c, W, H, hauler) {
   c.restore();
 }
 
+// The Biofuel Harvester (2026-12-13, Pierce: "biofuel harvester icon is
+// ugly"): like the trucks, built from its own Blender sprites
+// (scripts/render_bio_harvester.py) at the icon's size: the two frames on
+// their tyres, bent a little at the hinge, nose to the top right, the crane
+// swung out to the side with the felling head at the end.
+function _iconHarvester(c, W, H) {
+  const A = typeof BIOHARV_ART !== 'undefined' ? BIOHARV_ART : null;
+  const keys = ['hv_wheel_0', 'hv_rear', 'hv_front', 'hv_boom1', 'hv_boom2', 'hv_head'];
+  const ims = typeof IndArt !== 'undefined' ? keys.map(k => IndArt.get('ind_' + k)) : [];
+  if (!A || !ims.every(Boolean)) {
+    if (!_iconHarvester._wait) {
+      let n = 0;
+      _iconHarvester._wait = setInterval(() => {
+        const ok = typeof IndArt !== 'undefined' && typeof BIOHARV_ART !== 'undefined' && keys.every(k => IndArt.get('ind_' + k));
+        if (ok || ++n > 60) { clearInterval(_iconHarvester._wait); _iconHarvester._wait = 0; if (ok && RenderSystem.repaintIcons) RenderSystem.repaintIcons(); }
+      }, 500);
+    }
+    return false;
+  }
+  const im = {}; keys.forEach((k, i) => { im[k] = ims[i]; });
+  const part = (k, sy = 1) => { const [x0, x1, y0, y1] = A[k].rect; c.drawImage(im[k], x0 * m, -y1 * m * sy, (x1 - x0) * m, (y1 - y0) * m * sy); };
+  const m = Math.min(W, H) / 9.6;                 // px a metre: ~9.6 m of machine and crane across
+  const art = 0.16, slew = 1.15, b1 = 2.2, b2 = 1.7;
+  c.save();
+  c.translate(W * 0.5, H * 0.58);
+  c.rotate(Math.PI / 4 - 0.25);                   // nose to the top right, crane swung out to its right
+  c.translate(-1.6 * m, 0.1 * m);                 // centre machine and crane together
+  c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = Math.max(1, W * 0.04);
+  c.shadowOffsetX = W * 0.03; c.shadowOffsetY = W * 0.045;
+  const WH = { hv_rear: [-1.58, -0.22, -3.13, -1.77], hv_front: [0.27, 1.63, 1.67, 3.03] };
+  for (const [k, a] of [['hv_rear', -art / 2], ['hv_front', art / 2]]) {
+    c.save(); c.rotate(a);
+    for (const y of WH[k]) for (const x of [-1, 1]) { c.save(); c.translate(x * m, -y * m); part('hv_wheel_0'); c.restore(); }
+    part(k);
+    c.restore();
+  }
+  // crane: slew ring on the front frame, boom, stick, head
+  const fa = art / 2, az = fa + slew;
+  const px = Math.sin(fa) * 2.75 * m, py = -Math.cos(fa) * 2.75 * m;
+  c.translate(px, py);
+  c.save(); c.rotate(az); part('hv_boom1', b1 / 3.0); c.restore();
+  const kx = Math.sin(az) * b1 * m, ky = -Math.cos(az) * b1 * m;
+  c.save(); c.translate(kx, ky); c.rotate(az); part('hv_boom2', b2 / 2.8); c.restore();
+  const hx = Math.sin(az) * (b1 + b2) * m, hy = -Math.cos(az) * (b1 + b2) * m;
+  c.save(); c.translate(hx, hy); c.rotate(az + 0.4); part('hv_head'); c.restore();
+  c.restore();
+  return true;
+}
+
 function _iconFishingPole(c, W, H) {
   const s = Math.min(W, H) / 64;
   const X = v => v * s;
@@ -1494,6 +1543,19 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         }
         c.fillStyle='#20d4ff'; c.font='bold 10px monospace'; c.textAlign='center';
         c.fillText('⚡',W/2,H/2+4); c.textAlign='left';
+      } else if (type === T.BIOHARVESTER && _iconHarvester(c, W, H)) {
+        // drawn from its sprites
+      } else if (type === T.BIOHARVESTER) {
+        // Felling rig (while its sprites load): tracks, yellow body, red boom out to a saw disc, a leaf.
+        c.fillStyle = '#222'; c.fillRect(5, H-11, 7, 8); c.fillRect(W-14, H-11, 7, 8);
+        c.fillStyle = '#e8b828'; c.fillRect(6, H-15, W-14, 8);
+        c.fillStyle = '#9fd8ff'; c.fillRect(W-14, H-14, 5, 4);
+        c.strokeStyle = '#d24a24'; c.lineWidth = 3; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(12, H-12); c.lineTo(W-10, 9); c.stroke(); c.lineCap = 'butt';
+        c.fillStyle = '#c8ccd0'; c.beginPath(); c.arc(W-9, 8, 4.5, 0, Math.PI*2); c.fill();
+        c.strokeStyle = '#555'; c.lineWidth = 1; c.stroke();
+        c.fillStyle = '#50c030';
+        c.beginPath(); c.moveTo(5, 13); c.quadraticCurveTo(6, 3, 15, 4); c.quadraticCurveTo(14, 13, 5, 13); c.fill();
       } else if (type === T.BIOFUELGEN) {
         // Leaf icon with fuel gauge
         c.strokeStyle = '#50c030'; c.lineWidth = 1.5;
@@ -1745,10 +1807,10 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   const legacy = RenderSystem.renderIcon;
   const SKIP = new Set([T.WIRE, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, T.ROAD, T.BRIDGE, T.PATHTOOL, T.BLUEPRINT,
     T.FASTTRAVEL, T.COALSCAN, T.OILSCAN, T.URANIUMSCAN, T.SULFURSCAN, T.LITHIUMSCAN, T.HELIUMSCAN, T.RAREEARTHSCAN, T.FISHINGPOLE,
-    T.TRUCK, T.HAULER, T.WATER, T.HVPYLON, 'delete', 'zone-delete', 'select', 'undo', 'redo']);   // HV pylon: its guyed mast is hairlines at icon size, so it keeps its drawn icon
+    T.TRUCK, T.HAULER, T.WATER, T.HVPYLON, 'delete', 'zone-delete', 'select', 'undo', 'redo'].concat(T.BIOHARVESTER ? [T.BIOHARVESTER] : []));   // HV pylon: its guyed mast is hairlines at icon size, so it keeps its drawn icon
   // Hand-drawn icons that scale themselves to their canvas: drawn at the
   // requested size rather than at 28px and blown up.
-  const VECTOR = new Set([T.TRUCK, T.HAULER, T.FISHINGPOLE, T.HVPYLON, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, 'copy', 'select']);
+  const VECTOR = new Set([T.BIOHARVESTER, T.TRUCK, T.HAULER, T.FISHINGPOLE, T.HVPYLON, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, 'copy', 'select']);
   const SIZE = 112;                       // cached resolution; icons are drawn at 38–64px
   const cache = new Map();
 

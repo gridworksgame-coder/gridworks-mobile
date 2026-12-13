@@ -926,6 +926,24 @@ const EntityInfoPanel = (() => {
     FieldCoreSystem.setSlots(e, +el.getAttribute('data-core-slots'));
   }, true);
 
+  // Delegated, like the buttons above: a Biofuel Harvester's automatic mode.
+  document.addEventListener('mousedown', ev => {
+    const el = ev.target.closest && ev.target.closest('[data-hv-auto],[data-hv-drive]');
+    if (!el) return;
+    const e = target;
+    if (!e || e.type !== T.BIOHARVESTER || typeof BioHarvester === 'undefined') return;
+    ev.preventDefault(); ev.stopPropagation();
+    SFX.click?.();
+    if (el.hasAttribute('data-hv-drive')) {
+      // Taking the wheel closes the panel, as a double-click on it does.
+      if (BioHarvester.isDriven(e)) { BioHarvester.park(); buildContent(); }
+      else { BioHarvester.drive(e); EntityInfoPanel.close(); }
+      return;
+    }
+    BioHarvester.setAuto(e, !BioHarvester.isAuto(e));
+    buildContent();
+  }, true);
+
   // Delegated, like the buttons above: the Core Works' two switches.
   document.addEventListener('mousedown', ev => {
     const el = ev.target.closest && ev.target.closest('[data-coreworks-offpeak],[data-coreworks-build]');
@@ -4695,8 +4713,77 @@ const EntityInfoPanel = (() => {
         row('To Unlock Cable', BiofuelSystem.getTotalCollected() >= 50 ? 'Unlocked ✓' : `${BiofuelSystem.getTotalCollected()}/50 collected`, BiofuelSystem.getTotalCollected() >= 50 ? 'good' : 'dim'),
         row('Total Collected', `${BiofuelSystem.getTotalCollected()} biofuel`),
         row('Research Unlock', BiofuelSystem.getTotalCollected() >= 125 ? 'Unlocked ✓' : `${BiofuelSystem.getTotalCollected()}/125`, BiofuelSystem.getTotalCollected() >= 125 ? 'good' : 'dim'),
+        ...(T.BIOHARVESTER ? [(() => {
+          const hc = BiofuelSystem.getHandChopped(), need = BiofuelSystem.HARVESTER_UNLOCK;
+          return row('Harvester Unlock', hc >= need ? 'Unlocked ✓' : `${hc}/${need} chopped by hand`, hc >= need ? 'good' : 'dim');
+        })()] : []),
       );
       section(row('Upkeep', `-$${e.def.upkeep}/s`, 'bad'), row('Cost', formatMoney(e.def.cost)));
+    }
+
+    // ── Biofuel Harvester (a vehicle: bio_harvester.js) ──────────
+    else if (e.type === T.BIOHARVESTER) {
+      const d = e.def || EntityDefs[T.BIOHARVESTER];
+      const driven = BioHarvester.isDriven(e);
+      const st = e._lightningDamaged ? 'off' : (e._hvState || 'seek');
+      const STATUS = {
+        fell:   ['FELLING', 'good'],
+        drive:  ['DRIVING TO A TREE', 'good'],
+        seek:   ['LOOKING FOR TREES', 'dim'],
+        driven: ['YOU ARE DRIVING', 'good'],
+        off:    ['DAMAGED', 'bad'],
+        nogen:  ['NO BIOFUEL GENERATOR', 'bad'],
+        full:   ['GENERATORS FULL', 'warn'],
+        clear:  ['NO TREES IN RANGE', 'bad'],
+        manual: ['PARKED · AUTOMATIC MODE OFF', 'dim'],
+        move:   ['MOVING ON TO FRESH TREES', 'good'],
+      }[driven && st !== 'fell' ? 'driven' : st] || ['IDLE', 'dim'];
+      titleEl.textContent = 'Biofuel Harvester';
+      titleEl.style.color = '#c0e040';
+      statusEl.textContent = STATUS[0];
+      statusEl.className = `ep-status ${STATUS[1]}`;
+      const j = BioHarvester.targetLive(e) ? e._job : null;
+      const PHASE = { reach: 'Swinging the boom', grab: 'Gripping', saw: 'Sawing', recover: 'Recovering' };
+      const inRange = BioHarvester.inRange(e);
+      section(
+        row('Felling', j ? `${j.tree.type === T.BUSH ? 'Bush' : 'Tree'} · ${PHASE[j.phase] || '…'}` : '—', j ? 'good' : 'dim'),
+        row(driven ? 'Trees Near Home' : 'Trees in Work Area', `${inRange}`, inRange > 0 ? 'good' : 'bad'),
+        row('Work Area', `${BioHarvester.WORK_RADIUS} tiles round where it was parked`),
+        row('Fuel', 'none: it runs on what it cuts'),
+      );
+      section(
+        row('Trees Felled', `${e._hvFelled || 0}`),
+        row('Biofuel Harvested', `${e._hvTotal || 0}`, (e._hvTotal || 0) > 0 ? 'good' : 'dim'),
+      );
+      if (st === 'clear') section(row('', inRange > 0
+        ? `The ${inRange} tree${inRange > 1 ? 's' : ''} left in its work area ${inRange > 1 ? 'are' : 'is'} across water it can't cross, and there are none it can drive to within ${BioHarvester.MOVE_RADIUS} tiles. Drive it somewhere greener.`
+        : `Nothing left it can reach: its work area is felled, and there are no trees it can drive to within ${BioHarvester.MOVE_RADIUS} tiles. Trees don't grow back: drive it somewhere greener.`, 'warn'));
+      if (st === 'full')  section(row('', "Every Biofuel Generator's tank is full: it waits until there is room.", 'dim'));
+      if (st === 'nogen') section(row('', 'Build a Biofuel Generator: that is where the harvested fuel goes.', 'warn'));
+      // Automatic mode switch (BioHarvester.setAuto) and a drive / park
+      // button (2026-12-12, Pierce: "also add a drive button to the panel");
+      // the delegated handler below works both.
+      const auto = BioHarvester.isAuto(e);
+      const btns = document.createElement('div');
+      btns.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0 4px;';
+      const db = document.createElement('button');
+      db.setAttribute('data-hv-drive', '');
+      db.textContent = driven ? 'PARK' : 'DRIVE';
+      db.title = driven ? 'Park it here (or double-click it, or Esc)' : 'Take the wheel (or double-click it)';
+      db.style.cssText = 'font-size:9px;letter-spacing:1.5px;padding:8px 0;border-radius:2px;cursor:pointer;' +
+        (driven ? 'border:1px solid #c0a030;background:#2c2408;color:#f0d070;' : 'border:1px solid #6a7a40;background:transparent;color:#c0d090;');
+      const ab = document.createElement('button');
+      ab.setAttribute('data-hv-auto', '');
+      ab.textContent = auto ? 'AUTOMATIC MODE: ON' : 'AUTOMATIC MODE: OFF';
+      ab.title = auto ? 'Stop it working the trees on its own (it finishes the tree it is cutting)' : `Have it find and fell the trees round where it is parked (+$${BioHarvester.AUTO_UPKEEP}/s while on)`;
+      ab.style.cssText = 'font-size:9px;letter-spacing:1.5px;padding:8px 0;border-radius:2px;cursor:pointer;' +
+        (auto ? 'border:1px solid #8ab830;background:#1e2c08;color:#d0f070;' : 'border:1px solid #4a5a30;background:transparent;color:#a0b080;');
+      ab.textContent = auto ? 'AUTO: ON' : 'AUTO: OFF';
+      btns.appendChild(db); btns.appendChild(ab);
+      body.appendChild(btns);
+      section(row('', (typeof Keybinds !== 'undefined' ? Keybinds.fmt : s => s.replace(/\{pan\}/g, window.GW_MOBILE ? 'the pads' : 'WASD'))(driven ? '{pan} to drive. Point the arm with the mouse (right stick on a controller) and click (A) to cut the tree it is on. Double-click or Esc to park.' : auto ? 'It works the trees round where it is parked. Double-click to drive it yourself ({pan}).' : `Switch on automatic mode and it fells the trees round where it is parked (+$${BioHarvester.AUTO_UPKEEP}/s). Or double-click to drive it yourself ({pan}).`), 'dim'));
+      const up = BioHarvester.upkeep(e);
+      section(row('Upkeep', `-$${up}/s${auto && !driven ? ' (automatic mode)' : ''}`, 'bad'), row('Cost', formatMoney(d.cost)));
     }
 
     // ── Coal Mine ─────────────────────────────────────────────────
@@ -5151,7 +5238,12 @@ const EntityInfoPanel = (() => {
       // save/load reload, which recreates every entity fresh) would
       // otherwise keep passing this check forever, freezing the panel on
       // whatever fields the old, now-untouched object last had.
-      if (!target || GridManager.getEntity(target.col, target.row) !== target) { this.close(); return; }
+      // A Biofuel Harvester is never stamped on the grid (it lives in world
+      // space, like a truck): it is still there while the registry holds it.
+      const live = target && (target.type === T.BIOHARVESTER
+        ? EntityRegistry.getByType(T.BIOHARVESTER).has(target)
+        : GridManager.getEntity(target.col, target.row) === target);
+      if (!live) { this.close(); return; }
       try { buildContent(); } catch(err) { console.error('EntityInfoPanel error:', err); this.close(); }
     },
   };

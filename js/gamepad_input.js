@@ -33,7 +33,8 @@
                   hold steps through the fast-forward speeds every 0.375s
    A on a text field opens the on-screen keyboard (see OSK below).
    A truck path is finished with a double-tap of A (a double-click).
-   While driving a truck the left stick and D-pad steer it instead.
+   While driving a truck the left stick and D-pad steer it instead. Driving
+   the Biofuel Harvester, the right stick also swings its arm and A cuts.
    ═══════════════════════════════════════════════════════════════════ */
 
 const GamepadInput = (() => {
@@ -625,7 +626,11 @@ const GamepadInput = (() => {
     cx = sx; cy = sy;
   }
 
-  const truckDriven = () => typeof TruckSystem !== 'undefined' && TruckSystem.getDriven?.();
+  // A driven truck, or a driven Biofuel Harvester: the left stick steers it,
+  // and the right stick, rather than panning, is the harvester's arm
+  // (BioHarvester reads it from rightStick).
+  const truckDriven = () => (typeof TruckSystem !== 'undefined' && TruckSystem.getDriven?.()) || (typeof BioHarvester !== 'undefined' && BioHarvester.getDriven?.());
+  let rStick = [0, 0];
 
   function setDriveKey(k, on) {
     if (on && !driveKeys.has(k))      { driveKeys.add(k); key('keydown', k); }
@@ -777,7 +782,7 @@ const GamepadInput = (() => {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     let gp = null;
     for (const p of pads) if (p && p.connected) { gp = p; break; }
-    if (!gp) return;
+    if (!gp) { rStick = [0, 0]; return; }
 
     const pressed = gp.buttons.map(b => b.pressed || b.value > 0.5);
     const val     = i => gp.buttons[i] ? gp.buttons[i].value : 0;
@@ -785,6 +790,7 @@ const GamepadInput = (() => {
     const up      = i => !pressed[i] && prev[i];
     const lx = dz(gp.axes[0] || 0), ly = dz(gp.axes[1] || 0);
     const rx = dz(gp.axes[2] || 0), ry = dz(gp.axes[3] || 0);
+    rStick = [rx, ry];
     const lt = val(BTN.LT) > 0.08 ? val(BTN.LT) : 0;
     const rt = val(BTN.RT) > 0.08 ? val(BTN.RT) : 0;
 
@@ -1028,6 +1034,7 @@ const GamepadInput = (() => {
     get active() { return active; },
     get cursorX() { return cx; },
     get cursorY() { return cy; },
+    get rightStick() { return rStick; },
     get connected() { return isConnected(); },
     getCursorSensitivity: () => sens.cursor,
     getCameraSensitivity: () => sens.camera,

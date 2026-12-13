@@ -55,6 +55,7 @@ const CameraReprojection = (() => {
   function _blocked() {
     if (Camera.getShake() > 0) return true;
     if (TruckSystem.getDriven() || TruckSystem.getFocused()) return true;
+    if (typeof BioHarvester !== 'undefined' && BioHarvester.getDriven()) return true;
     if (typeof ApocalypseSystem !== 'undefined' && (ApocalypseSystem.isActive() || ApocalypseSystem.hasEnded())) return true;
     if (typeof IntroCinematic !== 'undefined' && IntroCinematic.isActive()) return true;
     if (typeof TrailerMode !== 'undefined' && TrailerMode.isActive()) return true;

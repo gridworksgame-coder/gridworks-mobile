@@ -796,7 +796,8 @@ const TruckSystem = (() => {
   const _boxH = e => (truckSpec(e).height || 3) * TILE;
 
   // Trees/bushes don't just let the truck pass through — they get flattened.
-  // Checked every frame the truck moves; any overlapping tree/bush is removed outright.
+  // Checked every frame the truck moves; any overlapping tree/bush is knocked
+  // down, breaking apart into logs and splinters (BioHarvester.knockDown).
   function _runOverVegetation(e) {
     const tw = _boxW(e);
     const th = _boxH(e);
@@ -809,6 +810,7 @@ const TruckSystem = (() => {
       const ox = other.col * TILE;
       const oy = other.row * TILE;
       if (e._wx + tw <= ox || ox + ow <= e._wx || e._wy + th <= oy || oy + oh <= e._wy) continue;
+      if (typeof BioHarvester !== 'undefined' && BioHarvester.knockDown) { BioHarvester.knockDown(other, e._vx, e._vy); continue; }
       GridManager.removeEntityFootprint(other);
       EntityRegistry.remove(other);
     }

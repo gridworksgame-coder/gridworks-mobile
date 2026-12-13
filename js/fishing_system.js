@@ -64,6 +64,8 @@ const FishingSystem = (() => {
   const DAMPING     = 0.78;   // per-second velocity decay, keeps it from feeling icy
   const MAX_SPEED   = 0.9;
 
+  // Fuel amounts cut by 35% on 2026-12-13 (Pierce: "reduce the amount of
+  // biofuel from fishing by 35%"); the cash is unchanged.
   // Silly-but-not-nothing reward table. `weight` is relative pick chance,
   // `fuel` is a [min,max] biofuel range (mirrors the bush/tree amounts
   // already handed out by the chop mechanic), `money` is a [min,max]
@@ -74,43 +76,43 @@ const FishingSystem = (() => {
   // the bite (see _startMinigame) so its difficulty can shape the
   // minigame itself, not just the payout.
   const FISH_TABLE = [
-    // ── difficulty 1 — trivial (30–50) ──
-    { name: 'a scrawny Minnow',    weight: 18, fuel: [30, 40],  money: [120, 220],  difficulty: 1, icon: 'minnow' },
-    { name: 'a wriggling Guppy',   weight: 14, fuel: [30, 38],  money: [100, 180],  difficulty: 1, icon: 'guppy' },
-    { name: 'a Sunfish',           weight: 12, fuel: [35, 50],  money: [140, 260],  difficulty: 1, icon: 'sunfish' },
-    { name: 'a Bluegill',          weight: 12, fuel: [32, 45],  money: [120, 240],  difficulty: 1, icon: 'bluegill' },
-    { name: 'a silver Shiner',     weight: 10, fuel: [22, 32],  money: [180, 280],  difficulty: 1, icon: 'shiner' },     // light on oil, sells well
+    // ── difficulty 1 — trivial (20–32) ──
+    { name: 'a scrawny Minnow',    weight: 18, fuel: [20, 26],  money: [120, 220],  difficulty: 1, icon: 'minnow' },
+    { name: 'a wriggling Guppy',   weight: 14, fuel: [20, 25],  money: [100, 180],  difficulty: 1, icon: 'guppy' },
+    { name: 'a Sunfish',           weight: 12, fuel: [23, 32],  money: [140, 260],  difficulty: 1, icon: 'sunfish' },
+    { name: 'a Bluegill',          weight: 12, fuel: [21, 29],  money: [120, 240],  difficulty: 1, icon: 'bluegill' },
+    { name: 'a silver Shiner',     weight: 10, fuel: [14, 21],  money: [180, 280],  difficulty: 1, icon: 'shiner' },     // light on oil, sells well
     { name: 'an old Boot',         weight: 4,  money: [100, 150],  difficulty: 1, isJunk: true, icon: 'boot' },
     { name: 'a rusty Tin Can',     weight: 3,  money: [100, 140],  difficulty: 1, isJunk: true, icon: 'tincan' },
     { name: 'a soggy Newspaper',   weight: 2,  money: [100, 120],  difficulty: 1, isJunk: true, icon: 'newspaper' },
-    // ── difficulty 2 — easy (50–80) ──
-    { name: 'a Catfish',           weight: 16, fuel: [55, 70],  money: [300, 500],  difficulty: 2, icon: 'catfish' },
-    { name: 'a river Perch',       weight: 13, fuel: [50, 65],  money: [250, 420],  difficulty: 2, icon: 'perch' },
-    { name: 'a Rainbow Trout',     weight: 12, fuel: [60, 80],  money: [350, 600],  difficulty: 2, icon: 'trout' },
-    { name: 'a Crappie',           weight: 12, fuel: [50, 62],  money: [280, 460],  difficulty: 2, icon: 'crappie' },
-    { name: 'a Common Carp',       weight: 10, fuel: [75, 95],  money: [160, 300],  difficulty: 2, icon: 'commoncarp' }, // oily, nobody wants to buy it
+    // ── difficulty 2 — easy (32–52) ──
+    { name: 'a Catfish',           weight: 16, fuel: [36, 46],  money: [300, 500],  difficulty: 2, icon: 'catfish' },
+    { name: 'a river Perch',       weight: 13, fuel: [32, 42],  money: [250, 420],  difficulty: 2, icon: 'perch' },
+    { name: 'a Rainbow Trout',     weight: 12, fuel: [39, 52],  money: [350, 600],  difficulty: 2, icon: 'trout' },
+    { name: 'a Crappie',           weight: 12, fuel: [32, 40],  money: [280, 460],  difficulty: 2, icon: 'crappie' },
+    { name: 'a Common Carp',       weight: 10, fuel: [49, 62],  money: [160, 300],  difficulty: 2, icon: 'commoncarp' }, // oily, nobody wants to buy it
     { name: 'a tangled Fishing Net', weight: 2, money: [250, 350],  difficulty: 2, isJunk: true, icon: 'net' },
-    // ── difficulty 3 — medium (80–120) ──
-    { name: 'a fat Bass',          weight: 14, fuel: [85, 105], money: [550, 900],  difficulty: 3, icon: 'bass' },
-    { name: 'a Northern Pike',     weight: 11, fuel: [95, 120], money: [700, 1100], difficulty: 3, icon: 'pike' },
-    { name: 'an Atlantic Salmon',  weight: 10, fuel: [85, 100], money: [600, 950],  difficulty: 3, icon: 'salmon' },
-    { name: 'a Coal-Stained Catfish', weight: 8, fuel: [90, 110], money: [650, 1000], difficulty: 3, icon: 'coalcatfish' },
-    { name: 'a Walleye',           weight: 10, fuel: [90, 110], money: [650, 1000], difficulty: 3, icon: 'walleye' },
-    { name: 'a Striped Bass',      weight: 9,  fuel: [100, 120], money: [600, 900], difficulty: 3, icon: 'stripedbass' },
-    { name: 'a prize Koi',         weight: 5,  fuel: [55, 75],  money: [1400, 2000], difficulty: 3, icon: 'koi' },       // ornamental: little oil, big price
-    // ── difficulty 4 — hard (120–160) ──
-    { name: 'a slippery Eel',      weight: 8,  fuel: [125, 145], money: [900, 1500],  difficulty: 4, icon: 'eel' },
-    { name: 'a Snapping Turtle',   weight: 7,  fuel: [135, 160], money: [1100, 1800], difficulty: 4, icon: 'turtle' },
-    { name: 'a Piranha',           weight: 7,  fuel: [125, 145], money: [1000, 1600], difficulty: 4, icon: 'piranha' },
-    { name: 'a Longnose Gar',      weight: 7,  fuel: [165, 195], money: [600, 950],   difficulty: 4, icon: 'gar' },      // very oily, cheap
-    { name: 'a Muskellunge',       weight: 5,  fuel: [130, 155], money: [1500, 2200], difficulty: 4, icon: 'muskie' },
-    { name: 'a Lake Sturgeon',     weight: 5,  fuel: [175, 205], money: [1300, 2000], difficulty: 4, icon: 'sturgeon' },
-    // ── difficulty 5 — brutal (160–225) ──
-    { name: 'a Golden Carp',       weight: 5,   fuel: [175, 210], money: [2000, 2800], difficulty: 5, icon: 'carp' },
-    { name: 'something glowing (uranium?)', weight: 4.5, fuel: [160, 195], money: [1800, 2600], difficulty: 5, icon: 'uranium' },
-    { name: 'an ancient Fossilized Fish', weight: 3, fuel: [195, 225], money: [2200, 3000], difficulty: 5, icon: 'fossil' },
-    { name: 'an Electric Eel',     weight: 3.5, fuel: [230, 270], money: [2400, 3400], difficulty: 5, icon: 'electriceel' },
-    { name: 'a giant Arapaima',    weight: 3,   fuel: [260, 300], money: [1800, 2500], difficulty: 5, icon: 'arapaima' },  // the biggest oil haul there is
+    // ── difficulty 3 — medium (52–78) ──
+    { name: 'a fat Bass',          weight: 14, fuel: [55, 68], money: [550, 900],  difficulty: 3, icon: 'bass' },
+    { name: 'a Northern Pike',     weight: 11, fuel: [62, 78], money: [700, 1100], difficulty: 3, icon: 'pike' },
+    { name: 'an Atlantic Salmon',  weight: 10, fuel: [55, 65], money: [600, 950],  difficulty: 3, icon: 'salmon' },
+    { name: 'a Coal-Stained Catfish', weight: 8, fuel: [58, 72], money: [650, 1000], difficulty: 3, icon: 'coalcatfish' },
+    { name: 'a Walleye',           weight: 10, fuel: [58, 72], money: [650, 1000], difficulty: 3, icon: 'walleye' },
+    { name: 'a Striped Bass',      weight: 9,  fuel: [65, 78], money: [600, 900], difficulty: 3, icon: 'stripedbass' },
+    { name: 'a prize Koi',         weight: 5,  fuel: [36, 49],  money: [1400, 2000], difficulty: 3, icon: 'koi' },       // ornamental: little oil, big price
+    // ── difficulty 4 — hard (78–104) ──
+    { name: 'a slippery Eel',      weight: 8,  fuel: [81, 94], money: [900, 1500],  difficulty: 4, icon: 'eel' },
+    { name: 'a Snapping Turtle',   weight: 7,  fuel: [88, 104], money: [1100, 1800], difficulty: 4, icon: 'turtle' },
+    { name: 'a Piranha',           weight: 7,  fuel: [81, 94], money: [1000, 1600], difficulty: 4, icon: 'piranha' },
+    { name: 'a Longnose Gar',      weight: 7,  fuel: [107, 127], money: [600, 950],   difficulty: 4, icon: 'gar' },      // very oily, cheap
+    { name: 'a Muskellunge',       weight: 5,  fuel: [84, 101], money: [1500, 2200], difficulty: 4, icon: 'muskie' },
+    { name: 'a Lake Sturgeon',     weight: 5,  fuel: [114, 133], money: [1300, 2000], difficulty: 4, icon: 'sturgeon' },
+    // ── difficulty 5 — brutal (104–146) ──
+    { name: 'a Golden Carp',       weight: 5,   fuel: [114, 136], money: [2000, 2800], difficulty: 5, icon: 'carp' },
+    { name: 'something glowing (uranium?)', weight: 4.5, fuel: [104, 127], money: [1800, 2600], difficulty: 5, icon: 'uranium' },
+    { name: 'an ancient Fossilized Fish', weight: 3, fuel: [127, 146], money: [2200, 3000], difficulty: 5, icon: 'fossil' },
+    { name: 'an Electric Eel',     weight: 3.5, fuel: [150, 176], money: [2400, 3400], difficulty: 5, icon: 'electriceel' },
+    { name: 'a giant Arapaima',    weight: 3,   fuel: [169, 195], money: [1800, 2500], difficulty: 5, icon: 'arapaima' },  // the biggest oil haul there is
   ];
 
   // Minigame tuning per difficulty tier — narrower zone + harder drift

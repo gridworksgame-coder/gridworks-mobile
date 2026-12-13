@@ -209,6 +209,8 @@ const HistoryManager = (() => {
       adjustBalance(action.cost);
       return;
     }
+    // A Biofuel Harvester lives in world space (like a truck): never stamped.
+    if (e.type === T.BIOHARVESTER) { EntityRegistry.add(e); adjustBalance(action.cost); return; }
     if (e.type === T.HYDROTURBINE) _clearTurbineWaters(e._waterTiles);
     if (e.type === T.SHAFT)        _relinkShaftWaters(e._waterTiles);
     // Built over water (water_build.js): a filled building takes its water

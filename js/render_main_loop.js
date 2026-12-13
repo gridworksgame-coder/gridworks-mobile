@@ -2022,6 +2022,7 @@ function _renderEntitySprite(e, x, y, t) {
     case T.TREE:            renderTree(e, x, y, t); break;
     case T.BUSH:            renderBush(e, x, y, t); break;
     case T.BIOFUELGEN:      renderBiofuelGen(e, x, y, t); break;
+    case T.BIOHARVESTER:    break;   // world space, drawn with the trucks (BioHarvester.render)
     case T.HOUSE:           renderHouse(e, x, y, t); break;
     default:
       // PARK_TYPES is an array — switch can't dispatch on it directly.
@@ -2641,6 +2642,30 @@ RenderSystem.render = function (t, inputState) {
       const _bpRows = typeof BeltPipeRows === 'undefined' ? null
         : BeltPipeRows.begin(_worldM, cStart, cEnd, rStart, rEnd, viewC0, viewC1, viewR0, viewR1, t,
                              _prevPipeHighlighted.length > 0 || _prevConveyorHighlighted.length > 0);
+      // Biofuel Harvesters (world space) and trees broken apart (by a
+      // harvester or any vehicle hitting one) sort into the rows
+      // (BioHarvester.sortRow / fallSortRow): debris drawn before the
+      // row's harvesters, so it stays under whatever drives over it.
+      // (Trucks here are drawn in screen space after this pass.)
+      const _hvOn = typeof BioHarvester !== 'undefined' && T.BIOHARVESTER;
+      const _hvRows = new Map(), _fallRows = new Map();
+      let _hvBefore = null, _hvAfter = null, _fallBefore = null, _fallAfter = null;
+      const _rowPut = (m, sr, v, bef, aft) => {
+        if (sr < rStart) { bef.push(v); return; }
+        if (sr >= rEnd) { aft.push(v); return; }
+        let a = m.get(sr); if (!a) m.set(sr, a = []); a.push(v);
+      };
+      if (_hvOn) {
+        _hvBefore = []; _hvAfter = []; _fallBefore = []; _fallAfter = [];
+        for (const _hv of EntityRegistry.getByType(T.BIOHARVESTER)) {
+          const _hwx = _hv._wx !== undefined ? _hv._wx : _hv.col * TILE, _hwy = _hv._wy !== undefined ? _hv._wy : _hv.row * TILE;
+          if (_hwx < (viewC0 - 8) * TILE || _hwx > (viewC1 + 8) * TILE || _hwy < (viewR0 - 8) * TILE || _hwy > (viewR1 + 8) * TILE) continue;
+          _rowPut(_hvRows, BioHarvester.sortRow(_hv), _hv, _hvBefore, _hvAfter);
+        }
+        for (const _f of BioHarvester.falls()) _rowPut(_fallRows, BioHarvester.fallSortRow(_f), _f, _fallBefore, _fallAfter);
+        for (const _f of _fallBefore) BioHarvester.renderFall(ctx, _f, t);
+        for (const _hv of _hvBefore) BioHarvester.render(ctx, _hv, t);
+      }
       const _zlHeld = typeof ZoneLife !== 'undefined' && ZoneLife.drawHeldUpTo;
       if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, rStart - 1);
       for (let r = rStart; r < rEnd; r++) {
@@ -2719,7 +2744,17 @@ RenderSystem.render = function (t, inputState) {
           if (_markOutages && OutageWatch.isFlagged(e)) _outageMarked.push(e, x, y);
         }
         if (_bpRows !== null) _bpRows.flush();
+        if (_hvOn) {
+          const _rf = _fallRows.get(r); if (_rf) for (const _f of _rf) BioHarvester.renderFall(ctx, _f, t);
+          const _rh = _hvRows.get(r); if (_rh) for (const _hv of _rh) BioHarvester.render(ctx, _hv, t);
+        }
         if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, r);
+      }
+      if (_hvOn) {
+        for (const _f of _fallAfter) BioHarvester.renderFall(ctx, _f, t);
+        for (const _hv of _hvAfter) BioHarvester.render(ctx, _hv, t);
+        // The tree a driven harvester's arm is on (what a click cuts).
+        BioHarvester.renderAim(ctx, t);
       }
       if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, Infinity);
       if (_bpRows !== null) _bpRows.end();

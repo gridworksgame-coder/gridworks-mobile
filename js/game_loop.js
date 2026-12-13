@@ -573,6 +573,7 @@ const GameLoop = (() => {
     MachineAudio.tick();
     ConstructionAudio.tick();
     TruckAudio.tick();
+    if (typeof BioHarvester !== 'undefined') BioHarvester.audioTick();
     DroneAudio.tick();
     StadiumAudio.tick();
     NightclubAudio.tick();
@@ -885,11 +886,13 @@ const GameLoop = (() => {
     // lets any coasting inertia settle, it just adds no new input. Nor while
     // the apocalypse cutscene has the camera.
     const _camLocked = _pauseMenuUp() || (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.locksInput());
-    if (!TruckSystem.getDriven()) Camera.keyboardTick(_camLocked ? _NO_KEYS : InputManager.heldKeys);
+    if (!TruckSystem.getDriven() && !(typeof BioHarvester !== 'undefined' && BioHarvester.getDriven())) Camera.keyboardTick(_camLocked ? _NO_KEYS : InputManager.heldKeys);
     // The camera can move without the mouse (keys, inertia), so the rubber
     // bands are re-pinned to their start tile each frame, not just on mousemove.
     InputManager.drawDragBoxes();
     if (DevMode.timeScale !== 0) TruckSystem.frameTick(frameDt, InputManager.heldKeys);
+    // Biofuel Harvesters: felling AI, driving and the falling-tree effects.
+    if (typeof BioHarvester !== 'undefined') BioHarvester.frameTick(frameDt);
     // Drone flight runs on frame time for the same reason truck movement
     // does: the 10Hz logic tick is far too coarse for something moving at
     // 620 px/s. Dispatch stays on the logic tick (see DroneSystem.tick).

@@ -253,6 +253,7 @@ const T = {
   TREE:           'tree',           // Harvestable tree — yields biofuel
   BUSH:           'bush',           // Harvestable bush — yields less biofuel
   BIOFUELGEN:     'biofuelgen',     // Biofuel Generator — starter gen, 3 kW
+  BIOHARVESTER:   'bioharvester',   // Biofuel Harvester — a forestry vehicle (bio_harvester.js) that fells trees into biofuel
   WATER:          'water',          // Water tile — blocks placement
   DAM:            'dam',            // Dam — placed across a river, forms reservoir behind it
   HYDROTURBINE:   'hydroturbine',   // Hydro Turbine — 5×5 in water, produces mechanical rotation

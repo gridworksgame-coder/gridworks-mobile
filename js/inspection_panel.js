@@ -99,6 +99,13 @@ const InspectionPanel = (() => {
           getProgress() { return { current: Math.min(Math.floor(BiofuelSystem.getTotalCollected()), 125), target: 125, unit: 'biofuel collected' }; },
         },
         {
+          type: T.BIOHARVESTER,
+          name: 'Biofuel Harvester',
+          desc: `Vehicle, $2,500, $3/s upkeep (+$2/s in automatic mode), no power. Drive it yourself and cut trees with its arm, or switch on automatic mode and it fells the trees round where you park it, into biofuel for your generators. Unlocks after chopping ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand.`,
+          cost: 0,
+          getProgress() { return { current: Math.min(Math.floor(BiofuelSystem.getHandChopped()), BiofuelSystem.HARVESTER_UNLOCK), target: BiofuelSystem.HARVESTER_UNLOCK, unit: 'biofuel chopped by hand' }; },
+        },
+        {
           type: T.RESEARCH2,
           name: 'Research Station MK2',
           desc: '2×2, 3× research speed. Unlocks after a Coal Scan turns up coal.',

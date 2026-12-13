@@ -795,6 +795,52 @@ const TutorialSystem = (() => {
         },
       ],
     },
+    // The Biofuel Harvester (2026-12-13, Pierce: "add info about it in
+    // tutorial"): a heads-up halfway to its unlock (300 biofuel chopped by
+    // hand), then how to use it once it unlocks.
+    {
+      id: 'harvester-soon',
+      title: 'Halfway to a Harvester',
+      trigger: () => typeof BiofuelSystem !== 'undefined' && BiofuelSystem.getHandChopped && T.BIOHARVESTER
+        && BiofuelSystem.getHandChopped() >= BiofuelSystem.HARVESTER_UNLOCK / 2 && !Progression.isUnlocked(T.BIOHARVESTER),
+      steps: [
+        {
+          text: () => `Keep chopping! ${BiofuelSystem.HARVESTER_UNLOCK} biofuel chopped by hand unlocks the Biofuel Harvester, a forestry machine that fells trees for you.`,
+          more: () => `Keep chopping! Once you have chopped ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand (right-click held on trees and bushes), you unlock the Biofuel Harvester: a forestry machine that fells trees into biofuel for your generators.\n\nFish and trees the Harvester fells don't count toward it. PROGRESS shows how far along you are.`,
+          subject: ['veg:tree'],
+          manual: true,
+        },
+      ],
+    },
+    {
+      id: 'harvester',
+      title: 'The Biofuel Harvester',
+      trigger: () => T.BIOHARVESTER && Progression.isUnlocked(T.BIOHARVESTER),
+      steps: [
+        {
+          text: "You unlocked the Biofuel Harvester! Place one from the GENERATION tab, near some trees.",
+          more: "All that chopping paid off: you unlocked the Biofuel Harvester!\n\nPlace one from the GENERATION tab, somewhere with plenty of trees round it. It costs $3/s upkeep and needs no power.",
+          subject: [T.BIOHARVESTER],
+          highlight: T.BIOHARVESTER,
+          dismissable: true,
+          check: () => EntityRegistry.getByType(T.BIOHARVESTER).size > 0,
+        },
+        {
+          text: "Click the Harvester to open its panel. AUTO lets it fell the trees round it by itself (+$2/s). DRIVE lets you drive it.",
+          more: "Click the Harvester to open its panel.\n\nAUTO: it finds and fells the trees round where it is parked, clearing everything its arm can reach before it moves on. It costs $2/s extra while on.\n\nDRIVE: you drive it yourself. WASD to move, point the arm with the mouse and click to cut the tree it is on. Double-click or Esc to park.",
+          touchText: "Tap the Harvester to open its panel. AUTO lets it fell the trees round it by itself (+$2/s). DRIVE lets you drive it with the pads: tap a tree in reach to cut it, double-tap the Harvester to park.",
+          padText: "Select the Harvester to open its panel. AUTO lets it fell the trees round it by itself (+$2/s). DRIVE lets you drive it: LEFT STICK to move, RIGHT STICK points the arm, A cuts.",
+          subject: [T.BIOHARVESTER],
+          manual: true,
+        },
+        {
+          text: "Its biofuel goes straight to your generators. Trees don't grow back: once its patch is clear, it moves on to fresh trees nearby.",
+          more: "Everything it fells goes straight into your Biofuel Generators, and it waits while they are all full.\n\nTrees don't grow back. When its patch is clear, it drives on to the nearest good stand of trees it can reach, and a card tells you. Any vehicle that drives into a tree knocks it down, too.",
+          subject: [T.BIOHARVESTER],
+          manual: true,
+        },
+      ],
+    },
     {
       id: 'commercial',
       title: 'Going Commercial',

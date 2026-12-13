@@ -583,8 +583,8 @@ const SaveSystem = (() => {
     // of 3 on load, corrupting a 1x3 vertical shaft into 3x3.
     // A truck the same: put down facing east it is 3×1, and with the height
     // left out it loaded as 3×3 (the type's height is 3).
-    if ((v = e.type === T.SHAFT || e.type === T.TRUCK ? e.width : (e.width  !== 1 ? e.width  : undefined)) !== undefined) o.width = v;
-    if ((v = e.type === T.SHAFT || e.type === T.TRUCK ? e.height : (e.height !== 1 ? e.height : undefined)) !== undefined) o.height = v;
+    if ((v = e.type === T.SHAFT || e.type === T.TRUCK || e.type === T.BIOHARVESTER ? e.width : (e.width  !== 1 ? e.width  : undefined)) !== undefined) o.width = v;
+    if ((v = e.type === T.SHAFT || e.type === T.TRUCK || e.type === T.BIOHARVESTER ? e.height : (e.height !== 1 ? e.height : undefined)) !== undefined) o.height = v;
     if ((v = e.charge) !== undefined && keep('charge')) o.charge = v;
     // Circuit Switch: the roster is coordinates (object refs don't
     // survive a round trip) plus whether the breaker is open.
@@ -656,6 +656,14 @@ const SaveSystem = (() => {
     if ((v = e._angle) !== undefined) o._angle = v;
     if ((v = e._vx) !== undefined) o._vx = v;
     if ((v = e._vy) !== undefined) o._vy = v;
+    // Biofuel Harvester: articulation, where it works from, what it has cut.
+    if (e.type === T.BIOHARVESTER) {
+      if (e._art) o._art = e._art;
+      if (e._hvHome) o._hvHome = { x: e._hvHome.x, y: e._hvHome.y };
+      if (e._hvTotal) o._hvTotal = e._hvTotal;
+      if (e._hvFelled) o._hvFelled = e._hvFelled;
+      if (e._hvAuto) o._hvAuto = true;
+    }
     if (e._path) o._path = JSON.parse(JSON.stringify(e._path));
     if ((v = e._patrolIdx) !== undefined) o._patrolIdx = v;
     if ((v = e._patrolling) !== undefined) o._patrolling = v;
@@ -1095,6 +1103,12 @@ const SaveSystem = (() => {
       seen.add(e);
       entities.push(serialiseEntity(e));
     }
+    // Biofuel Harvesters: world space like trucks, never on the grid.
+    if (T.BIOHARVESTER) for (const e of EntityRegistry.getByType(T.BIOHARVESTER)) {
+      if (seen.has(e)) continue;
+      seen.add(e);
+      entities.push(serialiseEntity(e));
+    }
 
     return entities;
   }
@@ -1420,6 +1434,7 @@ const SaveSystem = (() => {
           overdriveTripSeen:    Progression.overdriveTripSeen(),          everRedlined:         (typeof PowerNetwork !== 'undefined') ? PowerNetwork.everRedlined() : false,
           totalCoalMined:       CoalSystem.getTotalMined(),
         totalBiofuelCollected: BiofuelSystem.getTotalCollected(),
+        handChoppedBiofuel:   BiofuelSystem.getHandChopped(),
         totalScans:           CoalSystem.getTotalScans(),
         totalOilScans:        OilSystem.getTotalScans(),
         totalUraniumScans:    UraniumSystem.getTotalScans(),
@@ -1966,6 +1981,9 @@ const SaveSystem = (() => {
       OilSystem.loadDepositExhausted(data.progression.oilDepositExhausted);
       HydroSystem.loadTotalWater(data.progression.totalWaterExtracted);
       if (data.progression.totalBiofuelCollected) BiofuelSystem.loadTotalCollected(data.progression.totalBiofuelCollected);
+      // Saves from before the Biofuel Harvester have no hand-chopped count:
+      // they start from everything collected (mostly chopped by hand anyway).
+      BiofuelSystem.loadHandChopped(data.progression.handChoppedBiofuel ?? data.progression.totalBiofuelCollected ?? 0);
       if (data.water) WaterSystem.load(data.water);
       // After water, which it carves valleys from. Older saves have no
       // terrain block and get a fresh seed (terrain_system.js).
@@ -2551,6 +2569,11 @@ const SaveSystem = (() => {
         if (s._angle            !== undefined) entity._angle            = s._angle;
         if (s._vx               !== undefined) entity._vx               = s._vx;
         if (s._vy               !== undefined) entity._vy               = s._vy;
+        if (s._art              !== undefined) entity._art              = s._art;
+        if (s._hvHome           !== undefined) entity._hvHome           = s._hvHome;
+        if (s._hvTotal          !== undefined) entity._hvTotal          = s._hvTotal;
+        if (s._hvFelled         !== undefined) entity._hvFelled         = s._hvFelled;
+        if (s._hvAuto           !== undefined) entity._hvAuto           = s._hvAuto;
         if (s._path             !== undefined) entity._path             = s._path;
         if (s._patrolIdx        !== undefined) entity._patrolIdx        = s._patrolIdx;
         if (s._patrolling       !== undefined) entity._patrolling       = s._patrolling;
@@ -2693,6 +2716,9 @@ const SaveSystem = (() => {
           for (const t of entity._spanTiles) {
             if (GridManager.inBounds(t.c, t.r)) GridManager.tiles[t.r][t.c] = entity;
           }
+          EntityRegistry.add(entity);
+        } else if (entity.type === T.BIOHARVESTER) {
+          // World space like a truck (bio_harvester.js): registered, not stamped.
           EntityRegistry.add(entity);
         } else if (entity.type === T.TRUCK) {
           // Trucks never occupy grid tiles, even at placement (see

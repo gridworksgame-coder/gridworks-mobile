@@ -209,6 +209,13 @@ const Progression = (() => {
       hint:  'Collect 125 total biofuel',
     },
     {
+      id:    T.BIOHARVESTER,
+      tier:  1,
+      label: 'Biofuel Harvester',
+      check: () => BiofuelSystem.getHandChopped() >= BiofuelSystem.HARVESTER_UNLOCK,
+      hint:  `Chop ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand (hold right-click on trees and bushes)`,
+    },
+    {
       id:    T.MONITOR,
       tier:  1,
       label: 'Monitoring Station',
@@ -1313,7 +1320,7 @@ const Progression = (() => {
   // gated on it: WIRE is how power reaches anything at all, and RESEARCH is
   // the MK1 station itself — gating it on a powered MK1 is a hard deadlock.
   // Both already bypass the manual-unlock flow (see checkUnlocks).
-  const POWER_GATE_EXEMPT = new Set([T.WIRE, T.RESEARCH]);
+  const POWER_GATE_EXEMPT = new Set([T.WIRE, T.RESEARCH, T.BIOHARVESTER]);
   // Ready items whose goal checkUnlocks() re-checks (see there). Advanced Fuel
   // Processing went 50 → 25 → 50 plutonium; saves made at 25 held it ready.
   // The Rare Earth Scan moved from the Hyperion briefing to D-He3 burned;
@@ -1620,8 +1627,9 @@ const Progression = (() => {
         // in the dark — the moment the station comes back on, the item goes
         // ready on the next tick without the player redoing anything.
         if (!POWER_GATE_EXEMPT.has(def.id) && !tierPowered(def.tier)) return;
-        if (def.id === T.WIRE || def.id === T.RESEARCH) {
-          // Auto-unlock immediately
+        if (def.id === T.WIRE || def.id === T.RESEARCH || def.id === T.BIOHARVESTER) {
+          // Auto-unlock immediately (the Harvester too: chopping by hand is
+          // the whole of its research)
           unlocked.add(def.id);
           if (def.id === T.RESEARCH && typeof ResearchMilestone !== 'undefined') ResearchMilestone.show(1);
           showUnlockToast(def.label);
@@ -1834,6 +1842,7 @@ const Progression = (() => {
       if (!d || unlocked.has(type)) return 1;
       if (d.goals) return d.progress();
       if (type === T.RESEARCH)  return Math.min(1, BiofuelSystem.getTotalCollected() / 125);
+      if (type === T.BIOHARVESTER) return Math.min(1, BiofuelSystem.getHandChopped() / BiofuelSystem.HARVESTER_UNLOCK);
       if (type === T.LAMP)       return Math.min(1, HouseRequestSystem.getHousesAccepted() / 5);
       if (type === T.CAMERA)     return Math.min(1, AmenityRequestSystem.getTotalFulfilled() / 5);
       if (type === T.EVCHARGER)  {

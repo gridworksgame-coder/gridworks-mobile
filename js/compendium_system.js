@@ -34,6 +34,7 @@ const CompendiumSystem = (() => {
   // ── Flavor + usage text for every buildable/civic/park type ────────
   const DESCS = {
     // Generation
+    [T.BIOHARVESTER]: { desc: 'An articulated forestry harvester: six-wheeled, with a knuckle boom and a felling head that grips, saws and drops a tree in seconds.', use: 'Drive it yourself and cut trees with its arm (point with the mouse, click to cut), or switch on automatic mode in its panel and it fells the trees round where you park it. The biofuel goes straight to your Biofuel Generators.' },
     [T.BIOFUELGEN]:  { desc: 'A small generator that burns locally sourced biofuel.', use: 'Your first power source; always available, no supply chain required.' },
     [T.SOLAR]:        { desc: 'A basic photovoltaic panel.', use: 'Generates power from sunlight; output scales with time of day and cloud cover. Panels to its south shade it: leave two empty rows between rows of panels (side by side is fine).' },
     [T.SOLAR2]:       { desc: 'An upgraded, high-efficiency solar panel.', use: 'Produces far more peak power than the MK1 panel, for a larger footprint. Panels to its south shade it: leave two empty rows between rows of panels (side by side is fine).' },
@@ -179,6 +180,7 @@ const CompendiumSystem = (() => {
   // The cards keep to the essentials and link here; what they used to say
   // beyond that is added to the entry's usage text.
   const TUT_TIPS = {
+    [T.BIOHARVESTER]: 'Needs no power. Automatic mode costs $2/s on top of its upkeep: it clears whatever its arm can reach before it moves, works the trees within 18 tiles of where it was parked, and waits while every generator is full. Trees do not grow back: once its patch is clear, drive it somewhere greener.',
     [T.BIOFUELGEN]:   '3 kW, constant, day and night. Most buildings have an upkeep fee, so watch your income.',
     [T.WIRE]:         'Wiring generators together stacks their power. At most 4 cables in a row without a building, pole or tower between them; once Power Towers are unlocked, 8 off a tower, generator or building (still 4 off a pole). A network carries 85 kW to start: green is comfortable, yellow tight, red at the limit, and past 80% a cable can burn out, darkening everything past it. Click a faulted (red) cable and hit Repair Cable, or Repair All Faults; repairs cost 25% less with a Monitoring Station.',
     [T.POLE]:         'Drag while placing to lay poles at full spacing: each links to the last overhead, so cable is only needed at the ends of the run. Until your first house has power, cables are free and poles half price.',
@@ -424,8 +426,8 @@ const CompendiumSystem = (() => {
     { key: 'fieldcore',  label: 'Field Core',        icon: '🧲', by: 'Drone or Hauler', from: () => [T.COREWORKS],
       desc: 'A charged superconducting magnet cartridge. In a fusion reactor its stronger field means tighter confinement: the 1st, 2nd and 3rd core add +50%, +30% and +20% to everything the reactor feeds, for 0.35× that in extra fuel and 1.5 liquid helium a second each. A charge lasts 24 in-game hours of running; at 25% drones and Haulers swap it, and a reactor quench takes its cores down with it. Set how many cores a reactor runs in its panel. Storage Containers can\'t bank them.',
       made: 'Core Works (wound from tape, then charged)', used: 'Fusion Reactor, Advanced Fusion Reactor' },
-    { key: 'biofuel',    label: 'Biofuel',           icon: '🌱', by: 'Collected by hand', from: () => [T.BIOFUELGEN],
-      desc: 'Gathered by chopping trees and bushes, and from fish you catch.', made: 'Trees, bushes, fishing', used: 'Biofuel Generator' },
+    { key: 'biofuel',    label: 'Biofuel',           icon: '🌱', by: 'By hand or Harvester', from: () => [T.BIOFUELGEN, T.BIOHARVESTER].filter(Boolean),
+      desc: 'Gathered by chopping trees and bushes, by hand or with a Biofuel Harvester, and from fish you catch.', made: 'Trees, bushes, fishing, Biofuel Harvester', used: 'Biofuel Generator' },
 
     // ── Pipe liquids ──
     { key: 'water',      label: 'Water',             icon: '💧', by: 'Pipe', from: () => [T.WATEREXTRACTOR],
@@ -488,6 +490,7 @@ const CompendiumSystem = (() => {
     const ORE = typeof ORE_MINE_RATE !== 'undefined' ? ORE_MINE_RATE : 0.8;
     const LI  = typeof LITHIUM_MINE_RATE !== 'undefined' ? LITHIUM_MINE_RATE : 15;
     add(T.BIOFUELGEN,     [['biofuel', 'burned as it runs', '']]);
+    add(T.BIOHARVESTER,   [], [['biofuel', 'a tree every few seconds', 'to generators']]);
     add(T.COALMINE,       [], [['coal', 'depends on the deposit', 'belt']]);
     add(T.COALMINE2,      [], [['coal', 'depends on the deposit', 'belt']]);
     add(T.COALGENERATOR,  [['coal', D(T.COALGENERATOR).coalPerSecond, 'COAL IN'], ['water', D(T.COALGENERATOR).waterPerSecond, 'WATER IN']],

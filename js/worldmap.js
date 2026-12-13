@@ -209,6 +209,7 @@ const WorldMapSystem = (() => {
     [T.WIND2,          '#40c0e0'],
     [T.WIND3,          '#48e0ff'],
     [T.BIOFUELGEN,     '#60c040'],
+    [T.BIOHARVESTER,   '#c0d040'],
     [T.BATTERY,        '#80c040'],
     [T.GEOWELL,        '#ff9050'],
     [T.GEOTURBINE,     '#ffb070'],

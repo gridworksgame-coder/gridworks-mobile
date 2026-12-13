@@ -161,7 +161,8 @@ const Economy = (() => {
           // power: these used to pay dark or lit, though their own panels
           // read $0/s unpowered. Parks that draw nothing always pay.
           for (const e of EntityRegistry.getByType(_econType)) {
-            const u = e.def.upkeep;
+            // A Biofuel Harvester costs more while its automatic mode runs.
+            const u = e.type === T.BIOHARVESTER && typeof BioHarvester !== 'undefined' ? BioHarvester.upkeep(e) : e.def.upkeep;
             if (u && !(u < 0 && e.def.powerInput > 0 && !e.powered)) { upkeep += u; if (rec) _note(rec, e, 0, u); }
           }
           continue;

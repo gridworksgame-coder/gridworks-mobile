@@ -1793,6 +1793,12 @@ function _wasteNeedsBridge(e) {
 
 const BiofuelSystem = (() => {
   let totalBiofuelCollected = 0;
+  // Biofuel chopped by hand (holding right-click on a tree or bush). Fish
+  // and the Biofuel Harvester don't count: this is what unlocks the
+  // Harvester itself. Saved; an older save without it starts from its
+  // total collected (save.js), so nobody has to chop it all over again.
+  let handChopped = 0;
+  const HARVESTER_UNLOCK = 300;
   const BURN_RATE  = 1;     // biofuel/real-second
   const FULL_TANK  = 300;
   const MIN_TO_RUN = 25;
@@ -1934,12 +1940,18 @@ const BiofuelSystem = (() => {
 
   function addFuel(amount) {
     const gens = EntityRegistry.getByType(T.BIOFUELGEN);
-    if (!gens.size) return;
+    if (!gens.size) return false;
     for (const gen of gens) {
       if (!gen._biofuel) gen._biofuel = 0;
       gen._biofuel = Math.min(FULL_TANK, gen._biofuel + amount);
     }
     totalBiofuelCollected += amount;
+    return true;
+  }
+  // A tree or bush chopped by hand: fuels the generators like any harvest,
+  // and also counts toward the Biofuel Harvester's unlock.
+  function addHandChopped(amount) {
+    if (addFuel(amount)) handChopped += amount;
   }
 
   // Harvested biofuel (trees, bushes, fish oil) follows the Deposit Supply
@@ -1962,11 +1974,13 @@ const BiofuelSystem = (() => {
   }
 
   return {
-    tick, addFuel, hasAnyRunning, hasAnyPlaced, updateHud,
+    tick, addFuel, addHandChopped, hasAnyRunning, hasAnyPlaced, updateHud,
     scaleYield, rollYield, yieldRange,
     getTotalCollected:    () => totalBiofuelCollected,
     loadTotalCollected:  (v) => { totalBiofuelCollected = v || 0; },
-    FULL_TANK, MIN_TO_RUN,
+    getHandChopped:       () => handChopped,
+    loadHandChopped:     (v) => { handChopped = v || 0; },
+    FULL_TANK, MIN_TO_RUN, HARVESTER_UNLOCK,
   };
 })();
 

@@ -1441,6 +1441,8 @@ let _wireHighlightNetId = -1;
       ctx.fillRect(x + TILE / 2 - s, y + TILE / 2 - s, s * 2, s * 2);
     } else if (type === T.BIOFUELGEN) {
       renderBiofuelGen({ type, col, row, _biofuel: 0 }, x, y, 0);
+    } else if (type === T.BIOHARVESTER) {
+      if (typeof BioHarvester !== 'undefined') BioHarvester.renderGhost(ctx, col, row, InputManager.state.placementRotation || 0);
     } else if (type === T.OILSTORAGE || type === T.REFINERY) {
       // Real sprite, unpowered, so the ghost previews exactly what gets built.
       // Ghost carries placementRotation so R flips the tank stubs left ↔ right.

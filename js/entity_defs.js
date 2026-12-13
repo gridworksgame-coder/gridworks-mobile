@@ -257,6 +257,25 @@ const EntityDefs = {
     upkeep:      1.0,
     blastRadius: 2,      // chain-explodes if caught close to another generator going up
   },
+  // Biofuel Harvester: an articulated forestry vehicle (bio_harvester.js)
+  // that does the right-click chopping for you. Left alone it drives to the
+  // nearest tree within WORK_RADIUS tiles of where it was parked, swings its
+  // boom out, grips, saws and fells it, and the biofuel goes straight into
+  // your Biofuel Generators. Double-click it to drive it yourself. Lives in
+  // world space like a truck (never stamped onto the grid); needs no power.
+  // Trees don't grow back, so it clears its patch and then needs moving.
+  [T.BIOHARVESTER]: {
+    label:        'Biofuel Harvester',
+    color:        '#2a2410',
+    glowColor:    '#c0e040',
+    powerOutput:  0,
+    powerInput:   0,
+    throughput:   0,
+    cost:         2500,
+    upkeep: 3,
+    width:        1,     // placed like a truck: a 1×3 box
+    height:       3,
+  },
   [T.SOLAR]: {
     label:       'Solar MK1',
     upkeep:      1.25,  // $/s maintenance cost (was 2.5: the worst running cost per average kW in the game)

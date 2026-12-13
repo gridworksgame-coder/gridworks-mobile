@@ -8849,10 +8849,9 @@ function renderBush(e, px, py, t) {
     // band only the silhouette is drawn (same cost as before), above it
     // only the full canopy (also same cost as before); the extra draw call
     // only happens for the few frames actually inside the fade band.
-    const _zoom = typeof Camera !== 'undefined' ? Camera.zoom : 1;
-    const _LOD_LOW = 0.35, _LOD_HIGH = 0.5;
-    const _raw = Math.max(0, Math.min(1, (_zoom - _LOD_LOW) / (_LOD_HIGH - _LOD_LOW)));
-    const _detailT = _raw * _raw * (3 - 2 * _raw); // smoothstep: 0=silhouette, 1=full detail
+    // Pierce (2026-12-13): the sprite at every zoom, never the flat
+    // silhouette below, which read as drawn when zoomed all the way out.
+    const _detailT = 1;
 
     if (_detailT < 1) {
       ctx.save();
@@ -9498,10 +9497,9 @@ function renderTree(e, px, py, t) {
     // is drawn (same cost as before), above it only the full sprite (also
     // same cost as before); the extra draw call only happens for the few
     // frames actually inside the fade band.
-    const _zoom = typeof Camera !== 'undefined' ? Camera.zoom : 1;
-    const _LOD_LOW = 0.35, _LOD_HIGH = 0.5;
-    const _raw = Math.max(0, Math.min(1, (_zoom - _LOD_LOW) / (_LOD_HIGH - _LOD_LOW)));
-    const _detailT = _raw * _raw * (3 - 2 * _raw); // smoothstep: 0=silhouette, 1=full detail
+    // Pierce (2026-12-13): the sprite at every zoom, never the flat
+    // silhouette below, which read as drawn when zoomed all the way out.
+    const _detailT = 1;
 
     if (_detailT < 1) {
       ctx.save();
@@ -9568,7 +9566,10 @@ function renderTree(e, px, py, t) {
       // Ground layer first, flat (no sway): the soil mound and roots and the
       // tree's cast shadow, the bare crown's thinner one in winter.
       const _gnd = _treeGroundSprites[_kind][_vi];
-      {
+      // A tree a Biofuel Harvester has cut breaks into pieces (bio_harvester.js
+      // renderFalling), each drawn from this sprite without the ground layer:
+      // the shadow stays where it was and fades.
+      if (!e._felling) {
         const a0 = ctx.globalAlpha;
         let wBare = 0;
         for (const [_season, w] of _looks) if (_season.state === 2) wBare += w;

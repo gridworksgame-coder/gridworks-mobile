@@ -1745,8 +1745,8 @@ const InputManager = (() => {
     // check can't see one: look for another truck standing here directly.
     // All of them, not the tile index: a patrolling truck only updates its
     // col/row, so the index can still file it where it set off from.
-    if (type === T.TRUCK || type === T.HAULER) {
-      for (const o of EntityRegistry.getByType(T.TRUCK)) {
+    if (type === T.TRUCK || type === T.HAULER || type === T.BIOHARVESTER) {
+      for (const o of [...EntityRegistry.getByType(T.TRUCK), ...(T.BIOHARVESTER ? EntityRegistry.getByType(T.BIOHARVESTER) : [])]) {
         if (o.col < col + w && col < o.col + (o.width || 1) && o.row < row + h && row < o.row + (o.height || 1)) {
           flashMessage('Cannot place a truck there; already occupied!');
           return;
@@ -1985,8 +1985,8 @@ const InputManager = (() => {
         if (!deposit) { flashMessage(`${wDef.label} footprint must cover a helium gas field${type === T.HELIUMWELL2 ? ' or a Helium Well' : ''}!`); return; }
         return tryPlaceHeliumWell(deposit, type);
       }
-      if (type === T.TRUCK || type === T.HAULER) {
-        // Trucks need to fall through here so they can be placed on top of
+      if (type === T.TRUCK || type === T.HAULER || type === T.BIOHARVESTER) {
+        // Trucks (and the Biofuel Harvester, which drives like one) need to fall through here so they can be placed on top of
         // roads/wires/poles/pipes/conveyors — those all count as "occupied"
         // to canPlaceFootprint, but a truck legitimately drives over them
         // (see PASSTHROUGH in truck.js). The bug: this used to fall through
@@ -1998,7 +1998,9 @@ const InputManager = (() => {
         // through when every tile in the footprint is either empty or one
         // of the genuinely passable types; anything else (including another
         // truck) blocks placement like it does for every other entity type.
-        const TRUCK_PLACEMENT_PASSTHROUGH = new Set([T.WIRE, T.POLE, T.LAMP, T.ROAD, T.POWERTOWER, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR]);
+        const TRUCK_PLACEMENT_PASSTHROUGH = new Set([T.WIRE, T.POLE, T.LAMP, T.ROAD, T.POWERTOWER, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR,
+          // A harvester can be set down in the woods: it mulches what it stands on.
+          ...(type === T.BIOHARVESTER ? [T.TREE, T.BUSH] : [])]);
         let blocked = false;
         for (let r = row; r < row + h && !blocked; r++) {
           for (let c = col; c < col + w && !blocked; c++) {
@@ -2246,7 +2248,7 @@ const InputManager = (() => {
         // the player-built ones have to as well. No rotation: their sprites
         // only exist in one orientation.
         entity.def = { ...EntityDefs[type] };
-      } else if (type === T.TRUCK || type === T.HAULER) {
+      } else if (type === T.TRUCK || type === T.HAULER || type === T.BIOHARVESTER) {
         // Trucks use continuous _angle (radians) rather than the discrete
         // _rotation buildings use — convert the same 0-3 N/E/S/W cycle.
         entity._angle = ((state.placementRotation || 0) % 4) * (Math.PI / 2);
@@ -2257,7 +2259,7 @@ const InputManager = (() => {
       // drove off on a patrol (which runs off the grid, skipGrid) nothing
       // handed them back: the wire was gone from the map and from saves, and
       // the tiles still read as the truck, so nothing could be built there.
-      if (type !== T.TRUCK && type !== T.HAULER) GridManager.setEntityFootprint(entity);
+      if (type !== T.TRUCK && type !== T.HAULER && type !== T.BIOHARVESTER) GridManager.setEntityFootprint(entity);
     } else {
       // If placing a wire over a pipe, store the pipe for BFS continuity and restoration
       if (type === T.WIRE) {
@@ -2272,7 +2274,7 @@ const InputManager = (() => {
       }
       GridManager.setEntity(col, row, entity);
     }
-    if (type === T.TRUCK || type === T.HAULER) { EntityRegistry.add(entity); selectTool(null); }
+    if (type === T.TRUCK || type === T.HAULER || type === T.BIOHARVESTER) { EntityRegistry.add(entity); selectTool(null); }
     if (type === T.GOVERNOR) {
       const _gens = GovernorSystem.generatorsFor(entity);
       // Attaching says nothing (the generator's panel shows it); only a
@@ -2483,7 +2485,23 @@ const InputManager = (() => {
     tryRemove(col, row);
   }
 
+  // Delete a Biofuel Harvester (world space, never on the grid), refunding
+  // what was paid for it, as a truck is.
+  function _removeHarvester(hv, suppressSound) {
+    if (BioHarvester.isDriven(hv)) BioHarvester.stopDriving();
+    if (EntityInfoPanel.isOpen() && EntityInfoPanel.target === hv) EntityInfoPanel.close();
+    const cost = hv._paid ?? (hv.def?.cost || 0);
+    EntityRegistry.remove(hv);
+    Economy.spend(-cost);
+    HistoryManager.record({ type: 'remove', entity: hv, cost });
+    if (!suppressSound) SFX.demolish?.();
+  }
+
   function tryRemove(col, row, suppressSound = false) {
+    if (typeof BioHarvester !== 'undefined') {
+      const _hv = BioHarvester.hitTest((col + 0.5) * TILE, (row + 0.5) * TILE);
+      if (_hv) { _removeHarvester(_hv, suppressSound); return; }
+    }
     let _existing = GridManager.getEntity(col, row);
     // If grid points at wire/pipe/undergndpipe, or at a road that another
     // (newer) road is overlapping, prefer the topmost road covering this
@@ -4278,6 +4296,20 @@ const InputManager = (() => {
         if (_hit) { DroneInspector.open(_hit.port, _hit.d); SFX.click?.(); isPanning = true; return; }
       }
       if (typeof DroneInspector !== 'undefined') DroneInspector.close();
+      // A Biofuel Harvester under the cursor (it lives in world space like a
+      // truck, often parked over trees): one click opens its panel, a
+      // double-click takes the wheel (or parks it again).
+      if (!state.selectedTool && typeof BioHarvester !== 'undefined') {
+        const _w = Camera.screenToWorld(sx, sy);
+        const _hv = BioHarvester.hitTest(_w.x, _w.y);
+        if (_hv) {
+          if (BioHarvester.handleClick(_hv)) EntityInfoPanel.close(); else EntityInfoPanel.open(_hv);
+          SFX.click?.(); isPanning = true; return;
+        }
+        // Driving one: a left click anywhere else (A on a controller) cuts
+        // the tree its arm is on, and never builds or selects.
+        if (e.button === 0 && BioHarvester.getDriven()) { BioHarvester.cutAimed(window.GW_MOBILE ? sx : undefined, window.GW_MOBILE ? sy : undefined); isPanning = true; return; }
+      }
 
       let entity     = GridManager.getEntity(col, row);
       // Fallback: if no entity at tile, OR the entity here is something a
@@ -4386,6 +4418,9 @@ const InputManager = (() => {
         const _cy = _trk._wy + TILE * 1.5;       // vertical center of 3-tile body
         if (Math.abs(_worldX - _cx) < TILE && Math.abs(_worldY - _cy) < TILE * 1.5) { _truckHit = _trk; break; }
       }
+      // A Biofuel Harvester: right-click removes it (refunded), like a truck.
+      const _hvHit = typeof BioHarvester !== 'undefined' ? BioHarvester.hitTest(_worldX, _worldY) : null;
+      if (_hvHit && !_truckHit) { _removeHarvester(_hvHit); rmbDeleteDrag = true; return; }
       if (_truckHit) {
         // Right-click always deletes the truck outright — clearing just its
         // path is a separate, explicit action (the 🗑 Clear button in the
@@ -5129,9 +5164,9 @@ const InputManager = (() => {
         }
       } else {
         // No movement — treat as a click: open inspector
-        const INSPECTABLE = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.SOLAR, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.PROTECTOR, T.PROTECTOR2, T.PROTECTOR3, T.AQUIFER, T.WATEREXTRACTOR, T.HYDROGENERATOR, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.HVPYLON, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.BATTERY, T.WIRE, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.CONVEYOR, T.COALGENERATOR, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.REFINERY, T.FUELGEN, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.TRUCK, T.ROAD, T.DAM, T.HYDROTURBINE, T.SHAFT, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.MK4RESEARCH, T.MK5RESEARCH, T.ELECTROLYZER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.PIPE, T.UNDERGNDPIPE, T.COALWASTE, T.OILWASTE, T.NUCLEARWASTE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
+        const INSPECTABLE = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.BIOHARVESTER, T.SOLAR, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.PROTECTOR, T.PROTECTOR2, T.PROTECTOR3, T.AQUIFER, T.WATEREXTRACTOR, T.HYDROGENERATOR, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.HVPYLON, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.BATTERY, T.WIRE, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.CONVEYOR, T.COALGENERATOR, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.REFINERY, T.FUELGEN, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.TRUCK, T.ROAD, T.DAM, T.HYDROTURBINE, T.SHAFT, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.MK4RESEARCH, T.MK5RESEARCH, T.ELECTROLYZER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.PIPE, T.UNDERGNDPIPE, T.COALWASTE, T.OILWASTE, T.NUCLEARWASTE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
         if (INSPECTABLE.includes(dragEntity.type)) {
-          const ENTITY_PANEL_TYPES = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.HVPYLON, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.CONVEYOR, T.WATEREXTRACTOR, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.PIPE, T.UNDERGNDPIPE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
+          const ENTITY_PANEL_TYPES = [T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.TREE, T.BUSH, T.BIOFUELGEN, T.BIOHARVESTER, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CABIN, T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.POLE, T.POWERTOWER, T.HVPYLON, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.BATTERY, T.SURVEY, T.SURVEY2, T.GEODEPOSIT, T.GEOWELL, T.GEOTURBINE, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.COALDEPOSIT, T.OILDEPOSIT, T.URANIUMDEPOSIT, T.SULFURDEPOSIT, T.LITHIUMDEPOSIT, T.RAREEARTHDEPOSIT, T.HELIUMDEPOSIT, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.SOLIDSTORAGE, T.GASSTORAGE, T.CONVEYOR, T.WATEREXTRACTOR, T.GOVERNOR, T.CARBONCAPTURE, T.GASSTATION, T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ, T.CHEMICALPLANT, T.FUELPLANT, T.LEACHPLANT, T.SCMILL, T.COREWORKS, T.COKEOVEN, T.GRAPHITEFURNACE, T.LITHIUMPROCESSPLANT, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.DRONEPORT, T.DRONECHARGER, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.FUSIONFUELPLANT, T.HULKINGFUSIONREACTOR, T.ADVFUSIONREACTOR, T.MHDRING, T.CRYOPLANT, T.HE3SEPARATOR, T.TRITIUMBREEDER, T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2, T.STEAMTURBINE, T.STEAMTURBINE2, T.PIPE, T.UNDERGNDPIPE, T.SMALLPARK, T.COMMUNITYGARDEN, T.TREEDSTREET, T.BASKETBALLCOURT, T.FARMERSMARKET, T.FOUNTAIN, T.SPLASHPAD, T.BASEBALLFIELD, T.PLAYGROUND, T.ALLOTMENTS, T.DOGPARK, T.COMMUNITYCENTER, T.GREENHOUSE, T.CORNERSTORE, T.FARM];
 
           // A lightning-struck building always opens the entity info panel,
           // whatever it would normally open. The repair button (and "repair
@@ -5755,6 +5790,7 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
         showToast('🚛 Truck parked', '#60a020', '#080e00', '#204010');
         return;
       }
+      if (typeof BioHarvester !== 'undefined' && BioHarvester.getDriven()) { BioHarvester.stopDriving(); return; }
       // Check if any panel/window is open
       const anyOpen = _anyPanelOpen();
 
@@ -6045,13 +6081,22 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
     if (ent._chopProgress >= 1) {
       const isBush = ent.type === T.BUSH;
       const _bf2 = isBush ? BiofuelSystem.rollYield(1, 5) : BiofuelSystem.rollYield(4, 8);
-      BiofuelSystem.addFuel(_bf2);
+      BiofuelSystem.addHandChopped(_bf2);
       // Spawn particles at world centre of tile
       const _wx = (_chopTarget.col + 0.5) * TILE;
       const _wy = (_chopTarget.row + 0.5) * TILE;
-      Particles.spawn(_wx, _wy, isBush ? '#40c030' : '#8B4513', isBush ? 5 : 6);
-      if (!isBush) Particles.spawn(_wx, _wy, '#5a3010', 3);  // extra dark brown for trees
-      GridManager.removeEntity(_chopTarget.col, _chopTarget.row);
+      // It breaks apart as a felled tree does, not just vanishing: a tree
+      // into logs, splinters and leaves, a bush into tumbling clumps and
+      // twigs (2026-12-13, Pierce: "right clicking to cut trees should have
+      // the new animation. make one for bushes to"). Thrown a random way;
+      // the chop's own sound plays below, so the break is quiet for a bush
+      // (a tree still crashes down).
+      const _ka = Math.random() * Math.PI * 2;
+      if (!(typeof BioHarvester !== 'undefined' && BioHarvester.knockDown && BioHarvester.knockDown(ent, Math.cos(_ka), Math.sin(_ka), isBush))) {
+        Particles.spawn(_wx, _wy, isBush ? '#40c030' : '#8B4513', isBush ? 5 : 6);
+        if (!isBush) Particles.spawn(_wx, _wy, '#5a3010', 3);  // extra dark brown for trees
+        GridManager.removeEntity(_chopTarget.col, _chopTarget.row);
+      }
       if (isBush) SFX.bush(); else SFX.treecut();
       if (BiofuelSystem.hasAnyPlaced()) showToast(`🌿 +${_bf2} biofuel collected`, '#40c040', '#041004', '#204020', 'biofuel-collect');
       _chopTarget = null;
@@ -6122,7 +6167,7 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
     // pause menu. World map is intentionally excluded — that's already
     // checked directly by name wherever this is consulted.
     hasEscapeTarget() {
-      return _pathActive || !!TruckSystem.getDriven() || _anyPanelOpen() || _selArmed || _sel.size > 0
+      return _pathActive || !!TruckSystem.getDriven() || (typeof BioHarvester !== 'undefined' && !!BioHarvester.getDriven()) || _anyPanelOpen() || _selArmed || _sel.size > 0
         || (typeof RelocatePicker !== 'undefined' && RelocatePicker.active)
         || (typeof ContractSystem !== 'undefined' && ContractSystem.isOpen());
     },
