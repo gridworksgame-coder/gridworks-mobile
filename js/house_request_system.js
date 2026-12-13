@@ -310,7 +310,7 @@ const HouseRequestSystem = (() => {
     { name: 'Starlite Motor Inn', subtype: 'motel',   upfront: 9000,  fee: 12,  peakDraw: 10, desc: '10 kW evenings and overnight · 3 kW midday', weight: 8 },
     { name: 'The Harbourside',  subtype: 'boutiquehotel', upfront: 22000, fee: 27, peakDraw: 20, desc: '20 kW evening peak with the rooftop bar · 8 kW daytime', weight: 3, unlock: hasBigGrid, rare: true },
     { name: 'Grand Hotel',      subtype: 'hotel',       upfront: 24000, fee: 30,  peakDraw: 28, desc: '28 kW night peak · 10 kW daytime',               weight: 3, unlock: hasBigGrid,  rare: true },
-    { name: 'Shopping Mall',    subtype: 'mall',        upfront: 32000, fee: 38,  peakDraw: 45, desc: '45 kW evening peak · 15 kW daytime',             weight: 2, unlock: hasBigGrid,  rare: true },
+    { get name() { const c = typeof CityInfo !== 'undefined' && CityInfo.getCityName ? (CityInfo.getCityName() || '').trim() : ''; return c ? `${c} Mall` : 'Shopping Mall'; },   subtype: 'mall',        upfront: 32000, fee: 38,  peakDraw: 45, desc: '45 kW evening peak · 15 kW daytime',             weight: 2, unlock: hasBigGrid,  rare: true },
     { name: 'Aurora Galleria',  subtype: 'galleria',    upfront: 36000, fee: 42,  minDraw: 4, peakDraw: 50, desc: '50 kW evening peak · 22–32 kW daytime · façade lit all night', weight: 2, unlock: hasBigGrid,  rare: true },
     { name: 'The Grand Arcade', subtype: 'arcade',      upfront: 28000, fee: 34,  minDraw: 3, peakDraw: 34, desc: '34 kW through the afternoon · open 08:00–20:00', weight: 2, unlock: hasBigGrid,  rare: true },
     { name: 'The Picture House', subtype: 'movietheater', upfront: 26000, fee: 32, peakDraw: 26, desc: '26 kW evening screenings · 10 kW matinees · dark 01:00–11:00', weight: 6, unlock: hasBigGrid },
@@ -3645,6 +3645,7 @@ const HouseRequestSystem = (() => {
       // the entity itself.
       return COMMERCIAL_POOL.find(b => b.name === name)
           || INDUSTRIAL_POOL.find(i => i.name === name)
+          || (name === 'Shopping Mall' ? COMMERCIAL_POOL.find(b => b.subtype === 'mall') : null)   // malls placed before they took the city's name
           || null;
     },
     // Wealth-tier lookup by family name — lets houses placed before
