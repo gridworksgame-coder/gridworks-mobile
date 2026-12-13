@@ -14929,6 +14929,10 @@ const _SIGN_STYLES = (() => {
   add('FROSTLINE|AURORA|GALLERIA', { kind: 'neon', font: _SG.script, weight: 700, tube: '#7adcff', board: '#101824' });
   add('ON AIR', { kind: 'neon', font: _SG.deco, weight: 700, track: 0.1, tube: '#ff3030', board: '#1a1010' });
   add('WGRD 98.7', { kind: 'neon', font: _SG.deco, weight: 700, track: 0.06, tube: '#40c8ff', board: '#10141c' });
+  // the Shopping Mall's anchor stores (Pierce, 2026-12-13: "STYLE and SALE
+  // text should look better"): neon on a dark rail over the coloured band
+  add('STYLE', { kind: 'neon', font: _SG.script, weight: 700, text: 'Style', tube: '#ff5aa8', board: '#24101c' });
+  add('SALE', { kind: 'neon', font: _SG.heavy, weight: 400, track: 0.14, tube: '#4aa8ff', board: '#0e1626' });
   // the layout-driven signs (IND_ART_LAYOUT labels)
   add('The Blue Note', { kind: 'neon', font: _SG.script, weight: 700, tube: '#4aa8ff', board: '#10142a' });
   add('JAZZ|MIRRORBALL', { kind: 'neon', font: _SG.script, weight: 700, text: null, tube: '#ffcc40', board: '#1a1410' });
