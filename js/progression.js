@@ -213,7 +213,7 @@ const Progression = (() => {
       tier:  1,
       label: 'Biofuel Harvester',
       check: () => BiofuelSystem.getHandChopped() >= BiofuelSystem.HARVESTER_UNLOCK,
-      hint:  `Chop ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand (hold right-click on trees and bushes)`,
+      hint:  `Research Station MK1 · Chop ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand (hold right-click on trees and bushes)`,
     },
     {
       id:    T.MONITOR,
@@ -1320,7 +1320,7 @@ const Progression = (() => {
   // gated on it: WIRE is how power reaches anything at all, and RESEARCH is
   // the MK1 station itself — gating it on a powered MK1 is a hard deadlock.
   // Both already bypass the manual-unlock flow (see checkUnlocks).
-  const POWER_GATE_EXEMPT = new Set([T.WIRE, T.RESEARCH, T.BIOHARVESTER]);
+  const POWER_GATE_EXEMPT = new Set([T.WIRE, T.RESEARCH]);
   // Ready items whose goal checkUnlocks() re-checks (see there). Advanced Fuel
   // Processing went 50 → 25 → 50 plutonium; saves made at 25 held it ready.
   // The Rare Earth Scan moved from the Hyperion briefing to D-He3 burned;
@@ -1627,9 +1627,10 @@ const Progression = (() => {
         // in the dark — the moment the station comes back on, the item goes
         // ready on the next tick without the player redoing anything.
         if (!POWER_GATE_EXEMPT.has(def.id) && !tierPowered(def.tier)) return;
-        if (def.id === T.WIRE || def.id === T.RESEARCH || def.id === T.BIOHARVESTER) {
-          // Auto-unlock immediately (the Harvester too: chopping by hand is
-          // the whole of its research)
+        // The Harvester is confirmed at Research Station MK1 like the rest
+        // of tier 1 (Pierce, 2026-12-13); it used to unlock on its own.
+        if (def.id === T.WIRE || def.id === T.RESEARCH) {
+          // Auto-unlock immediately
           unlocked.add(def.id);
           if (def.id === T.RESEARCH && typeof ResearchMilestone !== 'undefined') ResearchMilestone.show(1);
           showUnlockToast(def.label);

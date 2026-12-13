@@ -771,8 +771,8 @@ const TutorialSystem = (() => {
           check: () => Progression.isUnlocked(T.FISHINGPOLE),
         },
         {
-          text: "Fish hold oil you can extract as biofuel, far more than trees.\n\nHold down LMB within 3 tiles of water to cast.",
-          more: "Why a fishing pole? Fish hold oil you can extract as biofuel, far more than trees and bushes.\n\nFind water and hold down LMB within 3 tiles of it to cast. If you can\'t find any, press M to open the map.",
+          text: "Fishing makes money: every catch sells for cash, a few hundred dollars or more. Fish also hold oil you extract as biofuel, far more than trees.\n\nHold down LMB within 3 tiles of water to cast.",
+          more: "Why a fishing pole? It makes money: every catch sells for cash, from about $100 for junk to a few thousand for the rarest fish. Fish also hold oil you can extract as biofuel, far more than trees and bushes.\n\nFind water and hold down LMB within 3 tiles of it to cast. If you can\'t find any, press M to open the map.",
           subject: [T.FISHINGPOLE],
           manual: true,
           highlight: T.FISHINGPOLE,
@@ -787,8 +787,8 @@ const TutorialSystem = (() => {
         },
         {
           id: 'fishreward',
-          text: "You got biofuel and cash from the fish! Rarer fish give more.\n\nEvery tutorial is kept in the Compendium (bottom right).",
-          more: "You extracted biofuel from the fish, and got some money for it! Rarer fish give more; junk gives nothing.\n\nKeep the grid running on fish and plants until your next generator unlocks.\n\nEvery tutorial is kept in the Compendium (the book button, bottom right), along with everything you unlock.",
+          text: "You sold the fish for cash and got biofuel from it too! Fishing is a good way to earn money early on; rarer fish pay more.\n\nEvery tutorial is kept in the Compendium (bottom right).",
+          more: "You sold the fish for cash and extracted biofuel from it! Fishing is a good way to earn money early on: rarer fish pay more, and even junk sells for a little (it just has no biofuel).\n\nKeep the grid running on fish and plants until your next generator unlocks.\n\nEvery tutorial is kept in the Compendium (the book button, bottom right), along with everything you unlock.",
           subject: [T.FISHINGPOLE],
           manual: true,
           highlightDom: ['btn-compendium'],
@@ -805,8 +805,8 @@ const TutorialSystem = (() => {
         && BiofuelSystem.getHandChopped() >= BiofuelSystem.HARVESTER_UNLOCK / 2 && !Progression.isUnlocked(T.BIOHARVESTER),
       steps: [
         {
-          text: () => `Keep chopping! ${BiofuelSystem.HARVESTER_UNLOCK} biofuel chopped by hand unlocks the Biofuel Harvester, a forestry machine that fells trees for you.`,
-          more: () => `Keep chopping! Once you have chopped ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand (right-click held on trees and bushes), you unlock the Biofuel Harvester: a forestry machine that fells trees into biofuel for your generators.\n\nFish and trees the Harvester fells don't count toward it. PROGRESS shows how far along you are.`,
+          text: () => `Keep chopping! ${BiofuelSystem.HARVESTER_UNLOCK} biofuel chopped by hand lets you unlock the Biofuel Harvester at your Research Station MK1: a forestry machine that fells trees for you.`,
+          more: () => `Keep chopping! Once you have chopped ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand (right-click held on trees and bushes), you can unlock the Biofuel Harvester at your Research Station MK1: a forestry machine that fells trees into biofuel for your generators.\n\nFish and trees the Harvester fells don't count toward it. PROGRESS shows how far along you are.`,
           subject: ['veg:tree'],
           manual: true,
         },
@@ -819,7 +819,7 @@ const TutorialSystem = (() => {
       steps: [
         {
           text: "You unlocked the Biofuel Harvester! Place one from the GENERATION tab, near some trees.",
-          more: "All that chopping paid off: you unlocked the Biofuel Harvester!\n\nPlace one from the GENERATION tab, somewhere with plenty of trees round it. It costs $3/s upkeep and needs no power.",
+          more: "All that chopping paid off: you unlocked the Biofuel Harvester at your Research Station!\n\nPlace one from the GENERATION tab, somewhere with plenty of trees round it. It costs $3/s upkeep and needs no power.",
           subject: [T.BIOHARVESTER],
           highlight: T.BIOHARVESTER,
           dismissable: true,

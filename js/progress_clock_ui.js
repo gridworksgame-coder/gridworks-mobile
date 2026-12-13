@@ -147,6 +147,7 @@ function updateProgressTracker() {
   const NEXT_UNLOCKS = [
     { type: T.WIRE,          label: 'Cable' },
     { type: T.RESEARCH,      label: 'Research Station MK1' },
+    { type: T.BIOHARVESTER,  label: 'Biofuel Harvester' },
     { type: T.POLE,          label: 'Power Pole' },
     { type: T.CELLTOWER,     label: 'Cell Tower' },
     { type: T.CIRCUITSWITCH, label: 'Circuit Switch' },

@@ -101,7 +101,7 @@ const InspectionPanel = (() => {
         {
           type: T.BIOHARVESTER,
           name: 'Biofuel Harvester',
-          desc: `Vehicle, $2,500, $3/s upkeep (+$2/s in automatic mode), no power. Drive it yourself and cut trees with its arm, or switch on automatic mode and it fells the trees round where you park it, into biofuel for your generators. Unlocks after chopping ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand.`,
+          desc: `Vehicle, $2,500, $3/s upkeep (+$2/s in automatic mode), no power. Drive it yourself and cut trees with its arm, or switch on automatic mode and it fells the trees round where you park it, into biofuel for your generators. Unlocks at Research Station MK1 after chopping ${BiofuelSystem.HARVESTER_UNLOCK} biofuel by hand.`,
           cost: 0,
           getProgress() { return { current: Math.min(Math.floor(BiofuelSystem.getHandChopped()), BiofuelSystem.HARVESTER_UNLOCK), target: BiofuelSystem.HARVESTER_UNLOCK, unit: 'biofuel chopped by hand' }; },
         },
@@ -1211,7 +1211,7 @@ const InspectionPanel = (() => {
         {
           type: T.FISHINGPOLE,
           name: 'Fishing Pole',
-          desc: 'Cast over any water tile to fish for biofuel. Unlocks once the Research Station is unlocked and 5,000 Ws have been generated.',
+          desc: 'Cast over any water tile to fish: every catch sells for cash, and fish give biofuel too. Unlocks once the Research Station is unlocked and 5,000 Ws have been generated.',
           cost: 0,
           getProgress() {
             if (!Progression.isUnlocked(T.RESEARCH)) return { current: 0, target: 1, unit: 'Research Station needed' };

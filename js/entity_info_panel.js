@@ -4715,7 +4715,8 @@ const EntityInfoPanel = (() => {
         row('Research Unlock', BiofuelSystem.getTotalCollected() >= 125 ? 'Unlocked ✓' : `${BiofuelSystem.getTotalCollected()}/125`, BiofuelSystem.getTotalCollected() >= 125 ? 'good' : 'dim'),
         ...(T.BIOHARVESTER ? [(() => {
           const hc = BiofuelSystem.getHandChopped(), need = BiofuelSystem.HARVESTER_UNLOCK;
-          return row('Harvester Unlock', hc >= need ? 'Unlocked ✓' : `${hc}/${need} chopped by hand`, hc >= need ? 'good' : 'dim');
+          const done = Progression.isUnlocked(T.BIOHARVESTER);
+          return row('Harvester Unlock', done ? 'Unlocked ✓' : hc >= need ? 'Ready at Research MK1' : `${hc}/${need} chopped by hand`, done ? 'good' : hc >= need ? 'warn' : 'dim');
         })()] : []),
       );
       section(row('Upkeep', `-$${e.def.upkeep}/s`, 'bad'), row('Cost', formatMoney(e.def.cost)));

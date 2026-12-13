@@ -1138,6 +1138,37 @@ const BioHarvester = (() => {
   }
   // A part in its own frame: origin at its hinge/pivot, +y forward, scaled
   // along y by sy (a raised boom section is shorter seen from above).
+  // Lit renders (2026-12-13, Pierce: "still looks a little flat"): each
+  // frame, boom and head is also rendered under a lower sun from LIT_N
+  // bearings round it (ind_<k>_l<i>.png, render_bio_harvester.py; bearing
+  // i * 360 / LIT_N in the part's frame, 0 = from its right, counter-
+  // clockwise). The game's light comes from the top left of the screen, so
+  // as a part turns, the two renders either side of the light's bearing on it
+  // are drawn, the second blended over the first: the sunny side and the
+  // shade inside the model stay toward the sun. Until they load, the plain
+  // overhead sprite and the gradient (_shade) stand in.
+  const LIT_N = 8;
+  // The two lit renders of k either side of the light's bearing on a part
+  // turned by a, and how far toward the second; null until both are in.
+  function _litPair(k, a) {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const lx = -0.6 * ca - 0.8 * sa, ly = 0.6 * sa - 0.8 * ca;      // toward the light, in the part's screen frame
+    let f = Math.atan2(-ly, lx) / (Math.PI * 2) * LIT_N;            // bearing in the part's own (y-up) frame, in steps
+    f = ((f % LIT_N) + LIT_N) % LIT_N;
+    const i0 = Math.floor(f) % LIT_N, i1 = (i0 + 1) % LIT_N;
+    const A = IndArt.get(`ind_${k}_l${i0}`), B = IndArt.get(`ind_${k}_l${i1}`);
+    return A && B ? [A, B, f - Math.floor(f)] : null;
+  }
+  function _litPart(ctx, k, a, sy = 1) {
+    const P = _litPair(k, a);
+    if (!P) { _part(ctx, k, sy); _shade(ctx, a, k, sy); return; }
+    const [A, B, w] = P;
+    const [x0, x1, y0, y1] = BIOHARV_ART[k].rect;
+    const X = x0 * M, Y = -y1 * M * sy, W = (x1 - x0) * M, H = (y1 - y0) * M * sy;
+    const a0 = ctx.globalAlpha;
+    ctx.drawImage(A, X, Y, W, H);
+    if (w > 0.01) { ctx.globalAlpha = a0 * w; ctx.drawImage(B, X, Y, W, H); ctx.globalAlpha = a0; }
+  }
   function _part(ctx, k, sy = 1) {
     const im = IndArt.get('ind_' + k); if (!im) return false;
     const [x0, x1, y0, y1] = BIOHARV_ART[k].rect;
@@ -1165,12 +1196,40 @@ const BioHarvester = (() => {
     hv_rear:  [[-1, -1.58], [-1, -0.22], [-1, -3.13], [-1, -1.77], [1, -1.58], [1, -0.22], [1, -3.13], [1, -1.77]],
     hv_front: [[-1, 0.27], [-1, 1.63], [-1, 1.67], [-1, 3.03], [1, 0.27], [1, 1.63], [1, 1.67], [1, 3.03]],
   };
-  function _wheels(ctx, e, k) {
+  // The tread seen from above is a cylinder rolling away fore and aft, but
+  // even lit low it read flat (Pierce, 2026-12-13: "the wheels still look
+  // flat"). Each tyre image gets a curve shading baked over it once (cached):
+  // dark where the tread turns away at the front and back, a soft sheen
+  // across the crown. The tyre fills 14.5-85.5% of the image's height.
+  const _round = new WeakMap();
+  function _rounded(im) {
+    let c = _round.get(im); if (c) return c;
+    c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+    const t0 = 0.145, t1 = 0.855, at = (u) => t0 + (t1 - t0) * u;
+    const gr = g.createLinearGradient(0, 0, 0, c.height);
+    gr.addColorStop(0, 'rgba(0,0,0,0.7)'); gr.addColorStop(at(0), 'rgba(0,0,0,0.7)');
+    gr.addColorStop(at(0.12), 'rgba(0,0,0,0.38)'); gr.addColorStop(at(0.3), 'rgba(0,0,0,0.08)');
+    gr.addColorStop(at(0.44), 'rgba(255,255,255,0.1)'); gr.addColorStop(at(0.56), 'rgba(255,255,255,0.1)');
+    gr.addColorStop(at(0.7), 'rgba(0,0,0,0.08)'); gr.addColorStop(at(0.88), 'rgba(0,0,0,0.38)');
+    gr.addColorStop(at(1), 'rgba(0,0,0,0.7)'); gr.addColorStop(1, 'rgba(0,0,0,0.7)');
+    g.globalCompositeOperation = 'source-atop'; g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+    _round.set(im, c); return c;
+  }
+  // a: the frame's turn, for the tyres' lit renders (as _litPart).
+  function _wheels(ctx, e, k, a = 0) {
     const f = (((e._odoS || 0) / LUG_PX) % 1 + 1) % 1;
     const key = 'hv_wheel_' + (Math.floor(f * WHEEL_PHASES) % WHEEL_PHASES);
-    const im = IndArt.get('ind_' + key) || IndArt.get('ind_hv_wheel_0'); if (!im) return;
+    const P = _litPair(key, a);
+    const im0 = P ? P[0] : IndArt.get('ind_' + key) || IndArt.get('ind_hv_wheel_0'); if (!im0) return;
+    const im = _rounded(im0), im1 = P ? _rounded(P[1]) : null;
     const [x0, x1, y0, y1] = BIOHARV_ART[key].rect;
-    for (const [x, y] of WHEELS[k]) ctx.drawImage(im, (x + x0) * M, (-y - y1) * M, (x1 - x0) * M, (y1 - y0) * M);
+    const a0 = ctx.globalAlpha;
+    for (const [x, y] of WHEELS[k]) {
+      const X = (x + x0) * M, Y = (-y - y1) * M, W = (x1 - x0) * M, H = (y1 - y0) * M;
+      ctx.drawImage(im, X, Y, W, H);
+      if (P && P[2] > 0.01) { ctx.globalAlpha = a0 * P[2]; ctx.drawImage(im1, X, Y, W, H); ctx.globalAlpha = a0; }
+    }
   }
 
   // Boom pieces' plan lengths for a reach: the main boom takes the first
@@ -1214,8 +1273,7 @@ const BioHarvester = (() => {
     }
     // Frames.
     for (const [k, a] of [['hv_rear', ra], ['hv_front', fa]]) {
-      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a); _wheels(ctx, e, k); _part(ctx, k);
-      _shade(ctx, a, k);
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a); _wheels(ctx, e, k, a); _litPart(ctx, k, a);
       ctx.restore();
     }
     // Lamps: headlights and roof light bar after dark or while driven, red tail lamps, brake lamps.
@@ -1223,10 +1281,10 @@ const BioHarvester = (() => {
     // Exhaust off the stack (rear frame), heavier while it pulls or saws.
     _exhaust(ctx, e, t, ra);
     // Boom: main boom, stick, head (saw head turns to face the stem).
-    ctx.save(); ctx.translate(px, py); ctx.rotate(az); _part(ctx, 'hv_boom1', b1 / BOOM1_L); _shade(ctx, az, 'hv_boom1', b1 / BOOM1_L); ctx.restore();
-    ctx.save(); ctx.translate(kx, ky); ctx.rotate(az); _part(ctx, 'hv_boom2', b2 / BOOM2_L); _shade(ctx, az, 'hv_boom2', b2 / BOOM2_L); ctx.restore();
+    ctx.save(); ctx.translate(px, py); ctx.rotate(az); _litPart(ctx, 'hv_boom1', az, b1 / BOOM1_L); ctx.restore();
+    ctx.save(); ctx.translate(kx, ky); ctx.rotate(az); _litPart(ctx, 'hv_boom2', az, b2 / BOOM2_L); ctx.restore();
     ctx.save(); ctx.translate(hx, hy); ctx.rotate(az + e._headRot);
-    _part(ctx, 'hv_head'); _shade(ctx, az + e._headRot, 'hv_head');
+    _litPart(ctx, 'hv_head', az + e._headRot);
     _saw(ctx, e, t);
     ctx.restore();
     _treesOverArm(ctx, e, t, az, px, py, kx, ky, hx, hy, b1, b2);
