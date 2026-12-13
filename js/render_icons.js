@@ -53,6 +53,13 @@ function _iconTruck(c, W, H, hauler) {
 // (scripts/render_bio_harvester.py) at the icon's size: the two frames on
 // their tyres, bent a little at the hinge, nose to the top right, the crane
 // swung out to the side with the felling head at the end.
+// Loaded at boot (one small PNG), so it is in before the first icon is drawn.
+const _hvIconImg = (() => { const im = new Image(); im.onload = () => { if (typeof RenderSystem !== 'undefined' && RenderSystem.repaintIcons) RenderSystem.repaintIcons(); }; im.src = 'img/icon_bioharvester.png'; return im; })();
+function _iconHarvesterPng(c, W, H) {
+  if (!_hvIconImg.complete || !_hvIconImg.naturalWidth) return false;
+  c.drawImage(_hvIconImg, 0, 0, W, H);
+  return true;
+}
 function _iconHarvester(c, W, H) {
   const A = typeof BIOHARV_ART !== 'undefined' ? BIOHARV_ART : null;
   const keys = ['hv_wheel_0', 'hv_rear', 'hv_front', 'hv_boom1', 'hv_boom2', 'hv_head'];
@@ -1543,19 +1550,12 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         }
         c.fillStyle='#20d4ff'; c.font='bold 10px monospace'; c.textAlign='center';
         c.fillText('⚡',W/2,H/2+4); c.textAlign='left';
-      } else if (type === T.BIOHARVESTER && _iconHarvester(c, W, H)) {
-        // drawn from its sprites
       } else if (type === T.BIOHARVESTER) {
-        // Felling rig (while its sprites load): tracks, yellow body, red boom out to a saw disc, a leaf.
-        c.fillStyle = '#222'; c.fillRect(5, H-11, 7, 8); c.fillRect(W-14, H-11, 7, 8);
-        c.fillStyle = '#e8b828'; c.fillRect(6, H-15, W-14, 8);
-        c.fillStyle = '#9fd8ff'; c.fillRect(W-14, H-14, 5, 4);
-        c.strokeStyle = '#d24a24'; c.lineWidth = 3; c.lineCap = 'round';
-        c.beginPath(); c.moveTo(12, H-12); c.lineTo(W-10, 9); c.stroke(); c.lineCap = 'butt';
-        c.fillStyle = '#c8ccd0'; c.beginPath(); c.arc(W-9, 8, 4.5, 0, Math.PI*2); c.fill();
-        c.strokeStyle = '#555'; c.lineWidth = 1; c.stroke();
-        c.fillStyle = '#50c030';
-        c.beginPath(); c.moveTo(5, 13); c.quadraticCurveTo(6, 3, 15, 4); c.quadraticCurveTo(14, 13, 5, 13); c.fill();
+        // The baked icon (img/icon_bioharvester.png, scripts/make_harvester_icon.py:
+        // the lit sprites in _iconHarvester's layout), else drawn from the
+        // sprites. The old hand-drawn rig is gone (Pierce, 2026-12-13: it
+        // still showed where an icon was drawn before the sprites loaded).
+        if (!_iconHarvesterPng(c, W, H)) _iconHarvester(c, W, H);
       } else if (type === T.BIOFUELGEN) {
         // Leaf icon with fuel gauge
         c.strokeStyle = '#50c030'; c.lineWidth = 1.5;
@@ -1918,13 +1918,37 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     if (e.def.capacity > 0) e.charge = e.def.capacity * 0.8;
     const w = e.width * TILE, h = e.height * TILE;
     const k = Math.min((SIZE - 4) / w, (SIZE - 4) / h);
+    // Framed to the footprint; a sprite that reaches past it (the Storage
+    // Container, the Liquid Storage Tank) was cut off at the canvas edge.
+    // Such a thumbnail is drawn again on a canvas PAD times the size, same
+    // scale, and cropped from that (Pierce, 2026-12-13: "the icons for the
+    // containers ... are cut off"). Ones that fit are unchanged.
+    const PAD = 1.8;
+    const first = _drawThumb(e, off, SIZE, w, h, k);
+    if (first !== true) return first;
+    let d;
+    try { d = off.getContext('2d').getImageData(0, 0, SIZE, SIZE).data; } catch (_e) { off._noStore = true; return off; }
+    let bb = _bbox(d, SIZE);
+    if (bb && (bb[0] <= 0 || bb[1] <= 0 || bb[2] >= SIZE - 1 || bb[3] >= SIZE - 1)) {
+      const S2 = Math.round(SIZE * PAD), big = document.createElement('canvas');
+      big.width = big.height = S2;
+      if (_drawThumb(e, big, S2, w, h, k) === true) {
+        try { const d2 = big.getContext('2d').getImageData(0, 0, S2, S2).data; const b2 = _bbox(d2, S2); if (b2) return _crop(big, b2); } catch (_e) {}
+      }
+    }
+    if (!bb) return null;
+    return _crop(off, bb);
+  }
+  // A thumbnail drawn into canvas cv (S px square), the footprint w x h at
+  // scale k centred. true, or what build should return on a failure.
+  function _drawThumb(e, cv, S, w, h, k) {
     const savedCtx = ctx, savedHour = DayNight.hour, savedDark = DayNight.darkness, savedZoom = Camera.zoom;
     try {
-      ctx = off.getContext('2d');
+      ctx = cv.getContext('2d');
       DayNight.hour = () => 13;
       DayNight.darkness = () => 0;
       Camera.zoom = 1;
-      ctx.translate((SIZE - w * k) / 2, (SIZE - h * k) / 2);
+      ctx.translate((S - w * k) / 2, (S - h * k) / 2);
       ctx.scale(k, k);
       renderEntityAt(e, 0, 0, 12.5);
     } catch (err) {
@@ -1933,27 +1957,33 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
       ctx = savedCtx;
       DayNight.hour = savedHour; DayNight.darkness = savedDark; Camera.zoom = savedZoom;
     }
+    return true;
+  }
     // Blank or near-blank result → fall back to the hand-drawn icon.
     // A canvas that can't be read back (the game opened from its folder,
     // file://, taints any canvas a sprite image is drawn on) is used as it
     // is, uncropped: falling back left every building without hand-drawn
     // art (the helium plants, the whole rare earth chain) with a blank icon.
     // It can't be encoded either, so it isn't carried over the reload.
-    let d;
-    try { d = off.getContext('2d').getImageData(0, 0, SIZE, SIZE).data; } catch (_e) { off._noStore = true; return off; }
-    let alpha = 0, x0 = SIZE, y0 = SIZE, x1 = -1, y1 = -1;
-    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-      const a = d[(y * SIZE + x) * 4 + 3];
+  // What was drawn in an S px square image's data: [x0, y0, x1, y1], or
+  // null when it is blank or near blank (under 3% of a full SIZE square).
+  function _bbox(d, S) {
+    let alpha = 0, x0 = S, y0 = S, x1 = -1, y1 = -1;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const a = d[(y * S + x) * 4 + 3];
       alpha += a;
       if (a > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
     if (alpha < SIZE * SIZE * 255 * 0.03 || x1 < 0) return null;
-    // Crop to what was actually drawn and centre it in a square, so small
-    // or thin sprites fill their icon instead of floating in empty footprint.
+    return [x0, y0, x1, y1];
+  }
+  // Crop to what was actually drawn and centre it in a square, so small
+  // or thin sprites fill their icon instead of floating in empty footprint.
+  function _crop(src, [x0, y0, x1, y1]) {
     const cw = x1 - x0 + 1, ch = y1 - y0 + 1, side = Math.max(cw, ch) + 4;
     const out = document.createElement('canvas');
     out.width = out.height = side;
-    out.getContext('2d').drawImage(off, x0, y0, cw, ch, (side - cw) / 2, (side - ch) / 2, cw, ch);
+    out.getContext('2d').drawImage(src, x0, y0, cw, ch, (side - cw) / 2, (side - ch) / 2, cw, ch);
     return out;
   }
   function thumb(type) {

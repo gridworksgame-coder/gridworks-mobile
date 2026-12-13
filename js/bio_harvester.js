@@ -1128,13 +1128,18 @@ const BioHarvester = (() => {
 
   // ── Drawing ─────────────────────────────────────────────────────────
   const _sil = {};
-  function _silhouette(k) {
-    if (_sil[k]) return _sil[k];
+  // soft: the same silhouette blurred (once, cached), for the contact shadow
+  // and the far edge of the cast one.
+  function _silhouette(k, soft = false) {
+    const id = soft ? k + '~' : k;
+    if (_sil[id]) return _sil[id];
     const im = IndArt.get('ind_' + k); if (!im) return null;
     const c = document.createElement('canvas'); c.width = Math.max(1, im.width >> 1); c.height = Math.max(1, im.height >> 1);
-    const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+    const g = c.getContext('2d');
+    if (soft) { const s = _silhouette(k); if (!s) return null; g.filter = 'blur(3px)'; g.drawImage(s, 0, 0); return (_sil[id] = c); }
+    g.drawImage(im, 0, 0, c.width, c.height);
     g.globalCompositeOperation = 'source-in'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-    return (_sil[k] = c);
+    return (_sil[id] = c);
   }
   // A part in its own frame: origin at its hinge/pivot, +y forward, scaled
   // along y by sy (a raised boom section is shorter seen from above).
@@ -1175,11 +1180,13 @@ const BioHarvester = (() => {
     ctx.drawImage(im, x0 * M, -y1 * M * sy, (x1 - x0) * M, (y1 - y0) * M * sy);
     return true;
   }
-  function _partShadow(ctx, k, len, lx, ly, a, sy = 1) {
-    const sil = _silhouette(k); if (!sil) return;
+  // grow: drawn that much larger round its centre (a contact shadow spreads).
+  function _partShadow(ctx, k, len, lx, ly, a, sy = 1, soft = false, grow = 1) {
+    const sil = _silhouette(k, soft); if (!sil) return;
     const [x0, x1, y0, y1] = BIOHARV_ART[k].rect;
+    const w = (x1 - x0) * M, h = (y1 - y0) * M * sy, gx = w * (grow - 1) / 2, gy = h * (grow - 1) / 2;
     ctx.globalAlpha = a;
-    ctx.drawImage(sil, x0 * M - lx * len, -y1 * M * sy - ly * len, (x1 - x0) * M, (y1 - y0) * M * sy);
+    ctx.drawImage(sil, x0 * M - lx * len - gx, -y1 * M * sy - ly * len - gy, w + 2 * gx, h + 2 * gy);
     ctx.globalAlpha = 1;
   }
   const artReady = () => typeof IndArt !== 'undefined' && !(typeof _imageFillsOff !== 'undefined' && _imageFillsOff)
@@ -1247,7 +1254,10 @@ const BioHarvester = (() => {
     const art = artReady();
     const ra = rearAng(e), fa = frontAng(e);
     if (!art) { _renderPainted(ctx, e, t, cx, cy); return; }
-    const shA = 0.4 * (1 - Math.min(1, dark * 1.2));
+    // Darker than it was, and grounded with a soft contact shadow under each
+    // frame (2026-12-13, Pierce: "give it a shadow for contrast to the
+    // ground"): the yellow machine had floated over the grass.
+    const shA = 0.62 * (1 - Math.min(1, dark * 1.2));
     // Shadows first, each frame turned under the light from the top left.
     const shadowFor = (a) => { const ca = Math.cos(a), sa = Math.sin(a); return [-0.6 * ca - 0.8 * sa, 0.6 * sa - 0.8 * ca]; };
     const [b1, b2] = _split(e._reach);
@@ -1260,12 +1270,17 @@ const BioHarvester = (() => {
       for (const [k, a, ox, oy, len, sy] of [['hv_rear', ra, cx, cy, 26, 1], ['hv_front', fa, cx, cy, 26, 1], ['hv_boom1', az, px, py, 55, b1 / BOOM1_L], ['hv_boom2', az, kx, ky, 50, b2 / BOOM2_L], ['hv_head', az + e._headRot, hx, hy, 36, 1]]) {
         const [lx, ly] = shadowFor(a);
         ctx.save(); ctx.translate(ox, oy); ctx.rotate(a);
+        _partShadow(ctx, k, len * 1.15, lx, ly, shA * 0.45, sy, true);     // soft far edge
         _partShadow(ctx, k, len, lx, ly, shA * 0.55, sy);
-        _partShadow(ctx, k, len * 0.8, lx, ly, shA * 0.45, sy);
-        if (WHEELS[k]) for (const [wx, wy] of WHEELS[k]) {               // the tyres' own shadows
-          ctx.save(); ctx.translate(wx * M, -wy * M);
-          _partShadow(ctx, 'hv_wheel_0', 7, lx, ly, shA * 0.4);
-          ctx.restore();
+        _partShadow(ctx, k, len * 0.6, lx, ly, shA * 0.5, sy);
+        if (WHEELS[k]) {
+          _partShadow(ctx, k, 4, lx, ly, shA * 0.9, sy, true, 1.06);      // contact shadow under the frame
+          for (const [wx, wy] of WHEELS[k]) {                              // the tyres' own shadows
+            ctx.save(); ctx.translate(wx * M, -wy * M);
+            _partShadow(ctx, 'hv_wheel_0', 9, lx, ly, shA * 0.6);
+            _partShadow(ctx, 'hv_wheel_0', 2, lx, ly, shA * 0.8, 1, true, 1.12);
+            ctx.restore();
+          }
         }
         ctx.restore();
       }
