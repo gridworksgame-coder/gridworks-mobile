@@ -8923,7 +8923,18 @@ function _cpArt(e, px, py, t) {
       ctx.stroke();
     }
     // stacks: the tail stack's plume while it runs, the start-up vent while it warms
-    const [tx, ty] = P(...L.stackT); _wfSmoke(tx, ty, S * 0.9, t, '236,238,234', running, 0.5);
+    const [tx, ty] = P(...L.stackT);
+    // A scrubber fitted from the panel (the rendered plant used to leave it
+    // out: Pierce, 2026-12-14): the tail gas is ducted off the stack to an
+    // SO2 scrubber tower on the free strip east of it, and what leaves is the
+    // scrubber's white vapour instead of the stack's plume.
+    if (e._scrubber) {
+      const [gx, gy, gz] = L.stackT, scR = 10 * S, [scX, scTop] = P(gx + 1.25, gy - 1.6, 7.2), scBase = P(gx + 1.25, gy - 2.1, 0)[1];
+      const [dx0, dy0] = P(gx, gy, 6.2);
+      _scrubberDuct([[dx0, dy0], [dx0, scTop + 6 * S], [scX - scR + 1 * S, scTop + 6 * S]], S, t, running);
+      _scrubberTower(scX, scTop, scBase, scR, S, t, running, 1);
+      if (running && Camera.zoom > 0.45) _scrubberVapour(scX, scTop - 4 * S, S, t, 4, 0.8);
+    } else _wfSmoke(tx, ty, S * 0.9, t, '236,238,234', running, 0.5);
     const [sx, sy] = P(...L.stackB); _wfSmoke(sx, sy, S * 0.5, t + 2, '210,200,150', on && !running, 0.4);
     // the steam drum's safety valve lifting now and then
     if (running) {

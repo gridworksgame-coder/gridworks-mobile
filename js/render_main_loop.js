@@ -282,7 +282,52 @@ const BuildingSpriteCache = (() => {
     _artMg.set(ck, mg);
     return mg;
   }
-  const _marginOf = (e) => Math.max(_margin(e.type), _artMargin(e));
+  // What the picture really paints past its footprint, tiles each side
+  // { l, r, t, b }, measured once per kind of building (type, subtype, size,
+  // turn) by drawing it small into a scratch canvas with a wide border. The
+  // hand-set margins above fell behind the art: the rendered Chemical Plant
+  // stands 4.6 tiles over its top edge and the refinery 4.0 on a two-tile
+  // margin, so the cached bitmap cut their columns and stacks off flat
+  // (Pierce, 2026-12-14). Only the cached kinds are measured. A sprite still
+  // loading draws short, so each kind is measured again a few times over its
+  // first half-minute and keeps the largest reach (a bitmap baked with a
+  // smaller margin is then rebaked: see draw()).
+  const _meas = new Map(), _MEAS_B = 16, _MEAS_S = 0.125;
+  let _measCv = null;
+  function _measured(e) {
+    if (!eligible(e.type)) return null;
+    const w = e.width || 1, h = e.height || 1;
+    const ck = e.type + '|' + (e.commercialSubtype || '') + '|' + (e.commercialSubtype === 'factory' ? e.businessName || '' : '') + '|' + w + 'x' + h + '|' + ((e._rotation || e.rotation || 0) & 3);
+    const rec = _meas.get(ck), now = performance.now();
+    if (rec && (rec.tries >= 4 || now < rec.next)) return rec.v;
+    let v = null;
+    const B = _MEAS_B * TILE, s = _MEAS_S, cw = Math.ceil((w * TILE + 2 * B) * s), chh = Math.ceil((h * TILE + 2 * B) * s);
+    if (!_measCv) _measCv = document.createElement('canvas');
+    _measCv.width = cw; _measCv.height = chh;
+    const g = _measCv.getContext('2d', { willReadFrequently: true }), main = ctx;
+    const x = (e.col || 0) * TILE, y = (e.row || 0) * TILE;
+    g.setTransform(s, 0, 0, s, (B - x) * s, (B - y) * s);
+    ctx = g;
+    try { SplitPhase.run('static', () => renderEntityAt(e, x, y, 0)); } catch (_err) { v = undefined; } finally { ctx = main; }
+    if (v === null) {
+      const a = g.getImageData(0, 0, cw, chh).data;
+      let x0 = cw, x1 = -1, y0 = chh, y1 = -1;
+      for (let yy = 0; yy < chh; yy++) for (let xx = 0, i = yy * cw * 4 + 3; xx < cw; xx++, i += 4) if (a[i] > 24) {
+        if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+      }
+      if (x1 >= 0) {
+        const tp = TILE * s, b = B * s, up = q => Math.max(0, Math.ceil(q + 0.3));
+        v = { l: up((b - x0) / tp), r: up((x1 + 1 - b - w * TILE * s) / tp), t: up((b - y0) / tp), b: up((y1 + 1 - b - h * TILE * s) / tp) };
+      }
+    }
+    const old = rec && rec.v, tries = rec ? rec.tries + 1 : 1;
+    if (old && v) v = (v.l > old.l || v.r > old.r || v.t > old.t || v.b > old.b)
+      ? { l: Math.max(v.l, old.l), r: Math.max(v.r, old.r), t: Math.max(v.t, old.t), b: Math.max(v.b, old.b) } : old;
+    else v = v || old || null;
+    _meas.set(ck, { v, tries, next: now + [1000, 4000, 12000, 30000][tries - 1] });
+    return v;
+  }
+  const _marginOf = (e) => { const v = _measured(e); return Math.max(_margin(e.type), _artMargin(e), v ? Math.max(v.l, v.r, v.t, v.b) : 0); };
   const _ext = new Map();
   function _artKey(e) {
     if (typeof IND_ART_LAYOUT === 'undefined') return null;
@@ -296,10 +341,17 @@ const BuildingSpriteCache = (() => {
     if (e.type === T.INDUSTRIAL) return _indArtKeyOf(e);
     return typeof _GOV_ART_KEY !== 'undefined' && _GOV_ART_KEY[e.type] || _parkArtKey(e);
   }
+  // extent() widened by what the picture was measured to paint (_measured).
+  function _extMeasured(e, v) {
+    const ms = _measured(e);
+    if (!ms) return v;
+    if (v._ms !== ms) { v._ms = ms; v._out = { l: Math.max(v.l, ms.l), r: Math.max(v.r, ms.r), t: Math.max(v.t, ms.t), b: Math.max(v.b, ms.b) }; }
+    return v._out;
+  }
   function extent(e) {
-    const w = e.width || 1, h = e.height || 1, ck = e.type + '|' + (e.commercialSubtype || '') + '|' + w + 'x' + h;
+    const w = e.width || 1, h = e.height || 1, ck = e.type + '|' + (e.commercialSubtype || '') + '|' + (e.commercialSubtype === 'factory' ? e.businessName || '' : '') + '|' + w + 'x' + h + '|' + ((e._rotation || e.rotation || 0) & 3);
     let v = _ext.get(ck);
-    if (v) return v;
+    if (v) return _extMeasured(e, v);
     const m = _margin(e.type), key = _artKey(e), L = key && IND_ART_LAYOUT[key], f = L && L.frame, r = L && L.rect;
     if (f && r) {
       const mx = (f[1] - f[0]) / w, my = (f[3] - f[2]) / h;
@@ -307,7 +359,7 @@ const BuildingSpriteCache = (() => {
             t: Math.max(m, Math.ceil((r[3] - f[3]) / my + 0.25)), b: Math.max(m, Math.ceil((f[2] - r[2]) / my + 0.25)) };
     } else v = { l: m, r: m, t: m, b: m };
     _ext.set(ck, v);
-    return v;
+    return _extMeasured(e, v);
   }
   // The most any rendered picture reaches past its footprint, each side, at
   // 2 m a tile (every Blender layout's scale), plus that footprint: how far
@@ -823,6 +875,7 @@ const BuildingSpriteCache = (() => {
   // this, and always puts it back.
   function _bake(e, en, x, y, t, zoom, now, interval) {
     const mg = _marginOf(e);
+    en.mg = mg;
     const wx0 = x - mg * TILE, wy0 = y - mg * TILE;
     const ww = ((e.width || 1) + mg * 2) * TILE, wh = ((e.height || 1) + mg * 2) * TILE;
     const z = Math.min(zoom, MAX_DIM / Math.max(ww, wh));
@@ -948,6 +1001,9 @@ const BuildingSpriteCache = (() => {
 
     const zoom = m.a;
     let en = entries.get(e);
+    // Baked before its picture's reach was measured in full (_measured): the
+    // bitmap is the wrong size for this margin, so bake it again.
+    if (en && en.mg !== mg) { en.cv.width = en.cv.height = 0; entries.delete(e); en = null; }
     if (!en) {
       // No bitmap yet: bake it now. That is what makes the frame this cache
       // switches on cheaper than the frame before it rather than a hitch —
