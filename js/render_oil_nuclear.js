@@ -8722,13 +8722,15 @@ function _nkOK(e, kind, w, h) {
    _fpStubs, the chemical plant's port kit on whichever faces its rotation
    puts them). Live: carts on the rails, the collar's glow and the Geiger
    click; leach agitators, the centrifuge hall's glow, rods lighting as the
-   rack fills and pellets on the line; the burner, fans, wisps and the acid
-   level; casks filling the yard, the gantry crane and the transfer cart. */
+   rack fills and pellets on the line; the chemical plant's furnace sight
+   ports, molten-sulfur pit, sulfur on the belt, water and acid pulsing
+   through its pipes, converter bed lamps, fans, safety-valve bursts, tail
+   stack plume and beacon, and the acid level; casks filling the yard, the gantry crane and the transfer cart. */
 const NUKE2_LAYOUT = {
   um0: {"frame":20.0,"off":4.0,"rail":[-2.6,2.4],"railY":-4.0,"collar":[-0.6,1.0,0.45,1.0,0.55],"sheave":[-0.6,1.15,9.05],"stack":[-3.4,4.35,5.65],"geiger":[3.6,4.35,3.3]},
   um1: {"frame":20.0,"off":4.0,"rail":[-2.4,2.6],"railY":-4.0,"collar":[0.6,1.0,0.45,1.0,0.55],"sheave":[0.6,1.15,9.05],"stack":[3.4,4.35,5.65],"geiger":[-3.6,4.35,3.3]},
   fp: {"frame":30.0,"off":3.0,"tanks":[[-7.6,4.2,3.32,1.6],[-4.0,4.2,3.32,1.6],[-7.6,7.4,3.32,1.0]],"hall":[-1.9,3.3,1.0,8.6,5.5],"rods":[[4.8,1.75,2.75],[4.8,2.621,2.75],[4.8,3.493,2.75],[4.8,4.364,2.75],[4.8,5.236,2.75],[4.8,6.107,2.75],[4.8,6.979,2.75],[4.8,7.85,2.75],[5.56,1.75,2.75],[5.56,2.621,2.75],[5.56,3.493,2.75],[5.56,4.364,2.75],[5.56,5.236,2.75],[5.56,6.107,2.75],[5.56,6.979,2.75],[5.56,7.85,2.75],[6.32,1.75,2.75],[6.32,2.621,2.75],[6.32,3.493,2.75],[6.32,4.364,2.75],[6.32,5.236,2.75],[6.32,6.107,2.75],[6.32,6.979,2.75],[6.32,7.85,2.75],[7.08,1.75,2.75],[7.08,2.621,2.75],[7.08,3.493,2.75],[7.08,4.364,2.75],[7.08,5.236,2.75],[7.08,6.107,2.75],[7.08,6.979,2.75],[7.08,7.85,2.75],[7.84,1.75,2.75],[7.84,2.621,2.75],[7.84,3.493,2.75],[7.84,4.364,2.75],[7.84,5.236,2.75],[7.84,6.107,2.75],[7.84,6.979,2.75],[7.84,7.85,2.75],[8.6,1.75,2.75],[8.6,2.621,2.75],[8.6,3.493,2.75],[8.6,4.364,2.75],[8.6,5.236,2.75],[8.6,6.107,2.75],[8.6,6.979,2.75],[8.6,7.85,2.75]],"line":[[0.8,-3.2,1.06],[6.6,-3.2,1.06]],"booth":[6.04,-5.4,2.3]},
-  cp: {"frame":30.0,"off":3.4,"burner":[-6.2,-2.0,1.4],"stackB":[-4.6,-3.4,5.6],"towers":[[-0.8,0.0,9.3],[2.9,0.8,8.5]],"gauge":[7.2,-3.86,0.3,3.3],"fans":[[-7.6,4.6,2.6,1.0],[-4.8,4.6,2.6,1.0]]},
+  cp: {"frame":30.0,"off":3.4,"pit":[-4.8,-2.4,-7.0,-5.0,0.47],"peeps":[[-7.6,-0.34,1.45],[-6.1,-0.34,1.45],[-4.9,-0.34,1.45],[-3.8,-0.34,1.45]],"burner":[-8.85,0.9,1.45],"vent":[-4.6,0.9,5.25],"stackB":[-5.8,0.9,4.7],"beds":[[1.3,2.36,1.3],[1.3,2.36,3.3],[1.3,2.36,5.3],[1.3,2.36,7.3]],"towers":[[4.6,4.8,10.15],[7.2,4.8,9.35]],"stackT":[8.0,7.75,17.1],"gauge":[7.3,-6.58,0.35,3.3],"ctrlWin":[[-0.0,-7.46,1.9,0.35,0.4],[0.9,-7.46,1.9,0.35,0.4],[1.8,-7.46,1.9,0.35,0.4]],"fans":[[-7.2,5.8,3.28,0.66],[-5.6,5.8,3.28,0.66],[-4.0,5.8,3.28,0.66]],"res":900,"flows":{"0":{"water":[[-9.1,6.0,0.6],[-8.6,6.0,0.6],[-8.6,6.0,4.12],[-8.6,-2.2,4.12],[6.0,-2.2,4.12],[6.0,0.8,4.12],[6.0,0.8,1.6]],"acid":[[4.8,-4.1,1.0],[4.8,-3.0,1.0],[4.8,-3.0,4.12],[-1.0,-3.0,4.12],[-1.0,-8.0,4.12],[-1.0,-8.0,0.6],[-1.0,-8.1,0.6]],"acidIn":[[7.6,0.3,1.2],[7.6,0.3,3.5],[7.6,-5.0,3.5],[7.6,-5.0,3.0]],"belt":[[-7.0,-8.4,0.65],[-6.4,-5.6,2.55]]},"1":{"water":[[-7.0,8.1,0.6],[-7.0,8.0,0.6],[-7.0,8.0,4.12],[-7.0,-2.2,4.12],[6.0,-2.2,4.12],[6.0,0.8,4.12],[6.0,0.8,1.6]],"acid":[[4.8,-4.1,1.0],[4.8,-3.0,1.0],[4.8,-3.0,4.12],[-8.6,-3.0,4.12],[-8.6,2.0,4.12],[-8.6,2.0,0.6],[-9.1,2.0,0.6]],"acidIn":[[7.6,0.3,1.2],[7.6,0.3,3.5],[7.6,-5.0,3.5],[7.6,-5.0,3.0]],"belt":[[-9.1,6.0,0.65],[-9.1,-5.6,0.65],[-6.4,-5.6,2.55]]},"2":{"water":[[9.1,6.0,0.6],[8.6,6.0,0.6],[8.6,6.0,4.12],[8.6,-2.2,4.12],[6.0,-2.2,4.12],[6.0,0.8,4.12],[6.0,0.8,1.6]],"acid":[[4.8,-4.1,1.0],[4.8,-3.0,1.0],[4.8,-3.0,4.12],[-1.0,-3.0,4.12],[-1.0,8.0,4.12],[-1.0,8.0,0.6],[-1.0,8.1,0.6]],"acidIn":[[7.6,0.3,1.2],[7.6,0.3,3.5],[7.6,-5.0,3.5],[7.6,-5.0,3.0]],"belt":[[-7.0,8.1,0.65],[-9.1,8.1,0.65],[-9.1,-5.6,0.65],[-6.4,-5.6,2.55]]},"3":{"water":[[-7.0,-8.1,0.6],[-7.0,-8.0,0.6],[-7.0,-8.0,4.12],[-7.0,-2.2,4.12],[6.0,-2.2,4.12],[6.0,0.8,4.12],[6.0,0.8,1.6]],"acid":[[4.8,-4.1,1.0],[4.8,-3.0,1.0],[4.8,-3.0,4.12],[8.6,-3.0,4.12],[8.6,2.0,4.12],[8.6,2.0,0.6],[9.1,2.0,0.6]],"acidIn":[[7.6,0.3,1.2],[7.6,0.3,3.5],[7.6,-5.0,3.5],[7.6,-5.0,3.0]],"belt":[[9.1,6.0,0.65],[9.1,-8.2,0.65],[-5.4,-8.2,0.65],[-6.4,-5.6,2.55]]}}},
   nw: {"frame":36.0,"off":3.6,"sky":[-10.9,-1.1,2.2,8.86],"door":[-6.0,-3.55,3.5],"hallWin":[[-3.84,-3.43,2.2],[-2.868,-3.43,2.2],[-1.896,-3.43,2.2]],"hotWin":[-8.0,-9.06,1.8,1.2,0.5],"stackTop":[-3.4,-7.2,20.35],"cells":[[4.4,-4.9],[6.4,-4.9],[8.4,-4.9],[10.4,-4.9],[4.4,-1.9],[6.4,-1.9],[8.4,-1.9],[10.4,-1.9],[4.4,1.1],[6.4,1.1],[8.4,1.1],[10.4,1.1],[4.4,4.1],[6.4,4.1],[8.4,4.1],[10.4,4.1],[4.4,7.1],[6.4,7.1],[8.4,7.1],[10.4,7.1]],"rail":[[-6.0,-3.6],[-6.0,-8.6],[7.4,-8.6],[7.4,-6.0]],"gauge":[1.8,-5.32,0.2,2.0],"caskH":3.3,"crane":[-4.9,7.1]},
 };
 function _nk2Frame(e, px, py, L) {
@@ -8824,12 +8826,26 @@ function _fpArt(e, px, py, t) {
   ctx.restore();
 }
 
+// Dots riding a pipe or belt polyline (metres), spaced `gap` m, moving `v` m/s.
+function _cpFlow(P, pts, t, v, gap, col, r) {
+  if (!pts || pts.length < 2) return;
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
+  const n = Math.max(1, Math.round(len / gap)), sh = ((t * v) / len) % 1;
+  ctx.fillStyle = col;
+  for (let k = 0; k < n; k++) {
+    const [x, y] = _cwAlong(P, pts, (k / n + sh) % 1);
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+}
+
 function _cpArt(e, px, py, t) {
   const Sp = SplitPhase.wantStatic(), Ap = SplitPhase.wantOver();
   const L = NUKE2_LAYOUT.cp, def = EntityDefs[T.CHEMICALPLANT], rot = (e._rotation || 0) & 3;
   const { W, H, F } = _nk2Frame(e, px, py, L), { P, M } = F, S = TILE / 40, TAU = Math.PI * 2;
   const on = e.powered, accent = '#40e0c0', running = on && !!e._sulfurConveyor && !!e._waterConnected;
   const acidFill = Math.min(1, (e._acid || 0) / (def.acidCapacity || 300));
+  const fl = (L.flows && L.flows[rot]) || {};
+  const seed = ((e.col || 0) * 7 + (e.row || 0) * 13) % 17;              // desyncs neighbouring plants
   ctx.save();
   if (Sp) {
     F.draw(CoalWaterArt.get('cp_' + rot));
@@ -8844,21 +8860,92 @@ function _cpArt(e, px, py, t) {
     _wfPlate('CHEMICAL PLANT', px + W * 0.63, py + H * 0.06, S, accent, on);
   }
   if (Ap) {
-    // the burner's fire door, its stack, vapour off the towers, the cooler fans
-    const [bx, by] = P(...L.burner);
-    if (running) {
-      const g = ctx.createRadialGradient(bx, by, 0, bx, by, 9 * S);
-      g.addColorStop(0, `rgba(255,170,60,${(0.55 + 0.2 * Math.sin(t * 7)).toFixed(3)})`); g.addColorStop(1, 'rgba(255,120,30,0)');
-      ctx.fillStyle = g; ctx.fillRect(bx - 9 * S, by - 9 * S, 18 * S, 18 * S);
+    // molten sulfur: an amber sheen drifting over the pit, steam off it while it runs
+    if (fl && L.pit) {
+      const [x0, x1, y0, y1, z] = L.pit, [ax, ay] = P(x0, y1, z), [bx, by] = P(x1, y0, z);
+      const hot = running ? 1 : (on ? 0.45 : 0);
+      if (hot) {
+        ctx.save(); ctx.beginPath(); ctx.rect(ax, ay, bx - ax, by - ay); ctx.clip();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = `rgba(255,120,20,${(0.22 * hot).toFixed(3)})`; ctx.fillRect(ax, ay, bx - ax, by - ay);
+        for (let k = 0; k < 3; k++) {
+          const f = (t * 0.07 + k / 3 + seed * 0.05) % 1, cx = ax + (bx - ax) * f, cy = ay + (by - ay) * (0.5 + 0.35 * Math.sin(t * 0.5 + k * 2.1));
+          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, (bx - ax) * 0.35);
+          g.addColorStop(0, `rgba(255,170,50,${(0.5 * hot).toFixed(3)})`); g.addColorStop(1, 'rgba(255,120,20,0)');
+          ctx.fillStyle = g; ctx.fillRect(ax, ay, bx - ax, by - ay);
+        }
+        ctx.restore();
+      }
+      _wfSmoke((ax + bx) / 2, (ay + by) / 2, S * 0.45, t + 0.7, '245,240,220', running, 0.3);
     }
-    const [sx, sy] = P(...L.stackB); _wfSmoke(sx, sy, S * 0.8, t, '200,190,150', running, 0.45);
-    L.towers.forEach((p, i) => { const [x, y] = P(...p); _wfSmoke(x, y, S * 0.6, t + i * 1.3, '235,240,235', running, 0.4); });
+    // sulfur lumps riding the belt in and tumbling onto the pile
+    if (on && e._sulfurConveyor && fl.belt) {
+      _cpFlow(P, fl.belt, t, 0.9, 0.9, '#f2d22a', 1.3 * S);
+      const hp = fl.belt[fl.belt.length - 1];
+      for (let k = 0; k < 2; k++) {
+        const f = (t * 1.3 + k * 0.5) % 1, [x, y] = P(hp[0], hp[1] - 0.3, hp[2] - 0.2 - f * 1.4);
+        ctx.fillStyle = '#ffe040'; ctx.fillRect(x - 1.1 * S, y - 1.1 * S, 2.2 * S, 2.2 * S);
+      }
+    }
+    // the furnace: fire showing through its sight ports, the burner gun's flare
+    const fire = running ? 1 : (on ? 0.3 : 0);
+    if (fire) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      L.peeps.forEach((p, i) => {
+        const [x, y] = P(...p), fk = 0.7 + 0.3 * Math.sin(t * 9 + i * 1.7) * Math.sin(t * 5.3 + i);
+        const r = 8 * S, g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(255,${running ? 200 : 110},80,${(0.95 * fire * fk).toFixed(3)})`); g.addColorStop(0.35, `rgba(255,110,20,${(0.5 * fire * fk).toFixed(3)})`); g.addColorStop(1, 'rgba(255,60,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      });
+      const [bx, by] = P(...L.burner), r = 8 * S * fire, g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+      g.addColorStop(0, `rgba(120,170,255,${(0.6 + 0.2 * Math.sin(t * 13)).toFixed(3)})`); g.addColorStop(1, 'rgba(60,90,255,0)');   // sulfur burns blue
+      ctx.fillStyle = g; ctx.fillRect(bx - r, by - r, 2 * r, 2 * r);
+      ctx.restore();
+    }
+    // converter bed lamps: a hot chase down the four beds while it runs
+    L.beds.forEach((p, i) => {
+      const [x, y] = P(...p), k = running ? 0.55 + 0.45 * Math.max(0, Math.sin(t * 2.2 - i * 0.9)) : 0;
+      ctx.fillStyle = !on ? '#2a2220' : running ? `rgba(255,${Math.round(120 + 70 * (1 - i / 3))},40,${k.toFixed(3)})` : '#3c8a3c';
+      ctx.fillRect(x - 1.6 * S, y - 1.1 * S, 3.2 * S, 2.2 * S);
+      if (running) { ctx.fillStyle = `rgba(255,140,40,${(0.18 * k).toFixed(3)})`; ctx.fillRect(x - 4 * S, y - 3 * S, 8 * S, 6 * S); }
+    });
+    // water in, acid round the loop and out to the port
+    if (running) {
+      _cpFlow(P, fl.water, t, 2.2, 1.4, 'rgba(110,210,255,0.85)', 1.0 * S);
+      _cpFlow(P, fl.acidIn, t, 1.6, 1.2, 'rgba(255,225,80,0.9)', 1.0 * S);
+    }
+    if (on && e._acidPipeOut && (e._acid || 0) > 0.5 && fl.acid) _cpFlow(P, fl.acid.slice(1), t, 1.8, 1.4, 'rgba(255,225,80,0.9)', 1.0 * S);
+    // cooler fans
     for (const [x, y, z, r] of L.fans) {
-      const [fx, fy] = P(x, y, z), a = on ? t * (running ? 9 : 4) : 0.4, rr = r * M * 0.95;
-      ctx.strokeStyle = 'rgba(70,76,82,0.95)'; ctx.lineWidth = 1.6 * S; ctx.beginPath();
-      for (let b = 0; b < 4; b++) { const q = a + b * TAU / 4; ctx.moveTo(fx, fy); ctx.lineTo(fx + Math.cos(q) * rr, fy + Math.sin(q) * rr); }
+      const [fx, fy] = P(x, y, z), a = on ? t * (running ? 9 : 3) + x : 0.4 + x, rr = r * M * 0.95;
+      ctx.strokeStyle = 'rgba(70,76,82,0.95)'; ctx.lineWidth = 1.5 * S; ctx.beginPath();
+      for (let b = 0; b < 4; b++) { const q = a + b * TAU / 4; ctx.moveTo(fx, fy); ctx.lineTo(fx + Math.cos(q) * rr, fy + Math.sin(q) * rr * 0.87); }
       ctx.stroke();
     }
+    // stacks: the tail stack's plume while it runs, the start-up vent while it warms
+    const [tx, ty] = P(...L.stackT); _wfSmoke(tx, ty, S * 0.9, t, '236,238,234', running, 0.5);
+    const [sx, sy] = P(...L.stackB); _wfSmoke(sx, sy, S * 0.5, t + 2, '210,200,150', on && !running, 0.4);
+    // the steam drum's safety valve lifting now and then
+    if (running) {
+      const ph = (t + seed * 0.7) % 11;
+      if (ph < 1.8) {
+        const [vx, vy] = P(...L.vent), f = ph / 1.8;
+        for (let k = 0; k < 4; k++) {
+          const q = Math.max(0, f - k * 0.12); if (q <= 0) continue;
+          ctx.fillStyle = `rgba(250,250,250,${(0.55 * (1 - q)).toFixed(3)})`;
+          ctx.beginPath(); ctx.arc(vx + q * 3 * S, vy - q * 22 * S, (2 + q * 9) * S, 0, TAU); ctx.fill();
+        }
+      }
+    }
+    // aircraft beacon on the stack, control-room screens
+    if (on && ((t + seed * 0.3) % 1.6) < 0.25) {
+      ctx.fillStyle = 'rgba(255,40,30,0.95)'; ctx.beginPath(); ctx.arc(tx, ty - 1.5 * S, 1.8 * S, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,40,30,0.22)'; ctx.beginPath(); ctx.arc(tx, ty - 1.5 * S, 7 * S, 0, TAU); ctx.fill();
+    }
+    if (on) L.ctrlWin.forEach(([x, y, z, w, h], i) => {
+      const [cx, cy] = P(x, y, z), k = 0.5 + 0.15 * Math.sin(t * 3 + i * 2) + (((t * 4 + i * 7) | 0) % 9 === 0 ? 0.2 : 0);
+      ctx.fillStyle = `rgba(120,230,220,${k.toFixed(3)})`; ctx.fillRect(cx - w * M, cy - h * M, 2 * w * M, 2 * h * M);
+    });
     _wfLamp(px + W - 7 * S, py + 7 * S, S, t, accent, on);
   }
   ctx.restore();
