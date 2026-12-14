@@ -128,20 +128,30 @@
     pointer-events: none;
   }
 
-  /* Scanlines + a faint interference band rolling down the screen */
+  /* Scanlines + a faint interference band rolling down the screen. The
+     band is its own layer moved by transform, so the compositor rolls it:
+     animating background-position repainted the whole screen every frame. */
   #main-menu::after {
     content: '';
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(180deg, transparent 0%, rgba(0,212,255,0.035) 50%, transparent 100%) 0 -30vh / 100% 30vh no-repeat,
-      repeating-linear-gradient(0deg, transparent 0, transparent 2px, rgba(0,0,0,0.12) 2px, rgba(0,0,0,0.12) 3px);
+    background: repeating-linear-gradient(0deg, transparent 0, transparent 2px, rgba(0,0,0,0.12) 2px, rgba(0,0,0,0.12) 3px);
+    pointer-events: none;
+    z-index: 3;
+  }
+  #main-menu::before {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; top: -30vh;
+    height: 30vh;
+    background: linear-gradient(180deg, transparent 0%, rgba(0,212,255,0.035) 50%, transparent 100%);
     animation: gwScanBand 7s linear infinite;
+    will-change: transform;
     pointer-events: none;
     z-index: 3;
   }
   @keyframes gwScanBand {
-    to { background-position: 0 130vh, 0 0; }
+    to { transform: translateY(160vh); }
   }
 
   .menu-vignette {

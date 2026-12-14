@@ -9,24 +9,33 @@ const MenuSystem = (() => {
   // doesn't move is painted once to an offscreen layer on resize; each frame
   // only adds the live bits (window twinkle, current pulses on the wires,
   // floor pulses, embers, distant lightning, and arcs over the wordmark).
-  function initMenuBackground() {
-    const canvas = document.getElementById('menu-grid-bg');
+  //
+  // It runs in a worker where it can (_createMenuBg below). While the menu
+  // is up the page builds the hotbar's building icons (render_icons.js),
+  // 50-500 ms of drawing at a time for the first ~25 s, and on the page's
+  // own thread every one of those froze the backdrop: the menu ran at
+  // 10-30 fps and looked choppy (Pierce, 2026-12-14). So this function uses
+  // nothing from outside itself (it is sent to the worker as source text),
+  // and every motion follows the clock, not the frame count.
+  function menuBgEngine(canvas, arcCanvas, raf, caf) {
     const ctx = canvas.getContext('2d');
-    const arcCanvas = document.getElementById('gw-arc-canvas');
     const arcCtx = arcCanvas ? arcCanvas.getContext('2d') : null;
-    const titleEl = document.querySelector('#main-menu .menu-logo-title');
-    const layer = document.createElement('canvas');
+    const layer = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
     const lctx = layer.getContext('2d');
 
     const CAM_H = 1.6, FAR = 90;
     const PYLON_H = 12;
     const ARMS = [ { y: 11.6, w: 2.6 }, { y: 9.6, w: 3.4 }, { y: 7.6, w: 2.6 } ];
-    let W, H, HY, F, animId, startT = performance.now();
+    let W, H, HY, F, animId = 0, startT = null, lastT = null, running = false;
     let windows, wires, pylonTops, embers, stars;
     let floorPulses = [], wirePulses = [], bolt = null, nextBolt = 3, arcs = [], nextArc = 0;
-    let titleT = null, firstBurst = false;
+    let titleT = null, firstBurst = false, hold = true;
 
     const rand = (a, b) => a + Math.random() * (b - a);
+    // Per-frame chances are tuned for 60 fps; scaled to the frame's length
+    // so the scene is as busy at 30 or 144 fps.
+    let dt = 0;
+    const chance = p => Math.random() < p * dt * 60;
     function proj(x, y, z) { return { x: W / 2 + x * F / z, y: HY + (CAM_H - y) * F / z, s: F / z }; }
 
     function buildLayer() {
@@ -167,24 +176,19 @@ const MenuSystem = (() => {
       pylonTops.push({ x: top.x, y: top.y, r: Math.max(1.2, s * 0.12), p: Math.random() });
     }
 
-    function resize() {
-      W = canvas.width  = window.innerWidth;
-      H = canvas.height = window.innerHeight;
+    function resize(w, h) {
+      if (!w || !h || (w === W && h === H)) return;
+      W = canvas.width  = w;
+      H = canvas.height = h;
       HY = Math.round(H * 0.66);
       F = H * 0.55;
       buildLayer();
       embers = Array.from({ length: 45 }, () => ({ x: Math.random() * W, y: Math.random() * H, v: rand(8, 30), r: rand(0.6, 1.8), a: rand(0.2, 0.7) }));
-      sizeArcCanvas();
     }
-
-    function sizeArcCanvas() {
-      if (!arcCanvas || !titleEl) return;
-      arcCanvas.width  = titleEl.offsetWidth + 120;
-      arcCanvas.height = titleEl.offsetHeight + 120;
-      // Centre over the wordmark (the canvas is centred on .menu-logo)
-      const logo = arcCanvas.parentElement;
-      arcCanvas.style.top  = (titleEl.offsetTop + titleEl.offsetHeight / 2) + 'px';
-      arcCanvas.style.left = (logo.offsetWidth / 2) + 'px';
+    function arcSize(w, h) {
+      if (!arcCanvas || !w || !h) return;
+      if (arcCanvas.width !== w) arcCanvas.width = w;
+      if (arcCanvas.height !== h) arcCanvas.height = h;
     }
 
     // Midpoint-displacement lightning path
@@ -203,7 +207,13 @@ const MenuSystem = (() => {
     }
 
     function draw(now) {
+      if (!running) return;
+      animId = raf(draw);
+      if (!W) return;
+      if (startT == null) startT = now;
       const t = (now - startT) / 1000;
+      dt = lastT == null ? 1 / 60 : Math.min(0.1, Math.max(0, t - lastT));
+      lastT = t;
       ctx.drawImage(layer, 0, 0);
 
       // Twinkling stars
@@ -257,7 +267,7 @@ const MenuSystem = (() => {
       }
 
       // Current pulses along the lines
-      if (wirePulses.length < 18 && Math.random() < 0.25) {
+      if (wirePulses.length < 18 && chance(0.25)) {
         const w = wires[Math.floor(Math.random() * wires.length)];
         wirePulses.push({ w, t0: t, dur: rand(0.6, 1.4), dir: Math.random() < 0.5 });
       }
@@ -280,7 +290,7 @@ const MenuSystem = (() => {
       });
 
       // Pulses racing down the floor grid toward the horizon
-      if (floorPulses.length < 10 && Math.random() < 0.06) {
+      if (floorPulses.length < 10 && chance(0.06)) {
         floorPulses.push({ x: Math.round(rand(-24, 24)) * 2.5, t0: t, gold: Math.random() < 0.25 });
       }
       ctx.lineCap = 'round';
@@ -301,7 +311,7 @@ const MenuSystem = (() => {
 
       // Rising embers
       for (const e of embers) {
-        e.y -= e.v / 60;
+        e.y -= e.v * dt;
         if (e.y < -4) { e.y = H + 4; e.x = Math.random() * W; }
         ctx.fillStyle = `rgba(120,230,255,${e.a * (0.6 + 0.4 * Math.sin(t * 3 + e.x))})`;
         ctx.fillRect(e.x + Math.sin(t + e.v) * 6, e.y, e.r, e.r);
@@ -309,7 +319,6 @@ const MenuSystem = (() => {
       ctx.globalCompositeOperation = 'source-over';
 
       drawArcs(t);
-      animId = requestAnimationFrame(draw);
     }
 
     // Arcs of current that snap between points on the wordmark
@@ -319,7 +328,7 @@ const MenuSystem = (() => {
       arcCtx.clearRect(0, 0, cw, ch);
       // Wait for the wordmark (held for the menu theme's snare hits), then
       // open with a burst on the downbeat as the letters finish landing.
-      if (titleEl.closest('.title-hold')) { titleT = null; return; }
+      if (hold) { titleT = null; return; }
       if (titleT == null) { titleT = t; nextArc = t + 1.14; firstBurst = true; }
       if (t > nextArc) {
         const pad = 60, tw = cw - 120, th = ch - 120;
@@ -350,13 +359,97 @@ const MenuSystem = (() => {
       arcCtx.globalCompositeOperation = 'source-over';
     }
 
-    window.addEventListener('resize', resize);
-    resize();
-    // Orbitron may still be loading on first show — re-measure once it lands
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(sizeArcCanvas);
-    animId = requestAnimationFrame(draw);
+    return {
+      resize, arcSize,
+      setHold(b) { hold = !!b; },
+      start() { if (running) return; running = true; lastT = null; animId = raf(draw); },
+      stop() { running = false; caf(animId); },
+    };
+  }
 
-    return () => { cancelAnimationFrame(animId); window.removeEventListener('resize', resize); };
+  // The worker's side: takes the two canvases, then runs engine calls sent
+  // as { type, a, b }.
+  function menuBgWorker() {
+    const raf = self.requestAnimationFrame ? f => self.requestAnimationFrame(f) : f => setTimeout(() => f(performance.now()), 1000 / 60);
+    const caf = self.cancelAnimationFrame ? id => self.cancelAnimationFrame(id) : id => clearTimeout(id);
+    let eng = null;
+    self.onmessage = ({ data: m }) => {
+      if (m.type === 'init') { eng = menuBgEngine(m.canvas, m.arc, raf, caf); self.postMessage('ready'); return; }
+      if (eng && typeof eng[m.type] === 'function') eng[m.type](m.a, m.b);
+    };
+  }
+
+  // One per page: a canvas can be handed to a worker only once, so the same
+  // worker is paused and resumed as the menu hides and shows. Where workers
+  // can't draw (no OffscreenCanvas) or the worker fails to start, the engine
+  // runs here on the page as before.
+  let _menuBg = null;
+  function _createMenuBg() {
+    const titleEl = document.querySelector('#main-menu .menu-logo-title');
+    const menu = document.getElementById('main-menu');
+    let canvas = document.getElementById('menu-grid-bg');
+    let arcCanvas = document.getElementById('gw-arc-canvas');
+    let eng = null, worker = null, running = false;
+    const held = () => !!(titleEl && titleEl.closest('.title-hold'));
+    const call = (type, a, b) => { if (worker) worker.postMessage({ type, a, b }); else if (eng) eng[type](a, b); };
+    // Sized and centred over the wordmark (the canvas is centred on .menu-logo)
+    function sizeArc() {
+      if (!arcCanvas || !titleEl) return;
+      const logo = arcCanvas.parentElement;
+      arcCanvas.style.top  = (titleEl.offsetTop + titleEl.offsetHeight / 2) + 'px';
+      arcCanvas.style.left = (logo.offsetWidth / 2) + 'px';
+      call('arcSize', titleEl.offsetWidth + 120, titleEl.offsetHeight + 120);
+    }
+    function sync() {
+      call('resize', window.innerWidth, window.innerHeight);
+      sizeArc();
+      call('setHold', held());
+      if (running) call('start');
+    }
+    function onPage() {
+      if (worker) { try { worker.terminate(); } catch (_e) {} worker = null; }
+      // Canvases already handed to the worker can't be drawn here: fresh ones in their place
+      if (canvas.transferControlToOffscreen) {
+        const c = canvas.cloneNode(false); canvas.replaceWith(c); canvas = c;
+        if (arcCanvas) { const a = arcCanvas.cloneNode(false); arcCanvas.replaceWith(a); arcCanvas = a; }
+      }
+      eng = menuBgEngine(canvas, arcCanvas, f => requestAnimationFrame(f), id => cancelAnimationFrame(id));
+      sync();
+    }
+    try {
+      if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && canvas.transferControlToOffscreen
+          && (!arcCanvas || arcCanvas.transferControlToOffscreen)) {
+        const src = 'const menuBgEngine = ' + menuBgEngine + ';\n(' + menuBgWorker + ')();';
+        worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        let ok = false;
+        worker.onmessage = e => { if (e.data === 'ready') ok = true; };
+        worker.onerror = () => { if (!ok) onPage(); };
+        const off = canvas.transferControlToOffscreen();
+        const offArc = arcCanvas ? arcCanvas.transferControlToOffscreen() : null;
+        worker.postMessage({ type: 'init', canvas: off, arc: offArc }, offArc ? [off, offArc] : [off]);
+        sync();
+      }
+    } catch (_e) { worker = null; }
+    if (!worker && !eng) onPage();
+    // The arcs wait for the wordmark's cue (MenuTheme lifts .title-hold)
+    if (menu) new MutationObserver(() => call('setHold', held())).observe(menu, { attributes: true, attributeFilter: ['class'] });
+    // Orbitron may still be loading on first show — re-measure once it lands
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(sizeArc);
+    return {
+      resize() { call('resize', window.innerWidth, window.innerHeight); sizeArc(); },
+      start() { running = true; call('start'); },
+      stop() { running = false; call('stop'); },
+    };
+  }
+
+  function initMenuBackground() {
+    if (!_menuBg) _menuBg = _createMenuBg();
+    const bg = _menuBg;
+    const resize = () => bg.resize();
+    window.addEventListener('resize', resize);
+    bg.resize();
+    bg.start();
+    return () => { bg.stop(); window.removeEventListener('resize', resize); };
   }
 
   // ── Helpers ────────────────────────────────────────────────────────
