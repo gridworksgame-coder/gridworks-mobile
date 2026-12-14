@@ -1881,6 +1881,9 @@
     justify-content: space-between;
     align-items: center;
   }
+  /* While a build tab's popup is open it opens over the notification cards
+     (#notif-stack, z 160): the popup lives inside #hud, so #hud is lifted. */
+  #hud:has(#hotbar-row .cat-btn.open) { z-index: 165; }
 
   /* ── Top bar ──────────────────────────────────────────────── */
   #topbar {
@@ -2871,6 +2874,9 @@
     font: 700 9px 'Inter', sans-serif; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--text-dim);
   }
+  /* Subcategory headings inside a build tab (hotbar_ui.js): the same look as
+     the search's section labels, with no rule above the first. */
+  .tool-subcat:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
   .tool-search-empty {
     grid-column: 1 / -1;
     padding: 22px 8px; text-align: center;

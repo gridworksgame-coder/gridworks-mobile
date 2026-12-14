@@ -454,29 +454,64 @@ function showToast(msg, color = '#60b0ff', bg = '#090e18', border = '#1e4060', t
    with a padlock and hint. refreshHotbar() is called by Progression
    whenever a new unlock fires.
    ═══════════════════════════════════════════════════════════════════ */
+// Each build tab is split into subcategories (`groups`), drawn as headed
+// sections in its popup; `tools` is the same items as one flat list, which
+// everything else (search, unlock flashes, compendium, gamepad) still reads.
+const _hotbarGroups = (groups) => groups.map(([label, tools]) => ({ label, tools: tools.filter(t => t !== undefined) }));
+const _hotbarFlat = (groups) => groups.flatMap(g => g.tools);
 const HOTBAR_CATEGORIES = [
   {
     id:    'generation',
     label: 'Generation',
     icon:  '⚡',
     iconColor: '#ffe040',
-    tools: [T.BIOFUELGEN, T.BIOHARVESTER, T.SOLAR, T.SOLAR2, T.SOLAR3, T.WIND, T.WIND2, T.WIND3, T.GEOWELL, T.GEOTURBINE, T.COALMINE, T.COALMINE2, T.COALGENERATOR, T.COKEOVEN, T.GRAPHITEFURNACE, T.SOLIDSTORAGE, T.WATEREXTRACTOR, T.PUMPJACK, T.PUMPJACK2, T.OILSTORAGE, T.REFINERY, T.FUELGEN, T.HYDROGENERATOR, T.DAM, T.HYDROTURBINE, T.SHAFT, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.LITHIUMMINE, T.CHEMICALPLANT, T.FUELPLANT, T.NUCLEARREACTOR, T.COOLINGTOWER, T.STEAMTURBINE, T.STEAMTURBINE2, T.SPENTFUELPOOL, T.REPROCESSOR, T.MOXPLANT, T.ADVREACTOR, T.COOLINGTOWER2, T.ELECTROLYZER, T.GASSTORAGE, T.LITHIUMPROCESSPLANT, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.TRITIUMBREEDER, T.FUSIONFUELPLANT, T.HELIUMWELL, T.HELIUMWELL2, T.CRYOPLANT, T.HULKINGFUSIONREACTOR, T.HE3SEPARATOR, T.ADVFUSIONREACTOR, T.MHDRING, T.RAREEARTHMINE, T.LEACHPLANT, T.SCMILL, T.COREWORKS],
+    groups: _hotbarGroups([
+      ['Biofuel',          [T.BIOFUELGEN, T.BIOHARVESTER]],
+      ['Solar',            [T.SOLAR, T.SOLAR2, T.SOLAR3]],
+      ['Wind',             [T.WIND, T.WIND2, T.WIND3]],
+      ['Geothermal',       [T.GEOWELL, T.GEOTURBINE]],
+      ['Coal',             [T.COALMINE, T.COALMINE2, T.COALGENERATOR, T.COKEOVEN, T.GRAPHITEFURNACE]],
+      ['Water',            [T.WATEREXTRACTOR]],
+      ['Oil',              [T.PUMPJACK, T.PUMPJACK2, T.REFINERY, T.FUELGEN]],
+      ['Hydro',            [T.HYDROGENERATOR, T.DAM, T.HYDROTURBINE, T.SHAFT]],
+      ['Nuclear',          [T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.CHEMICALPLANT, T.FUELPLANT, T.NUCLEARREACTOR, T.COOLINGTOWER, T.STEAMTURBINE, T.STEAMTURBINE2, T.SPENTFUELPOOL]],
+      ['Advanced Nuclear', [T.REPROCESSOR, T.MOXPLANT, T.ADVREACTOR, T.COOLINGTOWER2]],
+      ['Fusion',           [T.ELECTROLYZER, T.LITHIUMMINE, T.LITHIUMPROCESSPLANT, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.TRITIUMBREEDER, T.FUSIONFUELPLANT, T.HELIUMWELL, T.HELIUMWELL2, T.CRYOPLANT, T.HULKINGFUSIONREACTOR]],
+      ['Advanced Fusion',  [T.HE3SEPARATOR, T.ADVFUSIONREACTOR, T.MHDRING]],
+      ['Field Core',       [T.RAREEARTHMINE, T.LEACHPLANT, T.SCMILL, T.COREWORKS]],
+      ['Storage',          [T.SOLIDSTORAGE, T.OILSTORAGE, T.GASSTORAGE]],
+    ]),
   },
   {
     id:    'grid',
     label: 'Grid',
-    tools: [T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON, T.PROTECTOR, T.PROTECTOR2, T.PROTECTOR3, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3, T.BATTERY, T.CARBONCAPTURE, T.CIRCUITSWITCH, T.CIRCUITSWITCH2, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, T.PIPE, T.UNDERGNDPIPE]
-      .filter(t => !(CONVEYOR_SPLITTER_ARCHIVED && t === T.CONVEYORSPLITTER)),
+    groups: _hotbarGroups([
+      ['Lines',       [T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON]],
+      ['Protection',  [T.PROTECTOR, T.PROTECTOR2, T.PROTECTOR3, T.LIGHTNINGROD, T.LIGHTNINGROD2, T.LIGHTNINGROD3]],
+      ['Switching',   [T.CIRCUITSWITCH, T.CIRCUITSWITCH2]],
+      ['Storage',     [T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.BATTERY]],
+      ['Environment', [T.CARBONCAPTURE]],
+      ['Belts',       [T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER].filter(t => !(CONVEYOR_SPLITTER_ARCHIVED && t === T.CONVEYORSPLITTER))],
+      ['Pipes',       [T.PIPE, T.UNDERGNDPIPE]],
+    ]),
   },
   {
     id:    'stations',
     label: 'Stations',
-    tools: [T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.MK4RESEARCH, T.MK5RESEARCH, T.MONITOR, T.MONITOR2, T.ENGOFFICE, T.BEACON, T.SUBSTATION, T.SUBSTATION2, T.SUBSTATION3, T.SUBSTATION4, T.SUBSTATION5, T.SURVEY, T.SURVEY2],
+    groups: _hotbarGroups([
+      ['Research',    [T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.MK4RESEARCH, T.MK5RESEARCH, T.ENGOFFICE]],
+      ['Monitoring',  [T.MONITOR, T.MONITOR2, T.BEACON]],
+      ['Survey',      [T.SURVEY, T.SURVEY2]],
+    ]),
   },
   {
     id:    'amenities',
     label: 'Amenities',
-    tools: [T.LAMP, T.CAMERA, T.EVCHARGER, T.CELLTOWER, T.FIBERHUB, T.FISHINGPOLE],
+    groups: _hotbarGroups([
+      ['Street',   [T.LAMP, T.CAMERA]],
+      ['Services', [T.EVCHARGER, T.CELLTOWER, T.FIBERHUB]],
+      ['Leisure',  [T.FISHINGPOLE]],
+    ]),
   },
   {
     // Everything that drives or flies, and what it needs: the trucks, the
@@ -486,7 +521,12 @@ const HOTBAR_CATEGORIES = [
     id:    'waste',
     label: 'Logistics',
     icon:  '🚛',
-    tools: [T.TRUCK, T.HAULER, T.DRONEPORT, T.DRONECHARGER, T.ROAD, T.BRIDGE, T.PATHTOOL, T.GASSTATION, T.COALWASTE, T.OILWASTE, T.NUCLEARWASTE],
+    groups: _hotbarGroups([
+      ['Vehicles', [T.TRUCK, T.HAULER, T.DRONEPORT, T.DRONECHARGER]],
+      ['Roads',    [T.ROAD, T.BRIDGE, T.PATHTOOL]],
+      ['Fuel',     [T.GASSTATION]],
+      ['Waste',    [T.COALWASTE, T.OILWASTE, T.NUCLEARWASTE]],
+    ]),
   },
   {
     // Select, Delete, Zone Delete, Copy, Undo and Redo: the tools that change
@@ -498,6 +538,7 @@ const HOTBAR_CATEGORIES = [
     tools: ['select', 'delete', 'zone-delete'],
   },
 ];
+for (const c of HOTBAR_CATEGORIES) if (c.groups) c.tools = _hotbarFlat(c.groups);
 
 // Floating tool tooltip. One body-level label, filled from the hovered
 // item's hidden .tool-tip-label and placed above it, clamped to the
@@ -689,11 +730,22 @@ function buildHotbar() {
     grid.addEventListener('scroll', _toolTipAtPointer, { passive: true });
     popup.appendChild(grid);
 
-    cat.tools.forEach(type => {
-      // Only show unlocked tools
-      if (!_FN_TOOLS.has(type) && !Progression.isUnlocked(type)) return;
-      grid.appendChild(_makeToolItem(type));
-    });
+    // Only unlocked tools. A tab split into subcategories gets a heading
+    // over each one that has anything unlocked in it — unless only one does,
+    // where a lone heading would just repeat the tab's name.
+    const _shown = t => _FN_TOOLS.has(t) || Progression.isUnlocked(t);
+    const _secs = (cat.groups || [{ label: null, tools: cat.tools }])
+      .map(g => ({ label: g.label, tools: g.tools.filter(_shown) })).filter(g => g.tools.length);
+    const _heads = _secs.length > 1;
+    for (const g of _secs) {
+      if (_heads && g.label) {
+        const h = document.createElement('div');
+        h.className = 'tool-search-section tool-subcat';
+        h.textContent = g.label;
+        grid.appendChild(h);
+      }
+      g.tools.forEach(type => grid.appendChild(_makeToolItem(type)));
+    }
     // Copy, Undo and Redo sit with the delete tools: same as Ctrl+C,
     // Ctrl+Z and Ctrl+Y. Copy only once Blueprints are researched (the
     // hotbar is rebuilt on every unlock, so it appears then).
@@ -994,7 +1046,8 @@ function _addToolSearch(cat, header, grid) {
   box.append(input, key, clear);
   header.appendChild(box);
 
-  const own = [...grid.children];   // this category's tiles
+  const own = [...grid.children].filter(el => el.dataset.tool);   // this category's tiles
+  const subHeads = [...grid.children].filter(el => el.classList.contains('tool-subcat'));   // its subcategory headings
   const ownTypes = new Set(own.map(el => el.dataset.tool));
   let extras = [];                  // section labels + tiles from other categories
 
@@ -1007,6 +1060,8 @@ function _addToolSearch(cat, header, grid) {
     hideToolTip();
     requestAnimationFrame(_toolTipAtPointer);   // the tiles under the pointer have changed
     let hits = 0;
+    // Searching shows one flat list of matches, so the subcategory headings go.
+    for (const h of subHeads) h.style.display = words.length ? 'none' : '';
     for (const el of own) {
       const ok = !words.length || _toolMatches(el.dataset.tool, words);
       el.style.display = ok ? '' : 'none';
