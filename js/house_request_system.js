@@ -380,6 +380,9 @@ const HouseRequestSystem = (() => {
     // evening soak on geothermal ground, and a plant that runs one day in three.
     { name: 'Glasswing Nursery',       subtype: 'nursery',    upfront: 21000, fee: 26, minDraw: 4,  peakDraw: 30, desc: '30 kW of grow lamps all night · 4 kW on a clear day · up to 22 kW under heavy cloud', weight: 4, unlock: hasMk2, rare: true },
     { name: 'Emberstone Hot Springs',  subtype: 'hotsprings', upfront: 27000, fee: 32, minDraw: 8,  peakDraw: 34, desc: '34 kW evening peak 17:00–22:00 · 22 kW by day · 8 kW pumps overnight', weight: 4, unlock: () => hasMk2() && hasGeothermal(), rare: true },
+    // Tennis club: the clubhouse and café by day, then floodlit courts in the
+    // evening; arrives once Research MK2 is in and coal power is on the grid.
+    { name: 'Ashcourt Tennis Club',    subtype: 'tennisclub', upfront: 20000, fee: 24, minDraw: 2, peakDraw: 22, desc: '22 kW floodlit courts 17:00–22:00 · 8 kW clubhouse by day · rain empties the courts', weight: 4, unlock: hasMk2CoalGen, rare: true },
     { name: 'Truck Stop Diner',        subtype: 'truckstop', upfront: 18000, fee: 22, peakDraw: 7, desc: '7 kW around the clock · rushes to 14 kW', weight: 4, unlock: hasMk2GasStation, rare: true },
   ];
 
@@ -3336,6 +3339,9 @@ const HouseRequestSystem = (() => {
       if (_sub.ready) subEverReady = true;
       if (GeothermalSystem.runningTurbineCount() > 0) geoEverRan = true;
       if (PowerNetwork.stats.totalGenerated >= BIG_BUILDING_GEN) genEverAbove750 = true;
+
+      // Sandbox with Connection Requests off: no customer asks for power.
+      if (typeof Sandbox !== 'undefined' && !Sandbox.requests()) return;
 
       // ── PHASE 1: Mae's Cabin ──────────────────────────────────────
       // Fires early — just needs solar generating. No substation.

@@ -92,7 +92,7 @@ const NeighbourhoodPlan = (() => {
     nightclub: 'leisure', jazzbar: 'leisure', disco: 'leisure', superclub: 'leisure', venue: 'leisure',
     finedining: 'leisure', supperclub: 'leisure', skycasino: 'leisure', holoarena: 'leisure',
     worldexpo: 'leisure', planetarium: 'leisure',
-    bowling: 'leisure', icerink: 'leisure', hotsprings: 'leisure',
+    bowling: 'leisure', icerink: 'leisure', hotsprings: 'leisure', tennisclub: 'leisure',
     motel: 'hotel', boutiquehotel: 'hotel', hotel: 'hotel', resorthotel: 'hotel',
   };
   const IND_CLASS = {

@@ -3782,7 +3782,7 @@ function drawNeighbourhoodGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) 
 // everywhere else. Shopfronts get an awning in the business's own colour.
 // Cached per plan, like the residential lots.
 const _COM_PARKING = new Set(['grocery', 'mall', 'galleria','cardealer', 'truckstop', 'autorepair', 'stadium', 'convention', 'hotel', 'motel', 'resorthotel',
-  'venue', 'amusementpark', 'waterpark', 'holoarena', 'bowling', 'gym', 'marina', 'thunderridge', 'coldstorage', 'datacenter', 'savingsloan', 'icerink', 'hotsprings', 'cannery', 'nursery', 'superclub']);
+  'venue', 'amusementpark', 'waterpark', 'holoarena', 'bowling', 'gym', 'marina', 'thunderridge', 'coldstorage', 'datacenter', 'savingsloan', 'icerink', 'hotsprings', 'cannery', 'nursery', 'superclub', 'tennisclub']);
 const _COM_FOOD = new Set(['cafe', 'restaurant', 'fastfood', 'donutshop', 'hotdog', 'pizzeria', 'bakery', 'kakery', 'finedining', 'supperclub', 'nightclub', 'jazzbar', 'disco']);
 const _COM_AWNING = new Set([..._COM_FOOD, 'clothing', 'pharmacy', 'grocery', 'gym', 'bowling', 'clinic', 'bank', 'savingsloan', 'boutiquehotel', 'lawoffice', 'library']);
 const _COM_AWNING_COLS = [[196, 52, 44], [36, 112, 72], [40, 84, 160], [214, 150, 36], [120, 52, 120], [24, 120, 130], [176, 70, 100]];

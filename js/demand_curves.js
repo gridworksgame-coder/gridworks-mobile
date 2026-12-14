@@ -296,6 +296,13 @@ const DemandCurves = (() => {
     clothing:    h => fromSegments([[0,9,4.2],[9,10,11],[10,17,25],[17,21,36],[21,24,4.2]], h),
     // Bowling Alley: afternoon leagues, then a busy evening.
     bowling:     h => fromSegments([[0,11,3],[11,17,13],[17,23,24],[23,24,3]], h),
+    // Ashcourt Tennis Club: clubhouse, café and pro shop by day, then the
+    // court floodlights for evening play until 22:00. Rain clears the
+    // courts: the lights stay off and only the clubhouse draws.
+    tennisclub:  (h, steady) => {
+      const base = fromSegments([[0,7,2],[7,17,8],[17,22,22],[22,24,2]], h);
+      return (!steady && h >= 7 && h < 22 && typeof RainSystem !== 'undefined' && RainSystem.isActive()) ? Math.min(base, 6) : base;
+    },
     // The Morning Ledger: a quiet newsroom by day, then the press run from
     // 22:00 to 04:00 and the dispatch dock until dawn. Its peak lands when
     // solar is at zero and most of the town is asleep.
@@ -357,6 +364,7 @@ const DemandCurves = (() => {
     waterpark:     { open: 10, close: 19, idle: 11 },
     thunderridge:  { open: 10, close: 24, idle: 28 },
     bowling:       { open: 11, close: 23, idle: 3 },
+    tennisclub:    { open: 7,  close: 22, idle: 2 },
     hotsprings:    { open: 7,  close: 23, idle: 8 },
     nursery:       null,
     cannery:       null,

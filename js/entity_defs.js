@@ -2809,6 +2809,7 @@ const SubtypeFootprints = {
   radio:           { width: 5, height: 7 },
   // Post-MK2 properties
   bowling:         { width: 12, height: 8 },
+  tennisclub:      { width: 12, height: 9 },
   nursery:         { width: 12, height: 8 },
   hotsprings:      { width: 11, height: 9 },
   cannery:         { width: 10, height: 7 },
