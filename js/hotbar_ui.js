@@ -1200,6 +1200,9 @@ function toggleHotbarCollapsed(force) {
 }
 
 function openCategoryPopup(catId) {
+  // A build popup replaces the requests list (also when opened by hotkey or
+  // bumper, which panel_dismiss.js's click rule doesn't see).
+  if (catId !== '__requests__' && typeof closeRequestsPanel === 'function') closeRequestsPanel();
   openCategoryId = catId;
   const btn = document.querySelector(`.cat-btn[data-cat="${catId}"]`);
   if (btn) btn.classList.add('open');

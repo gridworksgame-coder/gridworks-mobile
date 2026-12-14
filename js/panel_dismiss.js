@@ -86,10 +86,13 @@ const PanelDismiss = (() => {
       list.push({ id, isOpen: () => !!mod.isOpen?.(), close: () => mod.close() });
     }
 
-    // The two hotbar panels stay up while the player picks tools from the
-    // bar (that's how a request gets filled), so the bar is theirs.
+    // The blueprint panel stays up while the player picks tools from the bar,
+    // so the bar is its. The requests panel used to keep the bar too, but it
+    // then sat open over the build menu (2026-12-14, Pierce: "requests panel
+    // should close when other panels are clicked on"): opening the build menu
+    // or a category popup now closes it, like any other panel.
     list.push({
-      id: 'req-panel', opener: '#hotbar-req-btn', keep: '#hotbar-row, .cat-popup',
+      id: 'req-panel', opener: '#hotbar-req-btn',
       isOpen: () => !!byId('hotbar-req-btn')?.classList.contains('open'),
       close: () => { if (typeof closeRequestsPanel === 'function') closeRequestsPanel(); },
     });
