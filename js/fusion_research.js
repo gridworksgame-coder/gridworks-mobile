@@ -536,7 +536,7 @@ const FusionResearch = (() => {
       const lt = s.clock - s.igniteAt;
       // Flash
       const f = lt < 0.08 ? 1 : Math.max(0, 1 - (lt - 0.08) / 0.9);
-      if (f > 0) { g.fillStyle = `rgba(255,230,250,${0.9 * f})`; g.fillRect(0, 0, W, H); }
+      if (f > 0) { g.fillStyle = `rgba(255,230,250,${0.9 * f * (typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1)})`; g.fillRect(0, 0, W, H); }
       // Core bloom
       const pulse = 0.85 + 0.15 * Math.sin(s.clock * 9);
       const br = c.r * (2.4 + 0.4 * pulse);

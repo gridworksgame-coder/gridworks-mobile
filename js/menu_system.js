@@ -664,9 +664,7 @@ const MenuSystem = (() => {
     const meta = id ? SaveSystem.listSlots().find(s => s.id === id) : null;
     const el   = document.getElementById('pause-save-time');
     if (!el) return;
-    el.textContent = meta
-      ? `${meta.cityName}: saved ${formatDate(meta.savedAt)}`
-      : 'Not yet saved this session';
+    el.textContent = meta ? formatDate(meta.savedAt) : 'Not yet saved this session';
   }
 
   // Inline status under the Create New Save button. A toast alone isn't enough
@@ -1102,9 +1100,13 @@ const MenuSystem = (() => {
     const _id   = SaveSystem.getCurrentSlot();
     const _meta = _id ? SaveSystem.listSlots().find(s => s.id === _id) : null;
     const timeEl = document.getElementById('pause-save-time');
-    timeEl.textContent = _meta
-      ? `${_meta.cityName}: saved ${formatDate(_meta.savedAt)}`
-      : 'Not yet saved this session';
+    timeEl.textContent = _meta ? formatDate(_meta.savedAt) : 'Not yet saved this session';
+    // City and company on the session card.
+    const cityEl = document.getElementById('pause-city'), coEl = document.getElementById('pause-company');
+    let _city = '', _co = '';
+    try { if (typeof CityInfo !== 'undefined') { _city = CityInfo.getCityName() || ''; _co = CityInfo.getCompanyName?.() || ''; } } catch (_e) {}
+    if (cityEl) cityEl.textContent = _city || (_meta && _meta.cityName) || 'Your City';
+    if (coEl) coEl.textContent = _co;
     // Permadeath: no Save Game picker (named saves are backups to reload
     // from) and no export. F2 and quitting still write the world's one file.
     const iron = Difficulty.permadeath();
@@ -1112,11 +1114,11 @@ const MenuSystem = (() => {
       const b = document.getElementById(id);
       if (b) b.style.display = iron ? 'none' : '';
     }
-    if (iron) timeEl.textContent = `☠ Permadeath: ${timeEl.textContent}. Saves itself when you quit.`;
+    if (iron) timeEl.textContent = `☠ Permadeath: saves itself when you quit`;
     // Total play time on this save — kept to the dim footer so it's there
     // for anyone who looks, without sitting on the HUD.
     const ptEl = document.getElementById('pause-playtime');
-    if (ptEl) ptEl.textContent = typeof PlayTime !== 'undefined' ? `Played ${PlayTime.getFormatted()}` : '';
+    if (ptEl) ptEl.textContent = typeof PlayTime !== 'undefined' ? PlayTime.getFormatted() : '';
     if (typeof PlayTime !== 'undefined') PlayTime.hold('menu');
   }
 
@@ -1224,13 +1226,23 @@ const MenuSystem = (() => {
     const cur = GfxQuality.getMode();
     seg.querySelectorAll('button[data-gfx]').forEach(b => b.classList.toggle('active', b.dataset.gfx === cur));
     const smooth = document.getElementById('opt-smooth-buildings-toggle');
-    if (smooth) smooth.checked = GfxQuality.smoothBuildings();
+    if (smooth) smooth.checked = GfxQuality.smoothBuildingsSetting();
     const smoothCam = document.getElementById('opt-smooth-camera-toggle');
     if (smoothCam) smoothCam.checked = GfxQuality.smoothCamera();
     _syncResolutionSeg();
     const fps = document.getElementById('opt-fps-seg');
     if (fps) fps.querySelectorAll('button[data-fps]').forEach(b =>
       b.classList.toggle('active', parseInt(b.dataset.fps, 10) === GfxQuality.fpsCap()));
+    // Effects & comfort
+    const wfx = document.getElementById('opt-weatherfx-seg');
+    if (wfx) wfx.querySelectorAll('button[data-wfx]').forEach(b => b.classList.toggle('active', b.dataset.wfx === GfxQuality.weatherFx()));
+    const rf = document.getElementById('opt-reduceflash-toggle');
+    if (rf) rf.checked = GfxQuality.reduceFlash();
+    const sf = document.getElementById('opt-showfps-toggle');
+    if (sf) sf.checked = GfxQuality.showFps();
+    const br = document.getElementById('opt-brightness'), brv = document.getElementById('opt-brightness-val');
+    if (br) br.value = String(Math.round(GfxQuality.brightness() * 100));
+    if (brv) brv.textContent = `${Math.round(GfxQuality.brightness() * 100)}%`;
   }
 
   // Display mode: the desktop build drives the real window through its
@@ -1349,7 +1361,127 @@ const MenuSystem = (() => {
     seg.querySelectorAll('button[data-ui]').forEach(b => b.classList.toggle('active', parseFloat(b.dataset.ui) === cur));
   }
 
+  // Options shows one section at a time; the tab picked last stays picked
+  // for the next time Options opens this session.
+  let _optTab = 'audio';
+  function _showOptionsTab(tab) {
+    const modal = document.getElementById('options-modal');
+    if (!modal || !modal.querySelector(`[data-opt-pane="${tab}"]`)) tab = 'audio';
+    _optTab = tab;
+    modal.querySelectorAll('[data-opt-tab]').forEach(b => {
+      const on = b.dataset.optTab === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    modal.querySelectorAll('[data-opt-pane]').forEach(p => p.classList.toggle('active', p.dataset.optPane === tab));
+    const panes = modal.querySelector('.opx-panes');
+    if (panes) panes.scrollTop = 0;
+    if (tab === 'music') _renderMusicPane();
+  }
+
+  // ── Options › Music ──
+  // The playlist, drawn from MusicSystem.playlist(), with the song on now
+  // kept current while the tab is showing. Play Now is in a game only (on
+  // the main menu the menu theme is on, and a song's end would start the
+  // in-game shuffle there); Preview, a short taste from mid-song, works
+  // anywhere.
+  const _musDur = new Map();   // src → seconds, read from each file's metadata once
+  let _musTimer = 0;
+  const _fmtTime = sec => isFinite(sec) ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}` : '';
+  function _musLoadDurations() {
+    for (const t of MusicSystem.playlist()) {
+      if (_musDur.has(t.src)) continue;
+      _musDur.set(t.src, NaN);
+      // A real <audio> element (mobile.js keeps it as Audio.Native): it reads
+      // only the file's header. The phone's stand-in fetches and decodes the
+      // whole song, every song, just for a length.
+      const a = new (window.Audio.Native || window.Audio)();
+      a.preload = 'metadata';
+      a.addEventListener('loadedmetadata', () => {
+        _musDur.set(t.src, a.duration);
+        const el = document.querySelector(`#mus-list [data-dur="${CSS.escape(t.src)}"]`);
+        if (el) el.textContent = _fmtTime(a.duration);
+        a.removeAttribute('src'); a.load();
+      }, { once: true });
+      a.src = t.src;
+    }
+  }
+  function _musCanPlay() {
+    return gameStarted && !(typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.ownsMusic?.());
+  }
+  function _renderMusicPane() {
+    const list = document.getElementById('mus-list');
+    if (!list || typeof MusicSystem === 'undefined' || !MusicSystem.playlist) return;
+    _musLoadDurations();
+    const cur = MusicSystem.current(), can = _musCanPlay(), pv = MusicSystem.previewing();
+    list.classList.toggle('no-play', !gameStarted);
+    list.innerHTML = MusicSystem.playlist().map((t, i) => {
+      const esc = t.src.replace(/"/g, '&quot;');
+      const playing = t.src === cur, previewing = !!pv && pv.src === t.src;
+      return `<div class="mus-row${playing ? ' playing' : ''}${previewing ? ' previewing' : ''}${t.on ? '' : ' off'}" data-row="${esc}">
+        <span class="mus-num">${String(i + 1).padStart(2, '0')}</span>
+        <button type="button" class="mus-pv" data-preview="${esc}" title="${previewing ? 'Stop the preview' : 'Preview: hear a bit from the middle'}">${previewing ? _MUS_STOP : _MUS_PHONES}<span>${previewing ? 'Stop' : 'Preview'}</span></button>
+        ${gameStarted ? `<button type="button" class="mus-play" data-play="${esc}" ${can ? '' : 'disabled'} title="${playing ? 'Stop' : 'Play now'}">${playing ? _MUS_STOP : _MUS_PLAY}<span>${playing ? 'Stop' : 'Play Now'}</span></button>` : ''}
+        <div class="mus-title">${t.title.replace(/</g, '&lt;')}<small data-dur="${esc}">${_fmtTime(_musDur.get(t.src))}</small></div>
+        <span class="mus-state">${t.on ? 'In shuffle' : 'Off'}</span>
+        <i class="mus-pv-bar"></i>
+        <label class="opt-toggle" title="${t.on ? 'Switch off: never plays in the shuffle' : 'Switch on'}">
+          <input type="checkbox" data-song="${esc}" ${t.on ? 'checked' : ''}>
+          <span class="opt-toggle-slider"></span>
+        </label>
+      </div>`;
+    }).join('');
+    const note = document.getElementById('mus-note');
+    const allOff = MusicSystem.playlist().every(t => !t.on);
+    if (note) note.textContent = !gameStarted ? 'Preview any song here. Play Now is there once you are in a game.'
+      : allOff ? 'Every song is switched off, so no music plays while you build.' : '';
+    _musTick();
+    clearInterval(_musTimer);
+    _musTimer = setInterval(_musTick, 250);
+  }
+  const _MUS_PLAY = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>';
+  const _MUS_STOP = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="6" y="6" width="12" height="12" fill="currentColor"/></svg>';
+  const _MUS_PHONES = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1" fill="currentColor"/><rect x="17" y="14" width="4" height="6" rx="1" fill="currentColor"/></svg>';
+  let _musLastCur = null, _musLastPv = null;
+  function _musTick() {
+    const modal = document.getElementById('options-modal');
+    const pane = document.querySelector('#options-modal [data-opt-pane="music"]');
+    if (!modal || !modal.classList.contains('visible') || !pane || !pane.classList.contains('active')) {
+      clearInterval(_musTimer); _musTimer = 0;
+      MusicSystem.stopPreview?.();   // leaving the tab ends a preview
+      return;
+    }
+    const cur = MusicSystem.current();
+    const pv = MusicSystem.previewing();
+    const pvSrc = pv ? pv.src : null;
+    if (cur !== _musLastCur || pvSrc !== _musLastPv) { _musLastCur = cur; _musLastPv = pvSrc; if (_musTimer) { _renderMusicPane(); return; } }
+    if (pv) {
+      const bar = document.querySelector(`#mus-list .mus-row.previewing .mus-pv-bar`);
+      if (bar) bar.style.width = `${pv.u * 100}%`;
+    }
+    const t = cur && MusicSystem.playlist().find(x => x.src === cur);
+    const pos = MusicSystem.position();
+    document.getElementById('mus-now').classList.toggle('on', !!cur);
+    document.getElementById('mus-now-title').textContent = t ? t.title : cur ? 'A scene song' : 'Nothing right now';
+    const d = pos && isFinite(pos.d) ? pos.d : 0;
+    document.getElementById('mus-bar-fill').style.width = d ? `${Math.min(100, pos.t / d * 100)}%` : '0%';
+    document.getElementById('mus-now-time').textContent = d ? `${_fmtTime(pos.t)} / ${_fmtTime(d)}` : cur ? 'Loading…' : 'The next song comes on after a quiet stretch.';
+    const can = _musCanPlay();
+    document.getElementById('mus-stop').disabled = !can || !cur;
+    document.getElementById('mus-skip').disabled = !can || MusicSystem.playlist().every(x => !x.on);
+  }
+
+  // The lit part of each slider's track, up to its thumb (css/menus.css).
+  function _syncSliderFill(el) {
+    const min = +el.min || 0, max = +el.max || 100;
+    el.style.setProperty('--fill', `${((+el.value - min) / (max - min || 1)) * 100}%`);
+  }
+  function _syncAllSliderFills() {
+    document.querySelectorAll('#options-modal .options-slider').forEach(_syncSliderFill);
+  }
+
   function showOptions() {
+    _showOptionsTab(_optTab);
     _syncUiScaleSeg();
     loadAudioPrefs();
     refreshControlsList();
@@ -1367,11 +1499,13 @@ const MenuSystem = (() => {
     _syncDailySlider();
     _syncGfxSeg();
     _refreshDisplayState();
+    _syncAllSliderFills();
     document.getElementById('options-modal').classList.add('visible');
   }
 
   function hideOptions() {
     document.getElementById('options-modal').classList.remove('visible');
+    if (typeof MusicSystem !== 'undefined') MusicSystem.stopPreview?.();
   }
 
   // ── City/Company naming modal (shown before a fresh New Game) ───────
@@ -1878,6 +2012,58 @@ const MenuSystem = (() => {
         if (typeof GamepadInput !== 'undefined') GamepadInput[set](e.target.value / 100);
       });
     }
+    const _optTabs = document.getElementById('opx-tabs');
+    if (_optTabs) _optTabs.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-opt-tab]');
+      if (!btn || btn.classList.contains('active')) return;
+      SFX.click();
+      _showOptionsTab(btn.dataset.optTab);
+    });
+    const _optModal = document.getElementById('options-modal');
+    if (_optModal) _optModal.addEventListener('input', e => {
+      if (e.target.classList && e.target.classList.contains('options-slider')) _syncSliderFill(e.target);
+    });
+    // Options › Music
+    const _musList = document.getElementById('mus-list');
+    if (_musList) {
+      _musList.addEventListener('click', e => {
+        const p = e.target.closest('button[data-preview]');
+        if (p) {
+          SFX.click();
+          const pv = MusicSystem.previewing();
+          if (pv && pv.src === p.dataset.preview) MusicSystem.stopPreview();
+          else MusicSystem.preview(p.dataset.preview);
+          setTimeout(_renderMusicPane, 50);
+          return;
+        }
+        const b = e.target.closest('button[data-play]');
+        if (!b || b.disabled) return;
+        SFX.click();
+        if (MusicSystem.current() === b.dataset.play) MusicSystem.stopSong();
+        else MusicSystem.play(b.dataset.play);
+        setTimeout(_renderMusicPane, 50);
+      });
+      _musList.addEventListener('change', e => {
+        const cb = e.target.closest('input[data-song]');
+        if (!cb) return;
+        SFX.click();
+        MusicSystem.setEnabled(cb.dataset.song, cb.checked);
+        _renderMusicPane();
+      });
+    }
+    const _musAll = document.getElementById('opt-music-all');
+    if (_musAll) _musAll.addEventListener('click', e => {
+      const b = e.target.closest('button[data-all]');
+      if (!b) return;
+      SFX.click();
+      for (const t of MusicSystem.playlist()) MusicSystem.setEnabled(t.src, b.dataset.all === 'on');
+      _renderMusicPane();
+    });
+    const _musStop = document.getElementById('mus-stop');
+    if (_musStop) _musStop.addEventListener('click', () => { SFX.click(); MusicSystem.stopSong(); setTimeout(_renderMusicPane, 50); });
+    const _musSkip = document.getElementById('mus-skip');
+    if (_musSkip) _musSkip.addEventListener('click', () => { SFX.click(); MusicSystem.skip(); setTimeout(_renderMusicPane, 50); });
+
     const _optCtrls = document.getElementById('opt-controls-seg');
     if (_optCtrls) _optCtrls.addEventListener('click', e => {
       const btn = e.target.closest('button[data-ctrls]');
@@ -1985,6 +2171,21 @@ const MenuSystem = (() => {
       SFX.click(); GfxQuality.setSmoothBuildings(e.target.checked);
     });
 
+    const _optWfx = document.getElementById('opt-weatherfx-seg');
+    if (_optWfx) _optWfx.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-wfx]');
+      if (!btn) return;
+      SFX.click(); GfxQuality.setWeatherFx(btn.dataset.wfx); _syncGfxSeg();
+    });
+    const _optFlash = document.getElementById('opt-reduceflash-toggle');
+    if (_optFlash) _optFlash.addEventListener('change', e => { SFX.click(); GfxQuality.setReduceFlash(e.target.checked); });
+    const _optShowFps = document.getElementById('opt-showfps-toggle');
+    if (_optShowFps) _optShowFps.addEventListener('change', e => { SFX.click(); GfxQuality.setShowFps(e.target.checked); });
+    const _optBright = document.getElementById('opt-brightness');
+    if (_optBright) _optBright.addEventListener('input', e => {
+      GfxQuality.setBrightness(e.target.value / 100);
+      document.getElementById('opt-brightness-val').textContent = `${e.target.value}%`;
+    });
     const _optSmoothCam = document.getElementById('opt-smooth-camera-toggle');
     if (_optSmoothCam) _optSmoothCam.addEventListener('change', e => {
       SFX.click(); GfxQuality.setSmoothCamera(e.target.checked);
@@ -2333,7 +2534,7 @@ const MenuSystem = (() => {
     });
   }
 
-  return { init, showConfirm, updateLoadButtonVisibility };   // mobile: refresh after bundled saves import
+  return { init, showConfirm, showPauseMenu, hidePauseMenu, updateLoadButtonVisibility };   // mobile: refresh after bundled saves import
 })();
 
 // ═══════════════════════════════════════════════════════════════════

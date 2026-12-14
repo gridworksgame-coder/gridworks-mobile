@@ -1716,7 +1716,7 @@ const HeatSystem = (() => {
       const lv = typeof GfxQuality !== 'undefined' ? GfxQuality.level() : 2;
       {
         const CW = SHIMMER_CELL_W, CH = SHIMMER_CELL_H;
-        const keep = Math.min(1, zoom * zoom / 0.36) * (lv >= 2 ? 1 : 0.6);
+        const keep = Math.min(1, zoom * zoom / 0.36) * (lv >= 2 ? 1 : 0.6) * (typeof GfxQuality !== 'undefined' && GfxQuality.weatherScale ? GfxQuality.weatherScale() : 1);
         const M = 60 + SHIMMER_RISE;                     // margin: amplitude, stroke width, the climb
         const c0 = Math.floor((left - CW) / CW), c1 = Math.ceil((left + w) / CW);
         const r0 = Math.floor((top - M) / CH),   r1 = Math.ceil((top + h + M) / CH);
@@ -1878,7 +1878,8 @@ const DustSystem = (() => {
         // fading out at both ends. Fewer per tile zoomed out, where many
         // tiles are on screen at once.
         const P = 2000;
-        const NS = Math.round((lv >= 2 ? 15 : lv >= 1 ? 10 : 6) * (zoom < 0.5 ? 0.5 : 1));
+        const wfx = (typeof GfxQuality !== 'undefined' && GfxQuality.weatherScale ? GfxQuality.weatherScale() : 1);   // Options › Weather Effects
+        const NS = Math.round((lv >= 2 ? 15 : lv >= 1 ? 10 : 6) * (zoom < 0.5 ? 0.5 : 1) * wfx);
         const reach = 1200 + 140;                                  // longest streamer, plus wave and width
         for (let kA = Math.floor((aMin - P) / P); kA <= Math.ceil((aMax + reach) / P); kA++)
           for (let kC = Math.floor((cMin - 140) / P); kC <= Math.ceil((cMax + 140) / P); kC++)
@@ -1919,7 +1920,8 @@ const DustSystem = (() => {
             [lv >= 2 ? 170 : 90, 300, 1.0, '214,178,120', 0.4],
             [lv >= 2 ? 90 : 50,  470, 1.5, '200,160,102', 0.5],
             [lv >= 1 ? 32 : 20,  650, 2.1, '180,138,86',  0.55],
-          ]) {
+          ].map(([n, ...r]) => [Math.round(n * wfx), ...r])) {
+            if (!n) continue;
             ctx.fillStyle = `rgba(${col},${(a0 * k * day).toFixed(3)})`;
             ctx.beginPath();
             for (let kA = Math.floor((aMin - PG) / PG); kA <= Math.ceil(aMax / PG); kA++)
@@ -2016,7 +2018,7 @@ const SmokeSystem = (() => {
       // glow after dark. Too small to see zoomed well out.
       if (zoom > 0.4) {
         const lv = typeof GfxQuality !== 'undefined' ? GfxQuality.level() : 2;
-        const P = 900, n = lv >= 2 ? 110 : lv >= 1 ? 70 : 40;
+        const P = 900, n = Math.round((lv >= 2 ? 110 : lv >= 1 ? 70 : 40) * (typeof GfxQuality !== 'undefined' && GfxQuality.weatherScale ? GfxQuality.weatherScale() : 1));
         const hsh = (i, s) => { const v = Math.sin(i * 12.9898 + s * 78.233) * 43758.5453; return v - Math.floor(v); };
         const kx0 = Math.floor(left / P) - 1, kx1 = Math.ceil((left + w) / P);
         const ky0 = Math.floor(top / P) - 1, ky1 = Math.ceil((top + h) / P);

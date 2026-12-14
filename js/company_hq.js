@@ -393,7 +393,7 @@ const CompanyHQ = (() => {
       } else {
         // Unveiled: a flash, light standing behind the crown, rays turning.
         const f = lt < 0.08 ? 1 : Math.max(0, 1 - (lt - 0.08) / 1.1);
-        if (f > 0) { g.fillStyle = `rgba(255,244,214,${(0.95 * f).toFixed(3)})`; g.fillRect(0, 0, W, H); }
+        if (f > 0) { g.fillStyle = `rgba(255,244,214,${(0.95 * f * (typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1)).toFixed(3)})`; g.fillRect(0, 0, W, H); }
         const pulse = 0.85 + 0.15 * Math.sin(c * 5), k = 0.35 + 0.65 * Math.exp(-lt / 3.5);
         const br = p.h * (0.75 + 0.1 * pulse);
         const gr = g.createRadialGradient(p.crown.x, p.crown.y, 0, p.crown.x, p.crown.y, br);

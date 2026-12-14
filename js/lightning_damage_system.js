@@ -3249,7 +3249,7 @@ const LightningDamageSystem = (() => {
       //    what is already drawn instead of painting over it.
       const flu = u / 0.08;
       if (flu < 1) {
-        const fade = (1 - flu) * (1 - flu);
+        const fade = (1 - flu) * (1 - flu) * (typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1);   // Options › Reduce Flashing
         ctx.globalCompositeOperation = 'lighter';
         const fr = R * 4.5;
         const fg = ctx.createRadialGradient(b.wx, b.wy, 0, b.wx, b.wy, fr);

@@ -7,8 +7,12 @@
    People and cars are always drawn in full detail, at every level: only
    how many are out changes.
 
+   Low also turns Smooth Building Animation off (whatever the toggle says)
+   and draws 60% of the weather particles Full would.
+
    Separately, "Smooth Building Animation" (on by default) decides how
-   zone buildings are drawn below high quality. Turned off, they are always
+   zone buildings are drawn at medium quality (high always draws them live,
+   low never does). Turned off, they are always
    blitted from cached bitmaps refreshed a few times a second — much
    cheaper, but their machinery then visibly animates at that refresh rate.
    Left on, BuildingSpriteCache decides per frame: live (and perfectly
@@ -40,11 +44,30 @@ const GfxQuality = (() => {
   const SMOOTH_KEY = 'gw_gfx_smooth_buildings';
   let mode = 'auto';
   let smoothBuildings = true;
-  const FPS_KEY = 'gw_fps_cap', FPS_CAPS = [0, 60, 30];
+  // 0 is "Monitor": no cap of our own, the display's refresh rate is the
+  // limit (rAF can't run faster than it).
+  const FPS_KEY = 'gw_fps_cap', FPS_CAPS = [0, 120, 60, 30];
   let fpsCap = 60;
   // "Smooth Camera" (off by default, experimental): see camera_reprojection.js.
   const SMOOTH_CAM_KEY = 'gw_gfx_smooth_camera';
   let smoothCamera = false;
+  // Effects and accessibility (Options › Graphics):
+  //   weatherFx    'full' | 'reduced' | 'off': how many rain, snow, dust and
+  //                ash particles are drawn. The weather itself (and what it
+  //                does to the grid) is the same either way.
+  //   reduceFlash  lightning, blasts and cut-scene white-outs at a quarter
+  //                strength, screen shake at a fifth.
+  //   showFps      a small frame-rate readout in the corner.
+  //   brightness   0.8-1.3, a CSS filter on the world canvas (none at 1).
+  const WFX_KEY = 'gw_weather_fx', WFX_MODES = ['full', 'reduced', 'off'];
+  const FLASH_KEY = 'gw_reduce_flash', FPSSHOW_KEY = 'gw_show_fps', BRIGHT_KEY = 'gw_brightness';
+  let weatherFx = 'full', reduceFlash = false, showFps = false, brightness = 1;
+  try {
+    const wf = localStorage.getItem(WFX_KEY); if (WFX_MODES.includes(wf)) weatherFx = wf;
+    reduceFlash = localStorage.getItem(FLASH_KEY) === '1';
+    showFps = localStorage.getItem(FPSSHOW_KEY) === '1';
+    const b = parseFloat(localStorage.getItem(BRIGHT_KEY)); if (b >= 0.8 && b <= 1.3) brightness = b;
+  } catch (_) {}
   try {
     const v = localStorage.getItem(KEY); if (MODES.includes(v)) mode = v;
     smoothBuildings = localStorage.getItem(SMOOTH_KEY) !== '0';
@@ -190,6 +213,7 @@ const GfxQuality = (() => {
       PerfMonitor.record('Frame interval', dt);
     }
     lastT = now;
+    if (now - _uiAt > 500) { _uiAt = now; _updateUi(); }
     if (mode !== 'auto') return;
     // A deliberate frame cap isn't a slow machine: judge against the cap.
     const capMs = fpsCap ? 1000 / fpsCap : 0;
@@ -245,6 +269,29 @@ const GfxQuality = (() => {
     }
   }
 
+  // Twice a second: the FPS readout, and the Auto button in Options naming
+  // the level auto is on right now.
+  let _uiAt = 0, _fpsEl = null;
+  const LEVEL_NAMES = ['Low', 'Med', 'High'];
+  function _updateUi() {
+    if (showFps) {
+      if (!_fpsEl) {
+        _fpsEl = document.createElement('div');
+        _fpsEl.id = 'gw-fps-counter';
+        document.body.appendChild(_fpsEl);
+      }
+      _fpsEl.style.display = '';
+      _fpsEl.textContent = `${Math.round(1000 / emaSlow)} FPS`;
+    } else if (_fpsEl) _fpsEl.style.display = 'none';
+    const autoBtn = document.querySelector('#opt-gfx-seg button[data-gfx="auto"]');
+    if (autoBtn) autoBtn.textContent = mode === 'auto' ? `Auto · ${LEVEL_NAMES[level()]}` : 'Auto';
+  }
+
+  function _applyBrightness() {
+    if (typeof canvas === 'undefined' || !canvas) return;
+    canvas.style.filter = brightness === 1 ? '' : `brightness(${brightness})`;
+  }
+
   function setMode(m) {
     if (!MODES.includes(m)) return;
     mode = m;
@@ -258,7 +305,9 @@ const GfxQuality = (() => {
     frame,
     setMode,
     getMode() { return mode; },
-    smoothBuildings() { return smoothBuildings; },
+    // What the renderers use: off at low whatever the toggle says.
+    smoothBuildings() { return smoothBuildings && level() > 0; },
+    smoothBuildingsSetting() { return smoothBuildings; },
     setSmoothBuildings(on) {
       smoothBuildings = !!on;
       try { localStorage.setItem(SMOOTH_KEY, on ? '1' : '0'); } catch (_) {}
@@ -275,9 +324,38 @@ const GfxQuality = (() => {
       try { localStorage.setItem(FPS_KEY, String(v)); } catch (_) {}
     },
     label() { return ['low', 'medium', 'high'][level()]; },
+    weatherFx() { return weatherFx; },
+    setWeatherFx(m) {
+      if (!WFX_MODES.includes(m)) return;
+      weatherFx = m;
+      try { localStorage.setItem(WFX_KEY, m); } catch (_) {}
+    },
+    // Share of weather particles to draw, 0..1: the setting, cut further at low.
+    weatherScale() { return (weatherFx === 'off' ? 0 : weatherFx === 'reduced' ? 0.4 : 1) * (level() === 0 ? 0.6 : 1); },
+    reduceFlash() { return reduceFlash; },
+    setReduceFlash(on) {
+      reduceFlash = !!on;
+      try { localStorage.setItem(FLASH_KEY, on ? '1' : '0'); } catch (_) {}
+    },
+    // Multiply a screen flash's alpha by this.
+    flashScale() { return reduceFlash ? 0.25 : 1; },
+    showFps() { return showFps; },
+    setShowFps(on) {
+      showFps = !!on;
+      try { localStorage.setItem(FPSSHOW_KEY, on ? '1' : '0'); } catch (_) {}
+      _updateUi();
+    },
+    brightness() { return brightness; },
+    setBrightness(v) {
+      brightness = Math.max(0.8, Math.min(1.3, +v || 1));
+      try { localStorage.setItem(BRIGHT_KEY, String(brightness)); } catch (_) {}
+      _applyBrightness();
+    },
+    applyBrightness: _applyBrightness,
     fpsEstimate() { return 1000 / ema; },
     weakGpu: WEAK_GPU,
     muteBlur,
   };
 })();
 GfxQuality.setMode(GfxQuality.getMode());   // apply the saved mode's blur setting now
+GfxQuality.applyBrightness();                // and the saved brightness

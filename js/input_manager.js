@@ -5825,12 +5825,10 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
         // Nothing open — toggle pause menu
         const pauseEl = document.getElementById('pause-menu');
         if (pauseEl?.classList.contains('visible')) {
-          pauseEl.classList.remove('visible');
+          if (MenuSystem.hidePauseMenu) MenuSystem.hidePauseMenu(); else pauseEl.classList.remove('visible');
         } else if (!window.padBackEscape) {   // a controller's B backs out; it doesn't open the menu
-          pauseEl?.classList.add('visible');
-          const ts = typeof getSaveTimestamp === 'function' ? getSaveTimestamp() : null;
-          const timeEl = document.getElementById('pause-save-time');
-          if (timeEl) timeEl.textContent = ts ? `Last saved: ${formatDate(ts)}` : 'Not yet saved this session';
+          // Same fill-in as the top bar's Menu button: city, last save, play time.
+          if (MenuSystem.showPauseMenu) MenuSystem.showPauseMenu(); else pauseEl?.classList.add('visible');
         }
       }
     }

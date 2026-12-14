@@ -1684,7 +1684,7 @@ const ApocalypseSystem = (() => {
 
     if (_flash > 0.002) {
       ctx.save();
-      ctx.fillStyle = `rgba(255,255,245,${(_flash * _flash).toFixed(3)})`;
+      ctx.fillStyle = `rgba(255,255,245,${(_flash * _flash * (typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1)).toFixed(3)})`;   // Options › Reduce Flashing
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }

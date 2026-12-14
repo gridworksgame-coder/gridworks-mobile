@@ -150,7 +150,7 @@ const LightningSystem = (() => {
     }
 
     if (maxAlpha > 0) {
-      ctx.globalAlpha = maxAlpha;
+      ctx.globalAlpha = maxAlpha * (typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1);   // Options › Reduce Flashing
       ctx.fillStyle = '#e6f0ff';
       ctx.fillRect(0, 0, W, H);
     }

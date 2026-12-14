@@ -1069,298 +1069,6 @@
     padding: 0 14px 10px;
   }
 
-  /* ── Pause menu skin ───────────────────────────────────────────────
-     Scoped to #pause-menu: the Options / Save / Load modals reuse the
-     .pause-* classes and keep their plain look. */
-  #pause-menu {
-    background:
-      radial-gradient(ellipse 60% 55% at 50% 50%, rgba(0,90,140,0.22), transparent 70%),
-      radial-gradient(ellipse 110% 100% at 50% 50%, transparent 45%, rgba(0,0,0,0.75) 100%),
-      linear-gradient(rgba(0,212,255,0.035) 1px, transparent 1px) 0 0 / 48px 48px,
-      linear-gradient(90deg, rgba(0,212,255,0.035) 1px, transparent 1px) 0 0 / 48px 48px,
-      rgba(2,6,12,0.8);
-    backdrop-filter: blur(6px) saturate(0.6);
-  }
-  #pause-menu::after {
-    content: '';
-    position: absolute; inset: 0;
-    pointer-events: none;
-    background: repeating-linear-gradient(0deg, transparent 0, transparent 2px, rgba(0,0,0,0.14) 2px, rgba(0,0,0,0.14) 3px);
-  }
-
-  #pause-menu .pm-wrap {
-    position: relative;
-    width: 340px;
-    max-width: calc(100vw - 32px);
-    animation: pmIn 0.35s cubic-bezier(.2,1.2,.4,1);
-  }
-  @keyframes pmIn {
-    0%   { opacity: 0; transform: scale(0.92); filter: brightness(2.5) blur(4px); }
-    40%  { opacity: 1; }
-    100% { opacity: 1; transform: scale(1); filter: none; }
-  }
-
-  /* Corner brackets floating just outside the panel */
-  #pause-menu .pm-corner {
-    position: absolute;
-    width: 18px; height: 18px;
-    border: 2px solid #5fe6ff;
-    filter: drop-shadow(0 0 6px rgba(0,212,255,0.9));
-    pointer-events: none;
-    z-index: 2;
-  }
-  #pause-menu .pm-corner.tl { top: -8px; left: -8px;  border-right: none; border-bottom: none; }
-  #pause-menu .pm-corner.tr { top: -8px; right: -8px; border-left: none;  border-bottom: none; }
-  #pause-menu .pm-corner.bl { bottom: -8px; left: -8px;  border-right: none; border-top: none; }
-  #pause-menu .pm-corner.br { bottom: -8px; right: -8px; border-left: none;  border-top: none; }
-
-  #pause-menu .pause-box {
-    --cut: 16px;
-    position: relative;
-    width: 100%;
-    border: none;
-    border-radius: 0;
-    overflow: hidden;
-    background:
-      linear-gradient(180deg, rgba(0,212,255,0.10), transparent 120px),
-      linear-gradient(180deg, rgba(8,18,30,0.96), rgba(4,10,18,0.97));
-    box-shadow: none;
-    filter: drop-shadow(0 0 30px rgba(0,160,230,0.25)) drop-shadow(0 20px 40px rgba(0,0,0,0.7));
-    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
-    animation: none;
-  }
-  /* 1px gradient frame that follows the cut corners */
-  #pause-menu .pause-box::before {
-    content: '';
-    position: absolute; inset: 0;
-    padding: 1px;
-    pointer-events: none;
-    background: linear-gradient(160deg, rgba(120,240,255,0.9), rgba(0,212,255,0.25) 40%, rgba(0,212,255,0.1) 70%, rgba(240,192,64,0.5));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    z-index: 1;
-  }
-
-  /* ── Header ── */
-  #pause-menu .pause-header {
-    position: relative;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 14px;
-    padding: 20px 20px 16px;
-    border-bottom: none;
-  }
-  #pause-menu .pause-header::after {
-    content: '';
-    position: absolute; left: 20px; right: 20px; bottom: 0;
-    height: 1px;
-    background: linear-gradient(90deg, rgba(0,212,255,0.7), rgba(0,212,255,0.1));
-  }
-  #pause-menu .pm-emblem { width: 48px; height: 48px; overflow: visible; }
-  /* The ring and the status dot below move in steps, a few a second, not
-     every frame: any change inside the menu has the GPU re-blur the whole
-     screen behind it (the backdrop-filter), and at 60 a second that kept a
-     paused game's GPU nearly as busy as a playing one. */
-  #pause-menu .pm-emblem .pm-ring { transform-origin: 30px 30px; animation: gwSpin 10s steps(80) infinite; }
-  #pause-menu .pm-emblem .pm-hex { fill: rgba(0,212,255,0.08); stroke: #5fe6ff; stroke-width: 2; filter: drop-shadow(0 0 5px rgba(0,212,255,0.9)); }
-  #pause-menu .pm-emblem .pm-bolt { fill: #ffd24a; filter: drop-shadow(0 0 6px rgba(255,190,50,0.9)); }
-
-  #pause-menu .pm-brand {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
-    letter-spacing: 4px;
-    color: var(--gold);
-    text-transform: uppercase;
-    opacity: 0.85;
-  }
-  #pause-menu .pause-title {
-    display: block;
-    font-family: 'Orbitron', 'Inter', sans-serif;
-    font-size: 30px;
-    font-weight: 900;
-    letter-spacing: 0.14em;
-    line-height: 1.05;
-    color: transparent;
-    background: linear-gradient(180deg, #ffffff 0%, #bff4ff 40%, #1cc8f5 62%, #0a6fa8 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    filter: drop-shadow(0 0 10px rgba(0,212,255,0.7));
-    animation: pmFlicker 5s steps(1) infinite;
-  }
-  @keyframes pmFlicker {
-    0%, 100% { opacity: 1; }
-    72% { opacity: 0.55; } 73% { opacity: 1; } 75% { opacity: 0.7; } 76% { opacity: 1; }
-  }
-  #pause-menu .pm-status {
-    display: flex; align-items: center; gap: 7px;
-    margin-top: 5px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
-    letter-spacing: 2.5px;
-    color: #f0a030;
-    text-transform: uppercase;
-  }
-  #pause-menu .pm-status i {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: #f0a030; box-shadow: 0 0 8px #f0a030;
-    animation: gwBlink 1.1s steps(4) infinite;
-  }
-
-  /* ── Sections ── */
-  #pause-menu .pause-section {
-    gap: 7px;
-    padding: 12px 20px;
-    border-bottom: none;
-  }
-  #pause-menu .pause-section-label {
-    display: flex; align-items: center; gap: 10px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
-    letter-spacing: 3px;
-    color: #5f8fa3;
-    margin-bottom: 1px;
-  }
-  #pause-menu .pause-section-label::before { content: '//'; color: var(--accent); }
-  #pause-menu .pause-section-label::after {
-    content: ''; flex: 1; height: 1px;
-    background: linear-gradient(90deg, rgba(0,212,255,0.3), transparent);
-  }
-
-  /* ── Buttons ── */
-  #pause-menu .pause-btn {
-    --cut: 9px;
-    --edge: linear-gradient(90deg, rgba(0,212,255,0.45), rgba(0,212,255,0.08));
-    position: relative;
-    overflow: hidden;
-    border: none;
-    padding: 0 14px 0 0;
-    height: 40px;
-    gap: 12px;
-    font-family: 'Orbitron', 'JetBrains Mono', monospace;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 2.5px;
-    color: #a9cfe0;
-    background: linear-gradient(90deg, rgba(0,60,95,0.45), rgba(6,16,28,0.5));
-    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
-    transition: color 0.15s, background 0.15s, padding-left 0.18s var(--ease);
-  }
-  #pause-menu .pause-btn::after {
-    content: '';
-    position: absolute; inset: 0;
-    padding: 1px;
-    pointer-events: none;
-    background: var(--edge);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  }
-  #pause-menu .pause-btn::before {
-    content: '';
-    position: absolute; top: 0; bottom: 0; left: -60%;
-    width: 45%;
-    background: linear-gradient(100deg, transparent, rgba(0,212,255,0.3), transparent);
-    transform: skewX(-20deg);
-    pointer-events: none;
-  }
-  #pause-menu .pause-btn:hover::before { animation: gwSweep 0.55s var(--ease); }
-  /* Icon sits in its own lit cell on the left */
-  #pause-menu .pause-btn .pbtn-icon {
-    display: grid; place-items: center;
-    width: 40px; height: 100%;
-    font-size: 14px;
-    color: var(--accent);
-    background: rgba(0,212,255,0.08);
-    border-right: 1px solid rgba(0,212,255,0.2);
-    transition: background 0.15s, color 0.15s;
-  }
-  #pause-menu .pause-btn:hover {
-    --edge: linear-gradient(90deg, #6ff0ff, rgba(0,212,255,0.4));
-    color: #eafcff;
-    text-shadow: 0 0 8px rgba(0,212,255,0.9);
-    background: linear-gradient(90deg, rgba(0,110,160,0.55), rgba(8,30,48,0.6));
-    padding-left: 4px;
-  }
-  #pause-menu .pause-btn:hover .pbtn-icon { background: rgba(0,212,255,0.25); color: #fff; }
-  #pause-menu .pause-btn:active { transform: scale(0.985); }
-
-  /* Resume: the big bright one */
-  #pause-menu .pause-btn.pm-resume {
-    --edge: linear-gradient(90deg, rgba(255,255,255,0.85), rgba(255,255,255,0.2));
-    height: 46px;
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 4px;
-    color: #03121b;
-    text-shadow: none;
-    background: linear-gradient(90deg, #7ff2ff 0%, #00d4ff 50%, #0090d0 100%);
-  }
-  #pause-menu .pause-btn.pm-resume .pbtn-icon { color: #03121b; background: rgba(255,255,255,0.3); border-right-color: rgba(3,18,27,0.2); }
-  #pause-menu .pause-btn.pm-resume::before { background: linear-gradient(100deg, transparent, rgba(255,255,255,0.75), transparent); }
-  #pause-menu .pause-btn.pm-resume:hover {
-    color: #000;
-    background: linear-gradient(90deg, #b8f8ff 0%, #33ddff 50%, #00aaee 100%);
-  }
-  #pause-menu .pm-key {
-    margin-left: auto;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
-    letter-spacing: 1px;
-    padding: 2px 5px;
-    border: 1px solid currentColor;
-    border-radius: 3px;
-    opacity: 0.55;
-  }
-
-  #pause-menu .pause-btn.danger {
-    --edge: linear-gradient(90deg, rgba(255,80,80,0.45), rgba(255,80,80,0.08));
-    color: #d9a0a0;
-    background: linear-gradient(90deg, rgba(90,10,16,0.45), rgba(20,6,10,0.5));
-  }
-  #pause-menu .pause-btn.danger .pbtn-icon { color: #ff6060; background: rgba(255,60,60,0.1); border-right-color: rgba(255,80,80,0.25); }
-  #pause-menu .pause-btn.danger::before { background: linear-gradient(100deg, transparent, rgba(255,70,70,0.35), transparent); }
-  #pause-menu .pause-btn.danger:hover {
-    --edge: linear-gradient(90deg, #ff7070, rgba(255,60,60,0.4));
-    color: #fff0f0;
-    text-shadow: 0 0 8px rgba(255,60,60,0.9);
-    background: linear-gradient(90deg, rgba(150,20,28,0.6), rgba(40,8,12,0.6));
-  }
-  #pause-menu .pause-btn.danger:hover .pbtn-icon { background: rgba(255,60,60,0.3); color: #fff; }
-
-  /* Last-save readout */
-  #pause-menu .pm-readout {
-    display: flex; align-items: center; gap: 8px;
-    margin: 2px 20px 0;
-    padding: 7px 10px;
-    background: rgba(0,0,0,0.3);
-    border-left: 2px solid var(--good);
-  }
-  #pause-menu .pm-readout i {
-    flex-shrink: 0;
-    width: 6px; height: 6px; border-radius: 50%;
-    background: var(--good); box-shadow: 0 0 6px var(--good);
-  }
-  #pause-menu .pause-save-time {
-    padding: 0;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    letter-spacing: 0.5px;
-    color: #7fb9a0;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-
-  #pause-menu .pm-footer {
-    display: flex; justify-content: space-between;
-    padding: 10px 20px 14px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 8.5px;
-    letter-spacing: 2px;
-    color: #3d6273;
-    text-transform: uppercase;
-  }
-
   /* ── Menu button in topbar ──────────────────────────────────────── */
   #btn-menu {
     pointer-events: all;
@@ -5934,6 +5642,7 @@
 </style>
 <!-- Modern utility-dashboard theme: restyles the base styles above. Remove to restore the old look. -->
 <link rel="stylesheet" href="css/theme-dashboard.css">
+<link rel="stylesheet" href="css/menus.css">
 </head>
 <body>
 <!-- Up before the rest of the page parses: covers any load (js/load_screen.js). -->
@@ -6043,7 +5752,9 @@ const MenuTheme = (() => {
   let playing = false, pending = false, stopped = false;
   let clockBase = performance.now() / 1000 - START_AT;
 
-  const applyVol = () => { audio.volume = Math.max(0, Math.min(1, BASE_VOL * vol * fade)); };
+  // `duckK` dips the theme while Options › Music previews a song (duck()).
+  let duckK = 1, duckIv = 0;
+  const applyVol = () => { audio.volume = Math.max(0, Math.min(1, BASE_VOL * vol * fade * duckK)); };
   applyVol();
 
   function now() { return playing ? audio.currentTime : performance.now() / 1000 - clockBase; }
@@ -6170,6 +5881,16 @@ const MenuTheme = (() => {
       if (playing) fadeTo(0, 1.5, () => audio.pause()); else audio.pause();
     },
     setVolume(v) { vol = v; applyVol(); },
+    // Down to nothing (on) or back up (off) over about half a second.
+    duck(on) {
+      clearInterval(duckIv);
+      const target = on ? 0 : 1, from = duckK, t0 = performance.now(), ms = on ? 400 : 900;
+      duckIv = setInterval(() => {
+        const u = Math.min(1, (performance.now() - t0) / ms);
+        duckK = from + (target - from) * u; applyVol();
+        if (u >= 1) clearInterval(duckIv);
+      }, 30);
+    },
   };
 })();
 
@@ -6411,292 +6132,397 @@ window.addEventListener('pointerdown', e => {
 </div>
 
 <!-- ── Pause / In-game Menu ──────────────────────────────────────── -->
+<!-- Styled by css/menus.css. Buttons are numbered by a CSS counter, so a
+     button added at run time (the scenario's Start Over) keeps the order. -->
 <div id="pause-menu">
-  <div class="pm-wrap">
-    <span class="pm-corner tl"></span><span class="pm-corner tr"></span>
-    <span class="pm-corner bl"></span><span class="pm-corner br"></span>
-    <div class="pause-box">
-      <div class="pause-header">
-        <svg class="pm-emblem" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">
-          <g class="pm-ring">
-            <circle cx="30" cy="30" r="28" fill="none" stroke="rgba(0,212,255,0.55)" stroke-width="1.2" stroke-dasharray="12 5 3 5"/>
-            <circle cx="30" cy="2" r="2" fill="#8ff4ff"/>
-          </g>
-          <polygon class="pm-hex" points="30,9 48.2,19.5 48.2,40.5 30,51 11.8,40.5 11.8,19.5"/>
-          <path class="pm-bolt" d="M33 13 L19 32 L29 32 L26 47 L41 27 L31 27 Z"/>
+  <div class="pmx">
+    <div class="pmx-head">
+      <svg class="pmx-emblem" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <g class="pmx-ring">
+          <circle cx="30" cy="30" r="28" fill="none" stroke="rgba(0,212,255,0.55)" stroke-width="1.2" stroke-dasharray="12 5 3 5"/>
+          <circle cx="30" cy="2" r="2" fill="#8ff4ff"/>
+        </g>
+        <polygon class="pmx-hex" points="30,9 48.2,19.5 48.2,40.5 30,51 11.8,40.5 11.8,19.5"/>
+        <path class="pmx-bolt" d="M33 13 L19 32 L29 32 L26 47 L41 27 L31 27 Z"/>
+      </svg>
+      <div class="pmx-titles">
+        <div class="pmx-eyebrow"><i></i>Simulation Paused</div>
+        <div class="pmx-title">Gridworks</div>
+        <div class="pmx-tag">The Grid Must Grow</div>
+      </div>
+    </div>
+    <div class="pmx-rule"><span></span></div>
+
+    <div class="pmx-body">
+      <div class="pmx-nav">
+        <button class="pmx-btn pmx-resume" id="pause-close">
+          <span class="pmx-ico">▶</span>
+          <span class="pmx-lbl">Resume<small>Back to the grid</small></span>
+          <span class="pmx-key">ESC</span>
+        </button>
+        <button class="pmx-btn" id="pause-save-now">
+          <span class="pmx-ico">💾</span>
+          <span class="pmx-lbl">Save Game<small>Write this city to a save file</small></span>
+        </button>
+        <button class="pmx-btn" id="pause-load-game">
+          <span class="pmx-ico">☰</span>
+          <span class="pmx-lbl">Load Game<small>Pick up another city</small></span>
+        </button>
+        <button class="pmx-btn" id="pause-btn-options">
+          <span class="pmx-ico">⚙</span>
+          <span class="pmx-lbl">Options<small>Audio, gameplay, graphics, controls</small></span>
+        </button>
+        <button class="pmx-btn pmx-danger" id="pause-main-menu">
+          <span class="pmx-ico">⌂</span>
+          <span class="pmx-lbl">Main Menu<small>Leave this city</small></span>
+        </button>
+      </div>
+
+      <aside class="pmx-card">
+        <div class="pmx-card-label">Control Room</div>
+        <div class="pmx-city" id="pause-city">Your City</div>
+        <div class="pmx-company" id="pause-company"></div>
+        <svg class="pmx-wave" viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="pmx-wave-grad" x1="0" x2="1">
+              <stop offset="0" stop-color="#00d4ff" stop-opacity="0.1"/>
+              <stop offset="0.5" stop-color="#5fe6ff"/>
+              <stop offset="1" stop-color="#f0c040" stop-opacity="0.6"/>
+            </linearGradient>
+          </defs>
+          <path class="pmx-wave-grid" d="M0 24 H240 M0 8 H240 M0 40 H240"/>
+          <path class="pmx-wave-line" d="M0 24 C 15 4, 25 4, 40 24 S 65 44, 80 24 S 105 4, 120 24 S 145 44, 160 24 S 185 4, 200 24 S 225 44, 240 24"/>
         </svg>
-        <div>
-          <div class="pm-brand">The Grid Must Grow</div>
-          <span class="pause-title">Gridworks</span>
-          <div class="pm-status"><i></i>Power Grid Simulation</div>
-        </div>
-      </div>
-
-      <div class="pause-section">
-        <button class="pause-btn pm-resume" id="pause-close">
-          <span class="pbtn-icon">▶</span> Resume <span class="pm-key">ESC</span>
-        </button>
-      </div>
-
-      <div class="pause-section">
-        <div class="pause-section-label">Save Data</div>
-        <button class="pause-btn" id="pause-save-now">
-          <span class="pbtn-icon">💾</span> Save Game
-        </button>
-        <button class="pause-btn" id="pause-load-game">
-          <span class="pbtn-icon">☰</span> Load Game
-        </button>
-      </div>
-      <div class="pm-readout"><i></i><div class="pause-save-time" id="pause-save-time"></div></div>
-
-      <div class="pause-section">
-        <div class="pause-section-label">System</div>
-        <button class="pause-btn" id="pause-btn-options">
-          <span class="pbtn-icon">⚙</span> Options
-        </button>
-        <button class="pause-btn danger" id="pause-main-menu">
-          <span class="pbtn-icon">⌂</span> Main Menu
-        </button>
-      </div>
-
-      <div class="pm-footer"><span>Grid status: standby</span><span id="pause-playtime"></span><span class="gw-version"></span></div>
+        <dl class="pmx-stats">
+          <div><dt>Last Save</dt><dd id="pause-save-time"></dd></div>
+          <div><dt>Play Time</dt><dd id="pause-playtime"></dd></div>
+          <div><dt>Build</dt><dd class="gw-version"></dd></div>
+        </dl>
+        <div class="pmx-card-foot"><i></i>Grid on standby</div>
+      </aside>
     </div>
   </div>
 </div>
 
 <!-- ── Options Modal ──────────────────────────────────────────────── -->
+<!-- One section at a time: the tabs on the left pick which .opx-pane shows
+     (menu_system.js _showOptionsTab). Styled by css/menus.css. -->
 <div id="options-modal">
-  <div class="options-box">
-    <div class="pause-header">
-      <span class="pause-title">⚙ Options</span>
-      <button class="pause-close" id="options-close">✕ Close</button>
+  <div class="opx" role="dialog" aria-label="Options">
+    <div class="opx-head">
+      <div>
+        <div class="opx-eyebrow">System Configuration</div>
+        <div class="opx-title">Options</div>
+      </div>
+      <button class="opx-close" id="options-close">✕ Close <span class="opx-key">ESC</span></button>
     </div>
-    <div class="pause-section">
-      <div class="pause-section-label">Audio</div>
-      <div class="options-row">
-        <label class="options-label">SFX Volume</label>
-        <div class="options-slider-wrap">
-          <input type="range" class="options-slider" id="opt-sfx-vol" min="0" max="100" value="70">
-          <span class="options-val" id="opt-sfx-val">70%</span>
-        </div>
-      </div>
-      <div class="options-row">
-        <label class="options-label">Music Volume</label>
-        <div class="options-slider-wrap">
-          <input type="range" class="options-slider" id="opt-music-vol" min="0" max="100" value="70">
-          <span class="options-val" id="opt-music-val">70%</span>
-        </div>
-      </div>
-    </div>
-    <div class="pause-section">
-      <div class="pause-section-label">Gameplay</div>
-      <div class="options-row">
-        <label class="options-label">Tutorial Cards</label>
-        <label class="opt-toggle">
-          <input type="checkbox" id="opt-tutorial-toggle">
-          <span class="opt-toggle-slider"></span>
-        </label>
-      </div>
-      <div class="options-row" title="Speech bubbles from homes, shops and works when zoomed in: how the people of your city feel about their power, their zone and the weather">
-        <label class="options-label">Citizen Chatter</label>
-        <label class="opt-toggle">
-          <input type="checkbox" id="opt-chatter-toggle">
-          <span class="opt-toggle-slider"></span>
-        </label>
-      </div>
-      <div class="options-row">
-        <label class="options-label" for="opt-autosave">Autosave</label>
-        <div class="options-slider-wrap">
-          <input type="range" class="options-slider" id="opt-autosave" min="0" max="600" step="30" value="180" aria-valuemin="0" aria-valuemax="600" aria-label="Autosave interval, off to 10 minutes">
-          <span class="options-val" id="opt-autosave-val">3m</span>
-        </div>
-      </div>
-      <div class="options-row" title="At the start of each in-game day the game saves to a Daily file, keeping this many recent days. Only when saving to a saves folder.">
-        <label class="options-label" for="opt-daily">Daily Saves</label>
-        <div class="options-slider-wrap">
-          <input type="range" class="options-slider" id="opt-daily" min="0" max="5" step="1" value="3" aria-valuemin="0" aria-valuemax="5" aria-label="Daily saves kept, off to 5">
-          <span class="options-val" id="opt-daily-val">3</span>
-        </div>
-      </div>
-      <div class="options-row" title="Full Screen fills the whole monitor with no window border or taskbar. F11 toggles it any time.">
-        <label class="options-label">Display</label>
-        <div class="opt-seg" id="opt-display-seg">
-          <button type="button" data-display="windowed">Windowed</button>
-          <button type="button" data-display="full">Full Screen</button>
-        </div>
-      </div>
-      <div class="options-row">
-        <label class="options-label">Graphics</label>
-        <div class="opt-seg" id="opt-gfx-seg">
-          <button type="button" data-gfx="auto">Auto</button>
-          <button type="button" data-gfx="high">High</button>
-          <button type="button" data-gfx="medium">Med</button>
-          <button type="button" data-gfx="low">Low</button>
-        </div>
-      </div>
-      <div class="options-row" id="opt-uiscale-row" style="display:none" title="Makes the menus, panels, buttons and text bigger or smaller. The map itself stays the same size.">
-        <label class="options-label">UI Scale</label>
-        <div class="opt-seg" id="opt-uiscale-seg">
-          <button type="button" data-ui="0.8">80%</button>
-          <button type="button" data-ui="1">100%</button>
-          <button type="button" data-ui="1.15">115%</button>
-          <button type="button" data-ui="1.3">130%</button>
-          <button type="button" data-ui="1.5">150%</button>
-        </div>
-      </div>
-      <div class="options-row" title="Draws the world at a fraction of the screen's pixels and stretches the finished frame back up. Lower is a softer picture for a much higher frame rate; the biggest single win on laptop/integrated graphics, where filling pixels, not the game logic, is what costs.">
-        <label class="options-label">Resolution</label>
-        <div class="opt-seg" id="opt-resolution-seg">
-          <button type="button" data-rs="1">100%</button>
-          <button type="button" data-rs="0.85">85%</button>
-          <button type="button" data-rs="0.75">75%</button>
-          <button type="button" data-rs="0.6">60%</button>
-          <button type="button" data-rs="0.5">50%</button>
-        </div>
-      </div>
-      <div class="options-row" title="Caps how many times per second the world is redrawn. On a 120/144Hz monitor, Unlimited redraws everything 2-2.4x as often as 60; the biggest CPU saving there is. 30 halves it again.">
-        <label class="options-label">Frame Rate Limit</label>
-        <div class="opt-seg" id="opt-fps-seg">
-          <button type="button" data-fps="0">Unlimited</button>
-          <button type="button" data-fps="60">60</button>
-          <button type="button" data-fps="30">30</button>
-        </div>
-      </div>
-      <div class="options-row" title="On: buildings animate live while few enough are on screen to keep the frame rate, and switch to saved images once a city fills the view. Off: always saved images; fastest, but machinery animates choppily. Either way this only applies below High graphics.">
-        <label class="options-label">Smooth Building Animation</label>
-        <label class="opt-toggle">
-          <input type="checkbox" id="opt-smooth-buildings-toggle">
-          <span class="opt-toggle-slider"></span>
-        </label>
-      </div>
-      <div class="options-row" title="Experimental. When the frame rate drops while you move the camera, extra in-between frames are made by re-showing the last frame at the new camera position, so panning and zooming stay smoother. Trucks and building animation still update at the real frame rate, and the screen edge can smear slightly during a fast pan. Does nothing while the game already keeps up.">
-        <label class="options-label">Smooth Camera (experimental)</label>
-        <label class="opt-toggle">
-          <input type="checkbox" id="opt-smooth-camera-toggle">
-          <span class="opt-toggle-slider"></span>
-        </label>
-      </div>
-      <div class="options-row">
-        <label class="options-label">24 Hour Clock</label>
-        <label class="opt-toggle">
-          <input type="checkbox" id="opt-24hr-toggle">
-          <span class="opt-toggle-slider"></span>
-        </label>
-      </div>
-      <div class="options-row">
-        <label class="options-label">Fahrenheit</label>
-        <label class="opt-toggle">
-          <input type="checkbox" id="opt-fahrenheit-toggle">
-          <span class="opt-toggle-slider"></span>
-        </label>
-      </div>
-    </div>
-    <div class="pause-section">
-      <div class="pause-section-label">Controller</div>
-      <div class="options-row" title="How fast the left stick moves the on-screen cursor">
-        <label class="options-label" for="opt-pad-cursor">Cursor Sensitivity</label>
-        <div class="options-slider-wrap">
-          <input type="range" class="options-slider" id="opt-pad-cursor" min="25" max="125" step="5" value="100">
-          <span class="options-val" id="opt-pad-cursor-val">100%</span>
-        </div>
-      </div>
-      <div class="options-row" title="How fast the right stick pans the camera and the triggers zoom">
-        <label class="options-label" for="opt-pad-camera">Camera Sensitivity</label>
-        <div class="options-slider-wrap">
-          <input type="range" class="options-slider" id="opt-pad-camera" min="25" max="125" step="5" value="100">
-          <span class="options-val" id="opt-pad-camera-val">100%</span>
-        </div>
-      </div>
-    </div>
-    <div class="pause-section">
-      <div class="options-row">
-        <div class="pause-section-label">Controls</div>
-        <div class="opt-seg" id="opt-controls-seg">
-          <button data-ctrls="kb">Keyboard</button>
-          <button data-ctrls="pad">Controller</button>
-        </div>
-      </div>
-      <div class="controls-list" id="controls-list-pad" style="display:none;">
-        <div class="controls-group">Cursor &amp; Camera</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Move cursor</span><span class="ctrl-keys"><kbd>Left Stick</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Pan camera</span><span class="ctrl-keys"><kbd>Right Stick</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Scroll a panel</span><span class="ctrl-keys"><kbd>Right Stick</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Zoom out / in</span><span class="ctrl-keys"><kbd>LT</kbd> / <kbd>RT</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Step one tile</span><span class="ctrl-keys"><kbd>D-Pad</kbd></span></div>
 
-        <div class="controls-group">Time</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Play / pause</span><span class="ctrl-keys"><kbd>R3</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Fast forward (next speed every 0.375s)</span><span class="ctrl-keys"><kbd>Hold R3</kbd></span></div>
+    <div class="opx-main">
+      <nav class="opx-tabs" id="opx-tabs" role="tablist">
+        <button type="button" role="tab" data-opt-tab="audio"><span class="opx-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5a3.5 3.5 0 0 1 0 5M19 7a7 7 0 0 1 0 10"/></svg></span><span>Audio<small>Volume</small></span></button>
+        <button type="button" role="tab" data-opt-tab="music"><span class="opx-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><span>Music<small>Playlist</small></span></button>
+        <button type="button" role="tab" data-opt-tab="gameplay"><span class="opx-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span><span>Gameplay<small>Saving, hints, units</small></span></button>
+        <button type="button" role="tab" data-opt-tab="graphics"><span class="opx-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></svg></span><span>Graphics<small>Display, effects</small></span></button>
+        <button type="button" role="tab" data-opt-tab="controller"><span class="opx-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4l1 4a2.5 2.5 0 0 1-4.5 1.5L16 16H8l-1.5 1.5A2.5 2.5 0 0 1 2 16l1-4a4 4 0 0 1 4-4z"/><path d="M7 10.5v3M5.5 12h3"/><path d="M16 11h.01M18 13h.01" stroke-width="2.6"/></svg></span><span>Controller<small>Stick sensitivity</small></span></button>
+        <button type="button" role="tab" data-opt-tab="controls"><span class="opx-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="1.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01" stroke-width="2.6"/><path d="M7 14h10"/></svg></span><span>Controls<small>Rebind keys</small></span></button>
+      </nav>
 
-        <div class="controls-group">Building</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Place item / select</span><span class="ctrl-keys"><kbd>A</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Drag-place</span><span class="ctrl-keys"><kbd>Hold A</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Remove item</span><span class="ctrl-keys"><kbd>B</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Chop tree / bush</span><span class="ctrl-keys"><kbd>Hold B</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Copy hovered item</span><span class="ctrl-keys"><kbd>Y</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Rotate item</span><span class="ctrl-keys"><kbd>X</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Fade the building under the cursor</span><span class="ctrl-keys"><kbd>Hold L3</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Select (drag, or tap to add / drop)</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>Hold L3</kbd>+<kbd>A</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Delete a whole line</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>Hold L3</kbd>+<kbd>B</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Delete the selection (cursor on it)</span><span class="ctrl-keys"><kbd>B</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Blueprint area select</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>RB</kbd></span></div>
+      <div class="opx-panes">
+        <section class="opx-pane" data-opt-pane="audio" role="tabpanel">
+          <div class="opx-pane-head"><h2>Audio</h2><p>How loud the city is.</p></div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-sfx-vol">SFX Volume</label><div class="opx-hint">Clicks, alarms, trucks and machinery.</div></div>
+            <div class="options-slider-wrap">
+              <input type="range" class="options-slider" id="opt-sfx-vol" min="0" max="100" value="70">
+              <span class="options-val" id="opt-sfx-val">70%</span>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-music-vol">Music Volume</label><div class="opx-hint">The soundtrack. 70% is the normal level.</div></div>
+            <div class="options-slider-wrap">
+              <input type="range" class="options-slider" id="opt-music-vol" min="0" max="100" value="70">
+              <span class="options-val" id="opt-music-val">70%</span>
+            </div>
+          </div>
+        </section>
 
-        <div class="controls-group">Hotbar</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Build bar / previous / next category</span><span class="ctrl-keys"><kbd>LB</kbd> / <kbd>RB</kbd></span></div>
+        <!-- Drawn by menu_system.js (_renderMusicPane) from MusicSystem.playlist(). -->
+        <section class="opx-pane" data-opt-pane="music" role="tabpanel">
+          <div class="opx-pane-head opx-pane-head-row">
+            <div><h2>Music</h2><p>Every song that plays while you build. Preview a song, play it now in a game, or switch songs off to keep them out of the shuffle.</p></div>
+            <div class="opt-seg" id="opt-music-all">
+              <button type="button" data-all="on">All On</button>
+              <button type="button" data-all="off">All Off</button>
+            </div>
+          </div>
+          <div class="mus-now" id="mus-now">
+            <div class="mus-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="mus-now-text">
+              <div class="mus-now-label">Now Playing</div>
+              <div class="mus-now-title" id="mus-now-title">Nothing right now</div>
+              <div class="mus-bar"><span id="mus-bar-fill"></span></div>
+              <div class="mus-now-time" id="mus-now-time"></div>
+            </div>
+            <div class="mus-now-btns">
+              <button type="button" class="mus-btn" id="mus-stop" title="Stop this song"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="6" width="12" height="12" fill="currentColor"/></svg></button>
+              <button type="button" class="mus-btn" id="mus-skip" title="Play the next song"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 5l9 7-9 7z M13 5l9 7-9 7z" fill="currentColor"/></svg></button>
+            </div>
+          </div>
+          <div class="mus-note" id="mus-note"></div>
+          <div class="mus-list" id="mus-list"></div>
+        </section>
 
-        <!-- Populated only once Trucks are unlocked — see refreshControlsList() -->
-        <div id="ctrl-truck-section-pad" style="display:none;">
+        <section class="opx-pane" data-opt-pane="gameplay" role="tabpanel">
+          <div class="opx-pane-head"><h2>Gameplay</h2><p>Saving, hints and how the game reads out time and weather.</p></div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-tutorial-toggle">Tutorial Cards</label><div class="opx-hint">Step-by-step cards that explain new buildings and systems.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-tutorial-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-chatter-toggle">Citizen Chatter</label><div class="opx-hint">Speech bubbles from homes, shops and works when zoomed in: how people feel about their power, their zone and the weather.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-chatter-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-autosave">Autosave</label><div class="opx-hint">How often the game saves by itself.</div></div>
+            <div class="options-slider-wrap">
+              <input type="range" class="options-slider" id="opt-autosave" min="0" max="600" step="30" value="180" aria-valuemin="0" aria-valuemax="600" aria-label="Autosave interval, off to 10 minutes">
+              <span class="options-val" id="opt-autosave-val">3m</span>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-daily">Daily Saves</label><div class="opx-hint">At the start of each in-game day the game saves to a Daily file, keeping this many recent days. Only when saving to a saves folder.</div></div>
+            <div class="options-slider-wrap">
+              <input type="range" class="options-slider" id="opt-daily" min="0" max="5" step="1" value="3" aria-valuemin="0" aria-valuemax="5" aria-label="Daily saves kept, off to 5">
+              <span class="options-val" id="opt-daily-val">3</span>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-24hr-toggle">24 Hour Clock</label><div class="opx-hint">Show 18:00 instead of 6:00 PM.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-24hr-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-fahrenheit-toggle">Fahrenheit</label><div class="opx-hint">Show temperatures in °F instead of °C.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-fahrenheit-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="opx-pane" data-opt-pane="graphics" role="tabpanel">
+          <div class="opx-pane-head"><h2>Graphics</h2><p>The window, picture quality, frame rate and effects.</p></div>
+
+          <div class="opx-sub">Display</div>
+          <div class="options-row">
+            <div class="opx-text"><span class="options-label">Display</span><div class="opx-hint">Full Screen fills the whole monitor with no window border or taskbar. F11 toggles it any time.</div></div>
+            <div class="opt-seg" id="opt-display-seg">
+              <button type="button" data-display="windowed">Windowed</button>
+              <button type="button" data-display="full">Full Screen</button>
+            </div>
+          </div>
+          <div class="options-row" id="opt-uiscale-row" style="display:none">
+            <div class="opx-text"><span class="options-label">UI Scale</span><div class="opx-hint">Makes the menus, panels, buttons and text bigger or smaller. The map itself stays the same size.</div></div>
+            <div class="opt-seg" id="opt-uiscale-seg">
+              <button type="button" data-ui="0.8">80%</button>
+              <button type="button" data-ui="1">100%</button>
+              <button type="button" data-ui="1.15">115%</button>
+              <button type="button" data-ui="1.3">130%</button>
+              <button type="button" data-ui="1.5">150%</button>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><span class="options-label">Graphics Quality</span><div class="opx-hint">High draws everything. Medium drops soft shadows and some people and cars. Low also stops live building animation and thins out weather, fire and traffic: the one for older laptops. Auto moves between them to keep the game smooth, and shows the level it is on.</div></div>
+            <div class="opt-seg" id="opt-gfx-seg">
+              <button type="button" data-gfx="auto">Auto</button>
+              <button type="button" data-gfx="high">High</button>
+              <button type="button" data-gfx="medium">Med</button>
+              <button type="button" data-gfx="low">Low</button>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><span class="options-label">Resolution</span><div class="opx-hint">Draws the world at a fraction of the screen's pixels and stretches it back up. Lower is softer but much faster; the biggest win on laptop graphics.</div></div>
+            <div class="opt-seg" id="opt-resolution-seg">
+              <button type="button" data-rs="1">100%</button>
+              <button type="button" data-rs="0.85">85%</button>
+              <button type="button" data-rs="0.75">75%</button>
+              <button type="button" data-rs="0.6">60%</button>
+              <button type="button" data-rs="0.5">50%</button>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><span class="options-label">Frame Rate Limit</span><div class="opx-hint">Monitor runs as fast as your screen refreshes. A lower cap saves power and keeps laptops cooler; on a 144Hz screen, 120 or 60 saves a lot.</div></div>
+            <div class="opt-seg" id="opt-fps-seg">
+              <button type="button" data-fps="0">Monitor</button>
+              <button type="button" data-fps="120">120</button>
+              <button type="button" data-fps="60">60</button>
+              <button type="button" data-fps="30">30</button>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-showfps-toggle">Show FPS</label><div class="opx-hint">A small frame-rate counter at the top of the screen.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-showfps-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="opx-sub">Effects &amp; Comfort</div>
+          <div class="options-row">
+            <div class="opx-text"><span class="options-label">Weather Effects</span><div class="opx-hint">How much falling rain, snow, dust and ash is drawn. The weather still happens and still hits your grid; this only changes what you see.</div></div>
+            <div class="opt-seg" id="opt-weatherfx-seg">
+              <button type="button" data-wfx="full">Full</button>
+              <button type="button" data-wfx="reduced">Reduced</button>
+              <button type="button" data-wfx="off">Off</button>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-reduceflash-toggle">Reduce Flashing</label><div class="opx-hint">Softens lightning, explosions and other bright flashes to a quarter of their strength, and cuts screen shake.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-reduceflash-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-brightness">Brightness</label><div class="opx-hint">Brightens or darkens the map. Turn it up if nights are too dark on your screen.</div></div>
+            <div class="options-slider-wrap">
+              <input type="range" class="options-slider" id="opt-brightness" min="80" max="130" step="5" value="100" aria-label="Brightness, 80% to 130%">
+              <span class="options-val" id="opt-brightness-val">100%</span>
+            </div>
+          </div>
+
+          <div class="opx-sub">Advanced</div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-smooth-buildings-toggle">Smooth Building Animation</label><div class="opx-hint">Medium quality only (High always animates buildings live, Low never does). On: live while few enough are on screen, saved images once a city fills the view. Off: always saved images; faster, but machinery moves in steps.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-smooth-buildings-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-smooth-camera-toggle">Smooth Camera <em>Experimental</em></label><div class="opx-hint">When the frame rate drops while you move the camera, extra in-between frames keep panning and zooming smooth. The screen edge can smear slightly in a fast pan.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-smooth-camera-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="opx-pane" data-opt-pane="controller" role="tabpanel">
+          <div class="opx-pane-head"><h2>Controller</h2><p>How a gamepad moves the cursor and the camera.</p></div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-pad-cursor">Cursor Sensitivity</label><div class="opx-hint">How fast the left stick moves the on-screen cursor.</div></div>
+            <div class="options-slider-wrap">
+              <input type="range" class="options-slider" id="opt-pad-cursor" min="25" max="125" step="5" value="100">
+              <span class="options-val" id="opt-pad-cursor-val">100%</span>
+            </div>
+          </div>
+          <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-pad-camera">Camera Sensitivity</label><div class="opx-hint">How fast the right stick pans the camera and the triggers zoom.</div></div>
+            <div class="options-slider-wrap">
+              <input type="range" class="options-slider" id="opt-pad-camera" min="25" max="125" step="5" value="100">
+              <span class="options-val" id="opt-pad-camera-val">100%</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="opx-pane" data-opt-pane="controls" role="tabpanel">
+          <div class="opx-pane-head opx-pane-head-row">
+            <div><h2>Controls</h2><p>Click a key to rebind it.</p></div>
+            <div class="opt-seg" id="opt-controls-seg">
+              <button data-ctrls="kb">Keyboard</button>
+              <button data-ctrls="pad">Controller</button>
+            </div>
+          </div>
+          <div class="controls-list" id="controls-list-pad" style="display:none;">
+          <div class="controls-group">Cursor &amp; Camera</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Move cursor</span><span class="ctrl-keys"><kbd>Left Stick</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Pan camera</span><span class="ctrl-keys"><kbd>Right Stick</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Scroll a panel</span><span class="ctrl-keys"><kbd>Right Stick</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Zoom out / in</span><span class="ctrl-keys"><kbd>LT</kbd> / <kbd>RT</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Step one tile</span><span class="ctrl-keys"><kbd>D-Pad</kbd></span></div>
+
+          <div class="controls-group">Time</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Play / pause</span><span class="ctrl-keys"><kbd>R3</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Fast forward (next speed every 0.375s)</span><span class="ctrl-keys"><kbd>Hold R3</kbd></span></div>
+
+          <div class="controls-group">Building</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Place item / select</span><span class="ctrl-keys"><kbd>A</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Drag-place</span><span class="ctrl-keys"><kbd>Hold A</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Remove item</span><span class="ctrl-keys"><kbd>B</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Chop tree / bush</span><span class="ctrl-keys"><kbd>Hold B</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Copy hovered item</span><span class="ctrl-keys"><kbd>Y</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Rotate item</span><span class="ctrl-keys"><kbd>X</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Fade the building under the cursor</span><span class="ctrl-keys"><kbd>Hold L3</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Select (drag, or tap to add / drop)</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>Hold L3</kbd>+<kbd>A</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Delete a whole line</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>Hold L3</kbd>+<kbd>B</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Delete the selection (cursor on it)</span><span class="ctrl-keys"><kbd>B</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Blueprint area select</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>RB</kbd></span></div>
+
+          <div class="controls-group">Hotbar</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Build bar / previous / next category</span><span class="ctrl-keys"><kbd>LB</kbd> / <kbd>RB</kbd></span></div>
+
+          <!-- Populated only once Trucks are unlocked — see refreshControlsList() -->
+          <div id="ctrl-truck-section-pad" style="display:none;">
           <div class="controls-group">Trucks</div>
           <div class="ctrl-row"><span class="ctrl-desc">Start / park driving</span><span class="ctrl-keys">Double-tap <kbd>A</kbd></span></div>
           <div class="ctrl-row"><span class="ctrl-desc">Drive truck</span><span class="ctrl-keys"><kbd>Left Stick</kbd> / <kbd>D-Pad</kbd></span></div>
           <div class="ctrl-row"><span class="ctrl-desc">Finish patrol route</span><span class="ctrl-keys">Double-tap&nbsp;<kbd>A</kbd></span></div>
           <div class="ctrl-row"><span class="ctrl-desc">Cancel route drawing</span><span class="ctrl-keys"><kbd>B</kbd></span></div>
-        </div>
+          </div>
 
-        <div class="controls-group">Interface</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Pause menu / close panel</span><span class="ctrl-keys"><kbd>Menu</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Back (over a panel)</span><span class="ctrl-keys"><kbd>B</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Move between menu buttons</span><span class="ctrl-keys"><kbd>D-Pad</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">World map</span><span class="ctrl-keys"><kbd>View</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Research Station (highest tier)</span><span class="ctrl-keys"><kbd>Hold View</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Nighttime Flashlight</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>X</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Adjust a slider / dropdown</span><span class="ctrl-keys"><kbd>D-Pad ←</kbd> / <kbd>D-Pad →</kbd></span></div>
-      </div>
-      <div class="controls-list" id="controls-list-kb">
-        <div class="controls-group">Camera</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Pan camera</span><span class="ctrl-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Drag to pan</span><span class="ctrl-keys"><kbd>Hold LMB</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Zoom in / out</span><span class="ctrl-keys"><kbd>Scroll</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">World map</span><span class="ctrl-keys"><kbd>M</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Fade the building under the mouse</span><span class="ctrl-keys"><kbd>Hold C</kbd></span></div>
+          <div class="controls-group">Interface</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Pause menu / close panel</span><span class="ctrl-keys"><kbd>Menu</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Back (over a panel)</span><span class="ctrl-keys"><kbd>B</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Move between menu buttons</span><span class="ctrl-keys"><kbd>D-Pad</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">World map</span><span class="ctrl-keys"><kbd>View</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Research Station (highest tier)</span><span class="ctrl-keys"><kbd>Hold View</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Nighttime Flashlight</span><span class="ctrl-keys"><kbd>View</kbd>+<kbd>X</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Adjust a slider / dropdown</span><span class="ctrl-keys"><kbd>D-Pad ←</kbd> / <kbd>D-Pad →</kbd></span></div>
+          </div>
+          <div class="controls-list" id="controls-list-kb">
+          <div class="controls-group">Camera</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Pan camera</span><span class="ctrl-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Drag to pan</span><span class="ctrl-keys"><kbd>Hold LMB</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Zoom in / out</span><span class="ctrl-keys"><kbd>Scroll</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">World map</span><span class="ctrl-keys"><kbd>M</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Fade the building under the mouse</span><span class="ctrl-keys"><kbd>Hold C</kbd></span></div>
 
-        <div class="controls-group">Time</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Pause / resume</span><span class="ctrl-keys"><kbd>Space</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Fast forward</span><span class="ctrl-keys"><kbd>Alt</kbd></span></div>
+          <div class="controls-group">Time</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Pause / resume</span><span class="ctrl-keys"><kbd>Space</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Fast forward</span><span class="ctrl-keys"><kbd>Alt</kbd></span></div>
 
-        <div class="controls-group">Building</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Show / hide build bar</span><span class="ctrl-keys"><kbd>Tab</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Place item</span><span class="ctrl-keys"><kbd>LMB</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Remove item</span><span class="ctrl-keys"><kbd>RMB</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Chop tree / bush</span><span class="ctrl-keys"><kbd>Hold RMB</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Copy hovered item</span><span class="ctrl-keys"><kbd>Q</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Rotate item</span><span class="ctrl-keys"><kbd>R</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Toggle delete mode</span><span class="ctrl-keys"><kbd>X</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Demolish selected building</span><span class="ctrl-keys"><kbd>Del</kbd> / <kbd>Backspace</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Undo</span><span class="ctrl-keys"><kbd>Ctrl</kbd>+<kbd>Z</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Redo</span><span class="ctrl-keys"><kbd>Ctrl</kbd>+<kbd>Y</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Blueprint area select</span><span class="ctrl-keys"><kbd>Ctrl</kbd>+<kbd>C</kbd></span></div>
+          <div class="controls-group">Building</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Show / hide build bar</span><span class="ctrl-keys"><kbd>Tab</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Place item</span><span class="ctrl-keys"><kbd>LMB</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Remove item</span><span class="ctrl-keys"><kbd>RMB</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Chop tree / bush</span><span class="ctrl-keys"><kbd>Hold RMB</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Copy hovered item</span><span class="ctrl-keys"><kbd>Q</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Rotate item</span><span class="ctrl-keys"><kbd>R</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Toggle delete mode</span><span class="ctrl-keys"><kbd>X</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Demolish selected building</span><span class="ctrl-keys"><kbd>Del</kbd> / <kbd>Backspace</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Undo</span><span class="ctrl-keys"><kbd>Ctrl</kbd>+<kbd>Z</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Redo</span><span class="ctrl-keys"><kbd>Ctrl</kbd>+<kbd>Y</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Blueprint area select</span><span class="ctrl-keys"><kbd>Ctrl</kbd>+<kbd>C</kbd></span></div>
 
-        <div class="controls-group">Hotkeys</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Assign: hover an item in the build menu, press</span><span class="ctrl-keys"><kbd>1</kbd>–<kbd>0</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Pick up the assigned item</span><span class="ctrl-keys"><kbd>1</kbd>–<kbd>0</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Clear: hover it, press its own number again</span><span class="ctrl-keys"><kbd>1</kbd>–<kbd>0</kbd></span></div>
+          <div class="controls-group">Hotkeys</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Assign: hover an item in the build menu, press</span><span class="ctrl-keys"><kbd>1</kbd>–<kbd>0</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Pick up the assigned item</span><span class="ctrl-keys"><kbd>1</kbd>–<kbd>0</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Clear: hover it, press its own number again</span><span class="ctrl-keys"><kbd>1</kbd>–<kbd>0</kbd></span></div>
 
-        <div class="controls-group">Panels</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Research Station (highest tier)</span><span class="ctrl-keys"><kbd>E</kbd></span></div>
+          <div class="controls-group">Panels</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Research Station (highest tier)</span><span class="ctrl-keys"><kbd>E</kbd></span></div>
 
-        <!-- Populated only once Trucks are unlocked — see refreshControlsList() -->
-        <div id="ctrl-truck-section" style="display:none;">
+          <!-- Populated only once Trucks are unlocked — see refreshControlsList() -->
+          <div id="ctrl-truck-section" style="display:none;">
           <div class="controls-group">Trucks</div>
           <div class="ctrl-row"><span class="ctrl-desc">Start / park driving</span><span class="ctrl-keys"><kbd>Double-click</kbd></span></div>
           <div class="ctrl-row"><span class="ctrl-desc">Drive truck</span><span class="ctrl-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
@@ -6704,13 +6530,15 @@ window.addEventListener('pointerdown', e => {
           <div class="ctrl-row"><span class="ctrl-desc">Delete truck</span><span class="ctrl-keys"><kbd>RMB</kbd></span></div>
           <div class="ctrl-row"><span class="ctrl-desc">Draw patrol route</span><span class="ctrl-keys"><kbd>Path Tool</kbd></span></div>
           <div class="ctrl-row"><span class="ctrl-desc">Cancel route drawing</span><span class="ctrl-keys"><kbd>RMB</kbd></span></div>
-        </div>
+          </div>
 
-        <div class="controls-group">Interface</div>
-        <div class="ctrl-row"><span class="ctrl-desc">Menu / cancel / close panel</span><span class="ctrl-keys"><kbd>Esc</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Quicksave</span><span class="ctrl-keys"><kbd>F2</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Nighttime Flashlight</span><span class="ctrl-keys"><kbd>F</kbd></span></div>
-        <div class="ctrl-row"><span class="ctrl-desc">Dev mode</span><span class="ctrl-keys"><kbd>`</kbd></span></div>
+          <div class="controls-group">Interface</div>
+          <div class="ctrl-row"><span class="ctrl-desc">Menu / cancel / close panel</span><span class="ctrl-keys"><kbd>Esc</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Quicksave</span><span class="ctrl-keys"><kbd>F2</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Nighttime Flashlight</span><span class="ctrl-keys"><kbd>F</kbd></span></div>
+          <div class="ctrl-row"><span class="ctrl-desc">Dev mode</span><span class="ctrl-keys"><kbd>`</kbd></span></div>
+          </div>
+        </section>
       </div>
     </div>
   </div>

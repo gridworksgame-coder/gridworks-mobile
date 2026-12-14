@@ -1043,7 +1043,7 @@ const IntroCinematic = (() => {
       const bt = clock - R.boomed;
       const peak = R.size > 1.2 ? 1 : 0.75;
       const f = bt < 0.06 ? peak : Math.max(0, peak - (bt - 0.06) / (R.size > 1.2 ? 1.1 : 0.5));
-      if (f > 0) { g.fillStyle = `rgba(255,248,230,${f})`; g.fillRect(0, 0, W, H); }
+      if (f > 0) { g.fillStyle = `rgba(255,248,230,${f * (typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1)})`; g.fillRect(0, 0, W, H); }
     }
 
     // After it's over: ash drifting down, and a red cast over everything.
@@ -1634,7 +1634,7 @@ const IntroCinematic = (() => {
 
       const fl = t0 => bt < t0 ? 0 : bt < t0 + 0.08 ? 1 : Math.max(0, 1 - (bt - t0 - 0.08) / 0.7);
       const flash = Math.max(fl(0), 0.75 * fl(RET));
-      if (flash > 0) { g.fillStyle = `rgba(235,250,255,${0.9 * flash})`; g.fillRect(0, 0, W, H); }
+      if (flash > 0) { g.fillStyle = `rgba(235,250,255,${0.9 * flash * (typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1)})`; g.fillRect(0, 0, W, H); }
     }
 
     // Sparks and debris.

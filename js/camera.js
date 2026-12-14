@@ -145,7 +145,9 @@ const Camera = (() => {
     // build rather than the newest one resetting the old.
     shake(mag) {
       shakeOffset();                       // decay what's there first
-      shakeMag = Math.min(SHAKE_MAX, shakeMag + Math.max(0, mag || 0));
+      // Options › Reduce Flashing keeps a fifth of every shake.
+      const k = typeof GfxQuality !== 'undefined' && GfxQuality.reduceFlash?.() ? 0.2 : 1;
+      shakeMag = Math.min(SHAKE_MAX, shakeMag + Math.max(0, mag || 0) * k);
       shakeAt  = performance.now() / 1000;
     },
     getShake() { return shakeMag; },

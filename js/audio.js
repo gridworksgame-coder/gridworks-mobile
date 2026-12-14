@@ -1730,6 +1730,18 @@ const MusicSystem = (() => {
   let _currentBase = 0;   // the playing track's own level, before the player's volume
   let _currentFade = 0;   // the playing track's end fade length (s), 0 = none
   let _currentIn = 1;     // 0→1 while a track joined part-way (play) fades in
+  let _curSrc = null;     // the file _currentTrack is playing (a blob URL hides it)
+  let _duck = 1;          // 0→1: dips the song on now while Options › Music previews another
+  let _duckIv = 0;
+  function _duckTo(target) {
+    clearInterval(_duckIv);
+    const from = _duck, t0 = performance.now(), ms = target < from ? 400 : 900;
+    _duckIv = setInterval(() => {
+      const u = Math.min(1, (performance.now() - t0) / ms);
+      _duck = from + (target - from) * u; applyVolume();
+      if (u >= 1) clearInterval(_duckIv);
+    }, 30);
+  }
 
   // Start a song. A browser that hasn't had a tap/click/key on this page yet
   // (phones, mostly: New Game reloads the page) refuses play(), and a refused
@@ -1749,17 +1761,17 @@ const MusicSystem = (() => {
   }
 
   const TRACKS = [
-    { src: 'audio/music/ost1.mp3', vol: 0.2875 },
-    { src: 'audio/music/ost2.mp3', vol: 0.2875 },
-    { src: 'audio/music/ost3.mp3', vol: 0.1725 },
-    { src: 'audio/music/ost4.mp3', vol: 0.2875 },
+    { src: 'audio/music/ost1.mp3', title: 'POWERGRID', vol: 0.2875 },
+    { src: 'audio/music/ost2.mp3', title: 'Breathtaking View From the Spiderweb', vol: 0.2875 },
+    { src: 'audio/music/ost3.mp3', title: 'Can it Be', vol: 0.1725 },
+    { src: 'audio/music/ost4.mp3', title: 'What We See From the Waves', vol: 0.2875 },
     // Levels matched to the tracks above (≈ −25 dB after `vol`), measured
     // from each file's loudness, so no song jumps out of the rotation.
     // `fadeOut` (seconds): ramp down over the song's tail — for a file that
     // stops dead rather than ending on its own.
     // File names are matched exactly, case included: the web demo is served
     // from a case-sensitive host.
-    { src: 'audio/music/Been A Minute grid.mp3', vol: 0.30 },
+    { src: 'audio/music/Been A Minute grid.mp3', title: 'Been A Minute', vol: 0.30 },
     { src: 'audio/music/Beginners Mind.mp3',     vol: 0.186 },
     { src: 'audio/music/Door Closed.mp3',        vol: 0.237 },
     { src: 'audio/music/Seldom Sound.mp3',       vol: 0.251 },
@@ -1789,8 +1801,21 @@ const MusicSystem = (() => {
     { src: 'audio/music/Electron.mp3',           vol: 0.148, scene: true },
     { src: 'audio/music/Rope to the Sky.mp3',    vol: 0.155, scene: true },
   ];
-  // The songs the shuffle draws from.
-  const ROTATION = TRACKS.filter(t => !t.scene);
+  // Options › Music › Preview: start PV_FROM of the way in, play PV_LEN
+  // seconds, fading in over PV_IN and out over the last PV_OUT.
+  const PV_FROM = 0.45, PV_LEN = 15, PV_IN = 1.2, PV_OUT = 2.5;
+  let _pv = null;   // { src, a, at, iv, url } while a preview is on
+  // `title` is the name shown in Options › Music; without one it is the
+  // file name.
+  const _title = t => t.title || t.src.replace(/^.*\//, '').replace(/\.mp3$/i, '');
+  // Songs the player switched off in Options › Music (by file), kept out of
+  // the shuffle. The list is every non-scene song.
+  const OFF_KEY = 'gw_music_off';
+  const PLAYLIST = TRACKS.filter(t => !t.scene);
+  let _off = new Set();
+  try { const v = JSON.parse(localStorage.getItem(OFF_KEY) || '[]'); if (Array.isArray(v)) _off = new Set(v); } catch (_e) {}
+  // The songs the shuffle draws from: the playlist less the ones switched off.
+  let ROTATION = PLAYLIST.filter(t => !_off.has(t.src));
   // Shuffle bag: every track plays once before any comes round again, and
   // the bag is kept in localStorage so a new session carries on through it.
   // The old picker only remembered the last six plays, and only until the
@@ -1839,6 +1864,7 @@ const MusicSystem = (() => {
       }
     }
     const src = queue.shift();
+    if (!src) return -1;   // every song switched off
     recent.push(src);
     if (recent.length > NO_REPEAT) recent = recent.slice(-NO_REPEAT);
     try { localStorage.setItem(QUEUE_KEY, JSON.stringify({ queue, recent, seen: ROTATION.map(t => t.src) })); } catch (_e) {}
@@ -1870,7 +1896,9 @@ const MusicSystem = (() => {
       // its song starts until the run ends — nothing else may play over it.
       if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.ownsMusic?.()) return;
       const idx = _nextTrackIdx();
+      if (idx < 0) return;   // every song switched off in Options › Music
       _currentTrack = new Audio(TRACKS[idx].src);
+      _curSrc = TRACKS[idx].src;
       _currentIn = 1;
       _currentBase = TRACKS[idx].vol * 2;
       _currentFade = TRACKS[idx].fadeOut || 0;
@@ -1893,7 +1921,7 @@ const MusicSystem = (() => {
       const left = t.duration - t.currentTime;
       if (left < _currentFade) fade = Math.max(0, left / _currentFade) ** 2;
     }
-    t.volume = Math.min(1, _currentBase * _vol * fade * _currentIn);
+    t.volume = Math.min(1, _currentBase * _vol * fade * _currentIn * _duck);
   }
 
   function stop() {
@@ -1927,6 +1955,7 @@ const MusicSystem = (() => {
     play(src, at = 0) {
       const tr = TRACKS.find(t => t.src === src);
       if (!tr) return null;
+      if (_pv) MusicSystem.stopPreview(true);
       _markPlayed(src);
       // Whatever is playing bows out first: faded over FADE ms, and the new
       // song holds back until it has gone.
@@ -1943,6 +1972,7 @@ const MusicSystem = (() => {
       }
       stop();
       const a = _currentTrack = new Audio();
+      _curSrc = tr.src;
       _currentBase = tr.vol * 2;
       _currentFade = tr.fadeOut || 0;
       _currentIn = at > 0 ? 0 : 1;                            // joined mid-song, it comes up over a second rather than cutting in
@@ -1968,6 +1998,102 @@ const MusicSystem = (() => {
       if (at > 0) fetch(tr.src).then(r => r.ok ? r.blob() : Promise.reject(new Error('song'))).then(b => after(() => go(URL.createObjectURL(b)))).catch(() => after(() => go(tr.src)));
       else after(() => go(tr.src));
       return a;
+    },
+    // ── Options › Music › Preview ──
+    // A taste of a song: from a little before its middle, faded in, about
+    // fifteen seconds, faded out. Its own player, so it works on the main
+    // menu too; whatever music is on (the menu theme, a song in the game)
+    // dips under it and comes back after. One at a time.
+    preview(src) {
+      const tr = PLAYLIST.find(t => t.src === src);
+      if (!tr) return;
+      MusicSystem.stopPreview(true);
+      const a = new Audio();
+      const pv = _pv = { src, a, at: 0, iv: 0 };
+      _duckTo(0);
+      if (typeof MenuTheme !== 'undefined' && MenuTheme.duck) MenuTheme.duck(true);
+      const level = () => {
+        if (!pv.at) return 0;
+        const e = (performance.now() - pv.at) / 1000;
+        const env = Math.min(1, e / PV_IN, Math.max(0, (PV_LEN - e) / PV_OUT));
+        return Math.min(1, tr.vol * 2 * _vol * env);
+      };
+      a.volume = 0;
+      a.addEventListener('loadedmetadata', () => {
+        if (_pv !== pv) return;
+        try { a.currentTime = isFinite(a.duration) ? a.duration * PV_FROM : 0; } catch (_e) {}
+        a.play().then(() => {
+          if (_pv !== pv) { a.pause(); return; }
+          pv.at = performance.now();
+          pv.iv = setInterval(() => {
+            if (_pv !== pv) { clearInterval(pv.iv); return; }
+            a.volume = level();
+            if ((performance.now() - pv.at) / 1000 >= PV_LEN) MusicSystem.stopPreview();
+          }, 40);
+        }).catch(() => { if (_pv === pv) MusicSystem.stopPreview(); });
+      }, { once: true });
+      a.addEventListener('error', () => { if (_pv === pv) MusicSystem.stopPreview(); }, { once: true });
+      // A plain http server (the local test one) may not take range requests,
+      // and without them the seek to the middle fails: load it whole there.
+      if (location.protocol === 'http:') fetch(src).then(r => r.ok ? r.blob() : Promise.reject())
+        .then(b => { if (_pv === pv) { pv.url = URL.createObjectURL(b); a.src = pv.url; } }, () => { if (_pv === pv) a.src = src; });
+      else a.src = src;
+    },
+    // End the preview (fading it), and bring the music under it back up.
+    stopPreview(quick) {
+      const pv = _pv;
+      if (!pv) return;
+      _pv = null;
+      clearInterval(pv.iv);
+      const a = pv.a, v0 = a.volume, t0 = performance.now(), ms = quick ? 150 : 500;
+      const iv = setInterval(() => {
+        const u = Math.min(1, (performance.now() - t0) / ms);
+        a.volume = v0 * (1 - u);
+        if (u >= 1) { clearInterval(iv); a.pause(); a.removeAttribute('src'); if (pv.url) URL.revokeObjectURL(pv.url); }
+      }, 30);
+      _duckTo(1);
+      if (typeof MenuTheme !== 'undefined' && MenuTheme.duck) MenuTheme.duck(false);
+    },
+    // The song being previewed and how far through ({ src, u } 0..1,
+    // u 0 while it loads), or null.
+    previewing: () => _pv ? { src: _pv.src, u: _pv.at ? Math.min(1, (performance.now() - _pv.at) / 1000 / PV_LEN) : 0 } : null,
+
+    // ── Options › Music ──
+    // Every song the shuffle can play, with its title and whether it is on.
+    playlist: () => PLAYLIST.map(t => ({ src: t.src, title: _title(t), on: !_off.has(t.src) })),
+    // Switch a song in or out of the shuffle. Switched off while it plays,
+    // it fades out and the usual gap before the next song follows.
+    setEnabled(src, on) {
+      if (!PLAYLIST.some(t => t.src === src)) return;
+      if (on) _off.delete(src); else _off.add(src);
+      ROTATION = PLAYLIST.filter(t => !_off.has(t.src));
+      try { localStorage.setItem(OFF_KEY, JSON.stringify([..._off])); } catch (_e) {}
+      if (!on && _currentTrack && _curSrc === src) MusicSystem.stopSong();
+    },
+    // The song on now (file), or null.
+    current: () => _currentTrack ? _curSrc : null,
+    // Where the song on now is: { t, d } in seconds (d NaN until loaded).
+    position: () => _currentTrack ? { t: _currentTrack.currentTime, d: _currentTrack.duration } : null,
+    // Stop the song on now (fading it); the rotation carries on after its
+    // usual gap. Not while the meltdown owns the soundtrack.
+    stopSong() {
+      if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.ownsMusic?.()) return;
+      const a = _currentTrack;
+      stop();
+      if (a) {
+        const v0 = a.volume, t0 = performance.now(), iv = setInterval(() => {
+          const u = Math.min(1, (performance.now() - t0) / 600);
+          a.volume = v0 * (1 - u);
+          if (u >= 1) { clearInterval(iv); a.pause(); }
+        }, 40);
+      }
+      scheduleNext();
+    },
+    // The next song from the shuffle, now.
+    skip() {
+      if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.ownsMusic?.()) return null;
+      const idx = _nextTrackIdx();
+      return idx < 0 ? null : MusicSystem.play(TRACKS[idx].src);
     },
     setVolume: (v) => {
       _vol = v;

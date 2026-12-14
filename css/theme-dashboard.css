@@ -426,16 +426,6 @@ input[type="range"] { accent-color: var(--accent); }
   border-left: 3px solid var(--accent) !important;
 }
 
-/* ── Pause menu: drop the cut-corner sci-fi frame ─────────────────────── */
-#pause-menu { background: rgba(4, 7, 12, 0.6) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-#pause-menu .pm-corner { display: none !important; }
-#pause-menu .pause-box {
-  clip-path: none !important;
-  filter: none !important;
-  border-radius: 16px !important;
-  border: 1px solid var(--ui-border-b) !important;
-}
-#pause-menu .pause-box::before, #pause-menu .pause-box::after { display: none !important; }
 .pause-btn { letter-spacing: 0.02em !important; text-transform: none !important; font-size: 13.5px !important; padding: 10px 14px !important; }
 
 /* Main menu buttons keep their original cut-corner Orbitron style (base stylesheet). */
@@ -446,28 +436,3 @@ input[type="range"] { accent-color: var(--accent); }
 ::-webkit-scrollbar-thumb:hover { background: rgba(150, 180, 215, 0.38); background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* Pause header keeps its original lettering: Orbitron title, mono eyebrow + status */
-#pause-menu .pause-title { font-family: 'Orbitron', 'Inter', sans-serif !important; }
-#pause-menu .pm-brand, #pause-menu .pm-status, #pause-menu .pm-status * { font-family: 'JetBrains Mono', monospace !important; }
-
-/* ── Pause menu buttons: flat rounded rows instead of cut-corner plates ── */
-#pause-menu .pause-btn {
-  clip-path: none !important;
-  border: 1px solid var(--ui-border-b) !important;
-  border-radius: 10px !important;
-  background: rgba(255, 255, 255, 0.035) !important;
-  color: var(--text-hi) !important;
-  height: 42px !important;
-  padding: 0 12px 0 6px !important;
-}
-#pause-menu .pause-btn::before, #pause-menu .pause-btn::after { display: none !important; }
-#pause-menu .pause-btn .pbtn-icon {
-  border-radius: 7px !important;
-  background: rgba(59, 158, 255, 0.12) !important;
-  color: var(--accent-hi) !important;
-}
-#pause-menu .pause-btn:hover {
-  background: rgba(59, 158, 255, 0.14) !important;
-  border-color: rgba(59, 158, 255, 0.6) !important;
-}
-#pause-menu .pause-btn:hover .pbtn-icon { background: var(--accent) !important; color: #04101f !important; }

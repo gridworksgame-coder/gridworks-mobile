@@ -98,7 +98,7 @@ const StormDebrisSystem = (() => {
     lastNow = now;
     if (!paused) elapsed += dt * (DevMode.timeScale || 1);
 
-    const target = Math.round(intensity * MAX);
+    const target = Math.round(intensity * MAX * (typeof GfxQuality !== 'undefined' && GfxQuality.weatherScale ? GfxQuality.weatherScale() : 1));   // Options › Weather Effects
     while (count < target) { spawn(count, true); count++; }
     if (count > target) count = target;
 

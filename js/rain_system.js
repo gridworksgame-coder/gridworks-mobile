@@ -10,7 +10,8 @@ const RainSystem = (() => {
   // Snow instead of rain (a winter snowfall or blizzard): the same particles,
   // falling slowly as flakes and, in a blizzard, driven sideways by the wind.
   let snow = false, heavy = false;
-  const _cap = () => (snow && heavy) ? MAX : RAIN_MAX;
+  // Options › Weather Effects (and low graphics) draw a share of them.
+  const _cap = () => Math.round(((snow && heavy) ? MAX : RAIN_MAX) * (typeof GfxQuality !== 'undefined' && GfxQuality.weatherScale ? GfxQuality.weatherScale() : 1));
   const px     = new Float32Array(MAX);
   const py     = new Float32Array(MAX);
   const pspd   = new Float32Array(MAX);
