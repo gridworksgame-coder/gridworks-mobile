@@ -3049,11 +3049,11 @@ const ContractSystem = (() => {
               <span style="font-size:9px;letter-spacing:0.5px;color:${it.on ? '#3f8f6a' : '#ff8060'}">${it.on ? 'Powered' : 'No power'}</span>
             </div>`).join('')}
           </div>`;
-      return `<div style="display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #0e1e2c">
+      return `<div ${exp ? `data-expand="${i}" title="${open ? 'Hide the buildings' : 'Show every building and whether it has power'}"` : ''}
+                   style="display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #0e1e2c${exp ? ';cursor:pointer' : ''}">
         <span style="font-size:12px;line-height:1.3;color:${r.pass ? '#40d090' : '#33506a'}">${r.pass ? '✔' : '○'}</span>
         <div style="flex:1;min-width:0">
-          <div ${exp ? `data-expand="${i}" title="${open ? 'Hide the buildings' : 'Show every building and whether it has power'}"` : ''}
-               style="font-size:11px;line-height:1.5;color:${r.pass ? '#7fd8b0' : '#a8c4d4'};${exp ? 'cursor:pointer;display:flex;gap:6px;align-items:flex-start' : ''}">
+          <div style="font-size:11px;line-height:1.5;color:${r.pass ? '#7fd8b0' : '#a8c4d4'};${exp ? 'display:flex;gap:6px;align-items:flex-start' : ''}">
             <span style="flex:1;min-width:0">${r.label}</span>${exp ? `<span style="flex:none;font-size:11px;color:#6090a8;display:inline-block;transform:rotate(${open ? 180 : 0}deg);transition:transform .15s">⌄</span>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:9px;margin-top:6px">
