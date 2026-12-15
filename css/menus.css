@@ -963,7 +963,6 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #options-modal .mus-row.playing .mus-title { color: #fff; text-shadow: 0 0 8px rgba(0,212,255,0.7); }
-#options-modal .mus-title small { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 400; color: var(--mx-dim); }
 #options-modal .mus-state {
   font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
   color: #50e890;

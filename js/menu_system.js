@@ -1478,34 +1478,14 @@ const MenuSystem = (() => {
   // the main menu the menu theme is on, and a song's end would start the
   // in-game shuffle there); Preview, a short taste from mid-song, works
   // anywhere.
-  const _musDur = new Map();   // src → seconds, read from each file's metadata once
   let _musTimer = 0;
   const _fmtTime = sec => isFinite(sec) ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}` : '';
-  function _musLoadDurations() {
-    for (const t of MusicSystem.playlist()) {
-      if (_musDur.has(t.src)) continue;
-      _musDur.set(t.src, NaN);
-      // A real <audio> element (mobile.js keeps it as Audio.Native): it reads
-      // only the file's header. The phone's stand-in fetches and decodes the
-      // whole song, every song, just for a length.
-      const a = new (window.Audio.Native || window.Audio)();
-      a.preload = 'metadata';
-      a.addEventListener('loadedmetadata', () => {
-        _musDur.set(t.src, a.duration);
-        const el = document.querySelector(`#mus-list [data-dur="${CSS.escape(t.src)}"]`);
-        if (el) el.textContent = _fmtTime(a.duration);
-        a.removeAttribute('src'); a.load();
-      }, { once: true });
-      a.src = t.src;
-    }
-  }
   function _musCanPlay() {
     return gameStarted && !(typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.ownsMusic?.());
   }
   function _renderMusicPane() {
     const list = document.getElementById('mus-list');
     if (!list || typeof MusicSystem === 'undefined' || !MusicSystem.playlist) return;
-    _musLoadDurations();
     const cur = MusicSystem.current(), can = _musCanPlay(), pv = MusicSystem.previewing();
     list.classList.toggle('no-play', !gameStarted);
     list.innerHTML = MusicSystem.playlist().map((t, i) => {
@@ -1515,7 +1495,7 @@ const MenuSystem = (() => {
         <span class="mus-num">${String(i + 1).padStart(2, '0')}</span>
         <button type="button" class="mus-pv" data-preview="${esc}" title="${previewing ? 'Stop the preview' : 'Preview: hear a bit from the middle'}">${previewing ? _MUS_STOP : _MUS_PHONES}<span>${previewing ? 'Stop' : 'Preview'}</span></button>
         ${gameStarted ? `<button type="button" class="mus-play" data-play="${esc}" ${can ? '' : 'disabled'} title="${playing ? 'Stop' : 'Play now'}">${playing ? _MUS_STOP : _MUS_PLAY}<span>${playing ? 'Stop' : 'Play Now'}</span></button>` : ''}
-        <div class="mus-title">${t.title.replace(/</g, '&lt;')}<small data-dur="${esc}">${_fmtTime(_musDur.get(t.src))}</small></div>
+        <div class="mus-title">${t.title.replace(/</g, '&lt;')}</div>
         <span class="mus-state">${t.on ? 'In shuffle' : 'Off'}</span>
         <i class="mus-pv-bar"></i>
         <label class="opt-toggle" title="${t.on ? 'Switch off: never plays in the shuffle' : 'Switch on'}">
