@@ -6723,7 +6723,7 @@ const GRIDMISC_LAYOUT = {
   cs1: {"frame":11.0,"off":1.0,"handle":[2.46,-1.8,0.55,1.87],"gauge":[-2.8,0.7,-2.4,2.28,1],"bus":[[-2.3,3.35,3.0],[2.3,3.35,3.0]],"tipsClosed":[[-1.8,1.0,2.91],[0.0,1.0,2.91],[1.8,1.0,2.91]],"tipsOpen":[[-1.8,2.251,4.764],[0.0,2.251,4.764],[1.8,2.251,4.764]],"jaws":[[-1.8,1.0,2.95],[0.0,1.0,2.95],[1.8,1.0,2.95]],"beacons":[[-2.85,-1.0,2.65]],"status":[-0.5,-3.5,0.0]},
   cs2: {"frame":15.0,"off":1.0,"handle":[4.36,-2.5,0.65,2.21],"gauge":[-4.7,2.6,-3.4,2.68,2],"bus":[[-4.7,3.95,3.2],[4.7,3.95,3.2]],"tipsClosed":[[-4.2,1.4,3.11],[-2.7,1.4,3.11],[-1.2,1.4,3.11],[1.2,1.4,3.11],[2.7,1.4,3.11],[4.2,1.4,3.11]],"tipsOpen":[[-4.2,2.776,5.15],[-2.7,2.776,5.15],[-1.2,2.776,5.15],[1.2,2.776,5.15],[2.7,2.776,5.15],[4.2,2.776,5.15]],"jaws":[[-4.2,1.4,3.15],[-2.7,1.4,3.15],[-1.2,1.4,3.15],[1.2,1.4,3.15],[2.7,1.4,3.15],[4.2,1.4,3.15]],"beacons":[[-4.82,-1.72,5.02],[-4.38,-1.72,5.02],[-4.82,-1.28,5.02],[-4.38,-1.28,5.02]],"status":[-0.5,-4.5,0.0]},
   mon1: {"frame":8.0,"off":1.4,"screen":[-1.05,1.05,-1.25,0.05,1.19,1.84],"beacon":[0.6,1.1,7.55],"dish":[-0.55,1.1,4.6,0.55]},
-  mon2: {"frame":11.0,"off":1.2,"windows":[-3.3,1.3,-2.86,0.85,2.35],"wall":[-3.1,1.1,0.35,2.85,3.621,4.559],"rack":[-3.15,-0.25,-1.75,-0.25,3.67],"fans":[[0.35,-0.3,3.83,0.18],[0.85,-0.3,3.83,0.18],[0.35,-1.4,3.83,0.18],[0.85,-1.4,3.83,0.18]],"dish":[2.8,2.4,1.6,0.85],"beacon":[2.8,0.1,6.65],"cabLeds":[[3.35,-1.86,0.9],[3.35,-2.56,0.9]]},
+  mon2: {"frame":11.0,"off":1.2,"windows":[-3.3,1.3,-2.86,0.85,2.35],"wall":[-3.1,1.1,0.35,2.85,3.621,4.559],"rack":[-3.15,-0.25,-1.75,-0.25,3.67],"fans":[[0.35,-0.3,3.83,0.18],[0.85,-0.3,3.83,0.18],[0.35,-1.4,3.83,0.18],[0.85,-1.4,3.83,0.18],[2.4,1.1,0.9,0.21],[3.2,1.1,0.9,0.21]],"dish":[2.8,2.4,1.6,0.85],"beacon":[2.8,0.1,6.65],"cabLeds":[[3.35,-1.86,0.9],[3.35,-2.56,0.9]],"sign":[-1.7,-0.3,-3.97,2.36,2.54],"canopy":[-1.0,-3.35,2.24],"plinth":[0.4,1.3,-3.69,0.21,0.63],"lamps":[[-2.45,-3.6,2.15],[-3.75,-3.6,2.15]]},
 };
 function _gmRect(P, x0, x1, y0, y1, za, zb) {
   const [ax, ay] = P(x0, y1, zb), [bx, by] = P(x1, y0, za);
@@ -7073,6 +7073,16 @@ function _mon2Art(e, px, py, t) {
   }
   _monDish(P, L.dish, t, on, 0.6);
   { const [bx, by] = P(...L.beacon), blink = on && Math.sin(t * 2.6) > 0.2; ctx.fillStyle = blink ? '#ff3020' : '#501810'; ctx.beginPath(); ctx.arc(bx, by, 1.8 * S, 0, TAU); ctx.fill(); if (blink && night) _gmGlow(bx, by, 10 * S, '255,60,40', 0.3); }
+  // the name board on the canopy, the MK2 badge on the plinth, the lamp posts and the canopy downlight
+  if (L.sign) { const [x0, x1, y, z0, z1] = L.sign, [ax, ay] = P(x0, y, z1), [bx, by] = P(x1, y, z0);
+    _monText('GRID OPS', (ax + bx) / 2, (ay + by) / 2, (by - ay) * 0.8, on ? `rgb(${teal})` : '#3a4644', 'center');
+    if (on && night) _gmGlow((ax + bx) / 2, (ay + by) / 2, (bx - ax) * 0.7, teal, 0.22); }
+  if (L.plinth) { const [x0, x1, y, z0, z1] = L.plinth, [ax, ay] = P(x0, y, z1), [bx, by] = P(x1, y, z0);
+    _monText('MK2', (ax + bx) / 2, (ay + by) / 2, (by - ay) * 0.75, on ? '#f08a2c' : '#5a4434', 'center'); }
+  if (on && dark > 0.3) {
+    if (L.canopy) { const [cx, cy] = P(...L.canopy); _gmGlow(cx, cy + 6 * S, 22 * S, '255,226,170', 0.35 * dark); }
+    if (L.lamps) L.lamps.forEach(p => { const [lx, ly] = P(...p); _gmGlow(lx, ly, 16 * S, '255,226,170', 0.5 * dark); ctx.fillStyle = '#fff3d0'; ctx.beginPath(); ctx.arc(lx, ly, 1.2 * S, 0, TAU); ctx.fill(); });
+  }
   L.cabLeds.forEach((p, i) => { const [x, y] = P(...p); ctx.fillStyle = on ? (Math.sin(t * 4 + i * 2) > 0 ? '#50e890' : '#1e5a3a') : '#1c2626'; ctx.beginPath(); ctx.arc(x, y, 1 * S, 0, TAU); ctx.fill(); });
   ctx.restore();
   drawNetworkHighlight(e, px, py, t);
