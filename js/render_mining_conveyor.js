@@ -2233,6 +2233,16 @@ const PipeFill = (() => {
   // included. Redone every ORIENT seconds (cheap: one pass over the pipes).
   const ORIENT = 1.2;
   let lastOrient = -1e9;
+  // A storage tank or gas holder puts its contents out only at its OUT stub:
+  // a pipe on its IN is fed from the other end. (Counting every stub made a
+  // line into a tank run backwards from the tank's IN.)
+  function outPort(b, p) {
+    let o = null;
+    if (b.type === T.OILSTORAGE && typeof OilSystem !== 'undefined' && OilSystem.resolveTankPorts) o = OilSystem.resolveTankPorts(b).out;
+    else if (b.type === T.GASSTORAGE && typeof GasStorageSystem !== 'undefined' && GasStorageSystem.getStubs) o = GasStorageSystem.getStubs(b).gasOut;
+    else return true;
+    return !o || (o.c === p.col && o.r === p.row);
+  }
   function orient() {
     const src = sources(), queue = [], seen = new Set();
     for (const p of allPipes()) {
@@ -2245,7 +2255,7 @@ const PipeFill = (() => {
       for (let i = 0; i < 4; i++) {
         if (!(mask & (1 << i))) continue;
         const { pipe, bldg } = across(p, _PIPE_SIDES[i]);
-        if (!pipe && bldg && set.has(bldg.type)) { s.flowFrom = i; queue.push(p); seen.add(p); break; }
+        if (!pipe && bldg && set.has(bldg.type) && outPort(bldg, p)) { s.flowFrom = i; queue.push(p); seen.add(p); break; }
       }
     }
     for (let qi = 0; qi < queue.length; qi++) {
