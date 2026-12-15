@@ -515,6 +515,9 @@ const ContractRequirements = (() => {
           pass:     lit === all.length,
           progress: lit / all.length,
           detail:   lit === all.length ? `all ${all.length} powered` : `${lit} / ${all.length} powered`,
+          // Each building and whether it is lit, for the checklist's
+          // drop-down under this row (contract_system.js renderChecklist).
+          items:    all.map(e => ({ name: e.businessName || (e.def && e.def.label) || e.type, on: !!e.powered })),
         };
       },
       // The buildings still in the dark. Used to point the player at the
@@ -913,6 +916,7 @@ const ContractRequirements = (() => {
             pass:     !!r.pass,
             progress: Math.max(0, Math.min(1, r.progress || 0)),
             detail:   r.detail || '',
+            items:    r.items || null,
           };
         });
         cacheStamp = stamp;

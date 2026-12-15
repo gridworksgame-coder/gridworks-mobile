@@ -1439,7 +1439,7 @@ const InputManager = (() => {
     let h = turned ? baseW : baseH;
     // Shaft: orientation governs dimensions, not placementRotation
     if (type === T.SHAFT) {
-      const ori = state.shaftOrientation || 'h';
+      const ori = state.shaftOrientation || 'v';
       w = ori === 'h' ? 3 : 1;
       h = ori === 'h' ? 1 : 3;
     }
@@ -1875,7 +1875,7 @@ const InputManager = (() => {
       if (type === T.SHAFT) {
         const cost = EntityDefs[T.SHAFT].cost;
         if (!Economy.canAfford(cost)) { flashMessage('Not enough funds!'); return; }
-        const ori = state.shaftOrientation || 'h';
+        const ori = state.shaftOrientation || 'v';
         const result = ShaftSystem.buildShaft(col, row, ori);
         if (!result.ok) { flashMessage(result.reason || 'Cannot place shaft.'); return; }
         Economy.spend(cost);
@@ -2183,7 +2183,7 @@ const InputManager = (() => {
 
     // Shaft: use current placement orientation
     if (type === T.SHAFT) {
-      const ori = state.shaftOrientation || 'h';
+      const ori = state.shaftOrientation || 'v';
       const result = ShaftSystem.buildShaft(col, row, ori);
       if (!result.ok) { flashMessage(result.reason || 'Cannot place shaft.'); return; }
       Economy.spend(cost);
@@ -4706,7 +4706,7 @@ const InputManager = (() => {
                    ? _bridgeCanPlace
                    // A drive shaft can bridge water; its size follows the orientation, not the def.
                    : _tool === T.SHAFT
-                   ? ShaftSystem.canBuildShaft(col, row, state.shaftOrientation || 'h') && Economy.canAfford(_def?.cost ?? 0)
+                   ? ShaftSystem.canBuildShaft(col, row, state.shaftOrientation || 'v') && Economy.canAfford(_def?.cost ?? 0)
                    : _polePlan
                    ? _polePlan.ok && Economy.canAfford(_polePlan.cost)
                    : _fillGhost
@@ -5640,7 +5640,7 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
       }
       // Shaft: toggle orientation horizontal ↔ vertical during placement
       if (state.selectedTool === T.SHAFT) {
-        state.shaftOrientation = (state.shaftOrientation === 'v') ? 'h' : 'v';
+        state.shaftOrientation = ((state.shaftOrientation || 'v') === 'v') ? 'h' : 'v';   // vertical by default
       }
       // Hydro Turbine: turn the drive shaft output N → E → S → W.
       if (state.selectedTool === T.HYDROTURBINE) {
@@ -5991,7 +5991,7 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
   function tryShaftAt(col, row) {
     if (!state._shaftDrag) { state._shaftDrag = { col, row, done: new Set([col + ',' + row]) }; return; }
     const o = state._shaftDrag;
-    const h = (state.shaftOrientation || 'h') === 'h';
+    const h = (state.shaftOrientation || 'v') === 'h';
     const c = h ? o.col + Math.round((col - o.col) / 3) * 3 : o.col;
     const r = h ? o.row : o.row + Math.round((row - o.row) / 3) * 3;
     const key = c + ',' + r;

@@ -3055,7 +3055,7 @@ RenderSystem.render = function (t, inputState) {
           inputState.selectedTool,
           inputState.canPlace,
           inputState.placementRotation || 0,
-          inputState.shaftOrientation || 'h'
+          inputState.shaftOrientation || 'v'
         );
         // Wind / strike / dam-head read-out for the spot under the ghost.
         TerrainSystem.drawPlacementTag(ctx, inputState.selectedTool,

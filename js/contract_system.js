@@ -2743,6 +2743,12 @@ const ContractSystem = (() => {
     try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (_e) { return false; }
   })();
 
+  // Checklist rows the player has opened to list their buildings (keyed by
+  // the requirement's spec; closed by default), and the spec behind each
+  // row as last drawn, for the click.
+  const _openReqs = new WeakSet();
+  let _expRows = [];
+
   function setCollapsed(v) {
     collapsed = !!v;
     try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch (_e) {}
@@ -2871,6 +2877,14 @@ const ContractSystem = (() => {
         ev.preventDefault();       // no text selection while dragging
         return;
       }
+      const ex = ev.target.closest('[data-expand]');
+      if (ex) {
+        const spec = _expRows[+ex.dataset.expand];
+        if (spec) { if (_openReqs.has(spec)) _openReqs.delete(spec); else _openReqs.add(spec); }
+        _lastSig = null;
+        renderChecklist();
+        return;
+      }
       if (ev.target.closest('[data-complete]')) { complete(); return; }
       if (ev.target.closest('[data-return]'))   { returnHome(); return; }
       if (ev.target.closest('[data-resume]'))   { resumeSite(); return; }
@@ -2992,7 +3006,8 @@ const ContractSystem = (() => {
     const sig = collapsed + '|' + atSite + '|' + panelJob + '|' + timeText + '|' + !!active._wreck + '|' +
                 jobs.map(j => Math.round(j.remaining)).join(',') + '|' +
                 (active.crew ? crewStatus(active, atSite) + '|' : '') +
-                results.map(r => `${r.pass}:${r.progress.toFixed(3)}:${r.detail}`).join('|');
+                results.map(r => `${r.pass}:${r.progress.toFixed(3)}:${r.detail}` +
+                  (r.items && r.spec && _openReqs.has(r.spec) ? ':' + r.items.map(it => it.name + (it.on ? '+' : '-')).join(',') : '')).join('|');
     if (sig === _lastSig) return;
     _lastSig = sig;
 
@@ -3018,19 +3033,39 @@ const ContractSystem = (() => {
 
     if (collapsed) { el.innerHTML = header; return; }
 
-    const rows = results.map(r => `<div style="display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #0e1e2c">
+    // A row that lists what it is counting (the buildings a "power every
+    // building" row wants lit) opens on a click to show each one, the dark
+    // ones first. Closed until the player opens it; only on site, where the
+    // buildings are on the grid to be read.
+    _expRows = results.map(r => (atSite && r.items && r.items.length && r.spec) ? r.spec : null);
+    const rows = results.map((r, i) => {
+      const exp = _expRows[i], open = !!exp && _openReqs.has(exp);
+      const list = !open ? '' : `
+          <div style="margin-top:7px;padding:4px 0 0;border-top:1px dashed #12283a">
+            ${r.items.slice().sort((a, b) => (a.on - b.on) || a.name.localeCompare(b.name)).map(it => `
+            <div style="display:flex;align-items:center;gap:7px;padding:2px 0;font-size:10px;line-height:1.4">
+              <span style="width:6px;height:6px;border-radius:50%;flex:none;background:${it.on ? '#40d090' : '#ff6040'}"></span>
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${it.on ? '#8fb4c8' : '#e8c0b0'}">${String(it.name).replace(/</g, '&lt;')}</span>
+              <span style="font-size:9px;letter-spacing:0.5px;color:${it.on ? '#3f8f6a' : '#ff8060'}">${it.on ? 'Powered' : 'No power'}</span>
+            </div>`).join('')}
+          </div>`;
+      return `<div style="display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #0e1e2c">
         <span style="font-size:12px;line-height:1.3;color:${r.pass ? '#40d090' : '#33506a'}">${r.pass ? '✔' : '○'}</span>
         <div style="flex:1;min-width:0">
-          <div style="font-size:11px;line-height:1.5;color:${r.pass ? '#7fd8b0' : '#a8c4d4'}">${r.label}</div>
+          <div ${exp ? `data-expand="${i}" title="${open ? 'Hide the buildings' : 'Show every building and whether it has power'}"` : ''}
+               style="font-size:11px;line-height:1.5;color:${r.pass ? '#7fd8b0' : '#a8c4d4'};${exp ? 'cursor:pointer;display:flex;gap:6px;align-items:flex-start' : ''}">
+            <span style="flex:1;min-width:0">${r.label}</span>${exp ? `<span style="flex:none;font-size:11px;color:#6090a8;display:inline-block;transform:rotate(${open ? 180 : 0}deg);transition:transform .15s">⌄</span>` : ''}
+          </div>
           <div style="display:flex;align-items:center;gap:9px;margin-top:6px">
             <div style="flex:1;height:3px;background:#0e1e2c;border-radius:2px">
               <div style="height:3px;border-radius:2px;width:${Math.round(r.progress * 100)}%;
                           background:${r.pass ? '#40d090' : '#2e6a92'}"></div>
             </div>
             <span style="font-size:9px;color:var(--text-dim);white-space:nowrap">${r.detail}</span>
-          </div>
+          </div>${list}
         </div>
-      </div>`);
+      </div>`;
+    });
 
     const awayNote = atSite ? '' : `
       <div style="padding:0 14px 10px;font-size:9px;line-height:1.5;color:#6f8598">

@@ -1064,7 +1064,7 @@ let _wireHighlightNetId = -1;
     ctx.restore();
   }
 
-  function renderGhost(col, row, type, canPlace, rotation = 0, shaftOrientation = 'h') {
+  function renderGhost(col, row, type, canPlace, rotation = 0, shaftOrientation = 'v') {
     // The fishing rod draws itself (FishingSystem.renderWorld): no tile
     // ghost, no red "can't place" tint or night outline under it.
     if (type === T.FISHINGPOLE) return;
