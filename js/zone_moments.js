@@ -733,17 +733,29 @@ const ZoneMoments = (() => {
 
   // Move-ins are drawn after the buildings (renderOver, from
   // render_main_loop.js), so the house's front path doesn't cover them.
-  let _moveQ = [];
-  function renderOver(ctx) {
-    const mq = _moveQ; _moveQ = [];
-    if (!mq.length || Camera.zoom < 0.45) return;
-    _budget = Math.max(_budget, 120);
-    const base = ctx.getTransform();
-    for (const [e, mu] of mq) { if (_budget <= 0) break; moveInHome(ctx, base, e, mu, _id(e)); }
-    ctx.setTransform(base); ctx.globalAlpha = 1;
+  // They go in the building pass, after the row of the lot's front
+  // (drawUpTo, called by render_main_loop.js beside ZoneLife.drawHeldUpTo),
+  // so a building further south still stands in front of them (desktop:
+  // people were drawn walking over Prism Crest and the Reserve Bank).
+  let _moveQ = [], _overQ = [], _overI = 0, _overBase = null;
+  function _queueOver() {
+    _overQ = _moveQ.map(([e, mu]) => [e.row + (e.height || 1) - 1, e, mu]).sort((a, b) => a[0] - b[0]);
+    _moveQ = []; _overI = 0;
+    if (_overQ.length) _budget = Math.max(_budget, 120);
   }
+  function drawUpTo(ctx, row) {
+    if (_overI >= _overQ.length || !_overBase) return;
+    ctx.save();
+    for (; _overI < _overQ.length && _overQ[_overI][0] <= row; _overI++) {
+      if (_budget <= 0) continue;
+      const [, e, mu] = _overQ[_overI];
+      ctx.setTransform(_overBase); moveInHome(ctx, _overBase, e, mu, _id(e));
+    }
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  function renderOver(ctx) { drawUpTo(ctx, Infinity); _overQ = []; _overI = 0; }
   function render(ctx, t) {
-    _moveQ = [];
+    _moveQ = []; _overQ = []; _overI = 0;
     if (typeof ZoneLife === 'undefined' || !ZoneLife.drawPerson || typeof ZoneSystem === 'undefined') return;
     L = ZoneLife;
     const lv = typeof GfxQuality !== 'undefined' ? GfxQuality.level() : 2;
@@ -800,7 +812,8 @@ const ZoneMoments = (() => {
     if (_budget > 0) lunchTrucks(ctx, base, _visBox);
     ctx.setTransform(base);
     ctx.globalAlpha = 1;
+    _overBase = base; _queueOver();
   }
 
-  return { render, renderOver, stats: () => _stats };
+  return { render, renderOver, drawUpTo, stats: () => _stats };
 })();

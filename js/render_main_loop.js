@@ -2724,6 +2724,8 @@ RenderSystem.render = function (t, inputState) {
       }
       const _zlHeld = typeof ZoneLife !== 'undefined' && ZoneLife.drawHeldUpTo;
       if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, rStart - 1);
+      const _zmOver = typeof ZoneMoments !== 'undefined' && ZoneMoments.drawUpTo;
+      if (_zmOver) ZoneMoments.drawUpTo(ctx, rStart - 1);
       for (let r = rStart; r < rEnd; r++) {
         for (let c = cStart; c < cEnd; c++) {
           const e = GridManager.getEntity(c, r);
@@ -2805,6 +2807,7 @@ RenderSystem.render = function (t, inputState) {
           const _rh = _hvRows.get(r); if (_rh) for (const _hv of _rh) BioHarvester.render(ctx, _hv, t);
         }
         if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, r);
+        if (_zmOver) ZoneMoments.drawUpTo(ctx, r);
       }
       if (_hvOn) {
         for (const _f of _fallAfter) BioHarvester.renderFall(ctx, _f, t);
@@ -2813,6 +2816,7 @@ RenderSystem.render = function (t, inputState) {
         BioHarvester.renderAim(ctx, t);
       }
       if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, Infinity);
+      if (_zmOver) ZoneMoments.drawUpTo(ctx, Infinity);
       if (_bpRows !== null) _bpRows.end();
       BuildingSpriteCache.endFrame(_frameNow, _eligibleSeen, _liveBuildingMs, _gfxLv);
       if (_fadeOn) OcclusionFade.renderHidden(_worldM);
