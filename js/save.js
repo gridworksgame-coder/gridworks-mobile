@@ -2501,6 +2501,10 @@ const SaveSystem = (() => {
         // Renamed here, before the pool lookup below, so it keeps its draw.
         if (entity.businessName === 'Chemical Plant' && (entity.commercialSubtype === 'chemical' || entity.commercialSubtype === 'factory'))
           entity.businessName = 'Solvent Works';
+        // Migration: the supertall was the Meridian Spire until 2026-11-12;
+        // Spires accepted before then still carried that name (Pierce City's).
+        if (entity.businessName === 'Meridian Spire' && entity.commercialSubtype === 'megatower')
+          entity.businessName = 'Hyperion Spire';
         // minDraw/peakDraw aren't serialised — they're pool data, not player
         // state — so restore them from the live pool entry by name. Without
         // this a loaded commercial/industrial customer lost its pool draw and
