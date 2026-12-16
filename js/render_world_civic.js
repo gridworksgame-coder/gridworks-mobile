@@ -232,10 +232,11 @@ function _rsSelection(e, px, py, W, accent, t) {
 const RS_LAYOUT = {
   1: {"frame":10.0,"off":1.6,"win":[[-0.625,-1.03,1.55,0.54,0.55],[0.125,-1.03,1.55,0.54,0.55]],"dome":[0.1,0.35,3.15,0.95],"mast":[-2.2,1.9,5.25],"anemo":[-1.6,-1.8,2.0],"lamp":[2.75,2.08,2.55],"res":420},
   2: {"frame":16.0,"off":1.6,"win":[[-3.917,-3.48,1.7,0.696,0.9],[-2.95,-3.48,1.7,0.696,0.9],[-1.983,-3.48,1.7,0.696,0.9],[-1.017,-3.48,1.7,0.696,0.9],[-0.05,-3.48,1.7,0.696,0.9],[0.917,-3.48,1.7,0.696,0.9]],"dome":[-1.2,0.0,4.99,1.5],"dish":[[3.6,-0.7,2.57,1.5]],"conduit":[[1.8,-0.7,0.6],[2.85,-0.7,0.6]],"mast":[-3.6,3.6,7.75],"lamp":[5.05,-4.52,2.95],"plate":[0.0,-5.2,0.25],"res":608},
-  3: {"frame":24.0,"off":1.8,"ring":[0.0,0.6,5.4,1.4],"towerWin":[[-1.683,-1.083,2.6],[-0.0,-1.78,2.6],[1.683,-1.083,2.6]],"dome":[0.0,0.6,5.35,1.6],"linac":[[-6.7,0.6,1.1],[-5.7,0.6,1.1]],"beamline":[[4.101,4.701,1.1],[6.2,7.0,1.1]],"stopLamp":[6.6,7.2,2.1],"tanks":[[5.4,-6.7,3.6],[7.2,-6.7,3.6]],"dish":[[-6.4,6.2,2.32,1.4],[-6.4,-6.6,2.32,1.4]],"lamp":[8.45,-2.12,3.15],"plate":[0.0,-8.2,0.25],"res":816},
-  4: {"frame":32.0,"off":1.9,"ring":[0.0,0.3,7.5,1.4],"vessel":[0.0,0.3,3.784,2.76],"pylons":[[3.899,4.199,3.95],[-3.899,4.199,3.95],[-3.899,-3.599,3.95],[3.899,-3.599,3.95]],"win":[[-9.3,5.82,1.9,0.7,0.6],[-8.1,5.82,1.9,0.7,0.6],[-6.9,5.82,1.9,0.7,0.6]],"dome":[-8.1,7.875,4.1,1.3],"dish":[[-8.4,-8.1,2.32,1.4]],"tanks":[[4.8,-8.4,3.2],[6.6,-8.4,3.2]],"mast":[9.0,6.7,5.85],"lamp":[9.75,-9.62,3.15],"plate":[0.0,-11.499,0.25],"res":960},
-  5: {"frame":40.0,"off":1.9,"ring":[0.0,0.3,9.9,1.4],"ring2":[0.0,0.3,7.95,1.4],"vessel":[0.0,0.3,4.216,3.24],"pylons":[[5.196,3.3,3.95],[0.0,6.3,3.95],[-5.196,3.3,3.95],[-5.196,-2.7,3.95],[-0.0,-5.7,3.95],[5.196,-2.7,3.95]],"coils":[[4.24,0.3,4.216],[2.998,3.298,4.216],[0.0,4.54,4.216],[-2.998,3.298,4.216],[-4.24,0.3,4.216],[-2.998,-2.698,4.216],[-0.0,-3.94,4.216],[2.998,-2.698,4.216]],"win":[[-11.799,8.07,1.9,0.7,0.6],[-10.499,8.07,1.9,0.7,0.6],[-9.2,8.07,1.9,0.7,0.6]],"dome":[-10.499,10.274,4.1,1.3],"dish":[[-10.799,-10.799,2.32,1.4]],"tanks":[[6.9,-11.099,3.2],[8.7,-11.099,3.2],[6.9,9.9,3.2],[8.7,9.9,3.2]],"mast":[11.399,8.2,6.75],"lamp":[12.449,-12.319,3.15],"plate":[0.0,-14.499,0.25],"res":1040},
+  3: {"frame":24.0,"off":1.8,"ring":[0.0,0.6,5.4,1.33],"towerWin":[[-1.683,-1.083,2.6],[-0.0,-1.78,2.6],[1.683,-1.083,2.6]],"dome":[0.0,0.6,5.35,1.6],"linac":[[-6.7,0.6,1.1],[-5.7,0.6,1.1]],"beamline":[[4.101,4.701,1.1],[6.2,7.0,1.1]],"stopLamp":[6.6,7.2,2.1],"tanks":[[5.4,-6.7,3.6],[7.2,-6.7,3.6]],"dish":[[-6.4,6.2,2.32,1.4],[-6.4,-6.6,2.32,1.4]],"lamp":[8.45,-2.12,3.15],"plate":[0.0,-8.2,0.25],"res":816},
+  4: {"frame":32.0,"off":1.9,"ring":[0.0,0.3,7.5,1.33],"vessel":[0.0,0.3,4.358,2.76],"pylons":[[3.899,4.199,3.95],[-3.899,4.199,3.95],[-3.899,-3.599,3.95],[3.899,-3.599,3.95]],"win":[[-9.133,5.77,1.9,0.744,0.6],[-8.1,5.77,1.9,0.744,0.6],[-7.066,5.77,1.9,0.744,0.6]],"dome":[-8.1,7.875,4.1,1.3],"dish":[[-8.4,-8.1,2.32,1.4]],"tanks":[[4.8,-8.4,3.2],[6.6,-8.4,3.2]],"mast":[9.0,6.7,5.85],"lamp":[9.75,-9.62,3.15],"plate":[0.0,-11.499,0.25],"res":960},
+  5: {"frame":40.0,"off":1.9,"ring":[0.0,0.3,9.9,1.33],"ring2":[0.0,0.3,7.95,1.33],"vessel":[0.0,0.3,4.959,3.24],"pylons":[[5.196,3.3,3.95],[0.0,6.3,3.95],[-5.196,3.3,3.95],[-5.196,-2.7,3.95],[-0.0,-5.7,3.95],[5.196,-2.7,3.95]],"coils":[[5.184,0.3,4.959],[3.665,3.965,4.959],[0.0,5.484,4.959],[-3.665,3.965,4.959],[-5.184,0.3,4.959],[-3.665,-3.365,4.959],[-0.0,-4.884,4.959],[3.665,-3.365,4.959]],"win":[[-11.633,8.02,1.9,0.816,0.6],[-10.499,8.02,1.9,0.816,0.6],[-9.366,8.02,1.9,0.816,0.6]],"dome":[-10.499,10.274,4.1,1.3],"dish":[[-10.799,-10.799,2.32,1.4]],"tanks":[[6.9,-11.099,3.2],[8.7,-11.099,3.2],[6.9,9.9,3.2],[8.7,9.9,3.2]],"mast":[11.399,8.2,6.75],"lamp":[12.449,-12.319,3.15],"plate":[0.0,-14.499,0.25],"res":1040},
   domeFrame: {"frame":3.6,"off":0.15},
+  orbFrame: {"frame":4.2,"off":0.0,"n":24},
 };
 const RS_K = 1 / 3;
 const _RS_ACC = { 1: '#b060ff', 2: '#d090ff', 3: '#e0a0ff', 4: '#ff60d0', 5: '#ffb43c' };
@@ -256,35 +257,100 @@ function _rsTurned(name, a, Fr) {
   ctx.globalAlpha = ga * Math.min(1, 2 * w);       Fr.draw(B);
   ctx.globalAlpha = ga;
 }
+// A soft round light (white core, the colour, then nothing), cached per
+// colour: the moving lights are drawn with it, added ('lighter') so they
+// glow into the sprite under them instead of sitting on it as strokes.
+const _rsBlobs = new Map();
+function _rsBlob(col) {
+  let c = _rsBlobs.get(col);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, col); gr.addColorStop(0.45, col.replace(/rgb\(([^)]*)\)/, 'rgba($1,0.35)'));
+    gr.addColorStop(1, col.replace(/rgb\(([^)]*)\)/, 'rgba($1,0)'));
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64); _rsBlobs.set(col, c);
+  }
+  return c;
+}
+const _RS_RGB = { 1: 'rgb(176,96,255)', 2: 'rgb(208,144,255)', 3: 'rgb(224,160,255)', 4: 'rgb(255,96,208)', 5: 'rgb(255,180,60)' };
+function _rsGlowAt(x, y, r, col, a = 1) {
+  if (a <= 0.01 || r <= 0) return;
+  const ga = ctx.globalAlpha; ctx.globalAlpha = ga * Math.min(1, a);
+  ctx.drawImage(_rsBlob(col), x - r, y - r, 2 * r, 2 * r);
+  ctx.globalAlpha = ga;
+}
+// A jagged discharge from (x0, y0) to (x1, y1), added: a wide faint sheath,
+// a brighter core and a white thread, with a flash where it lands.
+function _rsArc(x0, y0, x1, y1, t, seed, col, S, k = 1) {
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  ctx.beginPath(); ctx.moveTo(x0, y0);
+  for (let s = 1; s < 8; s++) { const f = s / 8, j = (Math.sin(t * 53 + s * 3.7 + seed * 1.9) + 0.6 * Math.sin(t * 31 + s * 7.1 + seed)) * 2.4 * S * Math.sin(f * Math.PI); ctx.lineTo(x0 + dx * f + nx * j, y0 + dy * f + ny * j); }
+  ctx.lineTo(x1, y1); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const ga = ctx.globalAlpha;
+  ctx.globalAlpha = ga * 0.22 * k; ctx.strokeStyle = col; ctx.lineWidth = 5 * S; ctx.stroke();
+  ctx.globalAlpha = ga * 0.55 * k; ctx.lineWidth = 2 * S; ctx.stroke();
+  ctx.globalAlpha = ga * 0.9 * k; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.7 * S; ctx.stroke();
+  ctx.globalAlpha = ga;
+  _rsGlowAt(x1, y1, 5 * S, col, 0.8 * k); _rsGlowAt(x0, y0, 3.5 * S, col, 0.6 * k);
+}
+// The copper orbit rings round the MK4/MK5 vessel: rendered at RS_ORB.n
+// steps through one symmetry period (the rings are alike, so the set
+// repeats every pi / count), crossfaded like the dome.
+function _rsOrbs(mk, a, ox, oy, vr) {
+  const OF = RS_LAYOUT.orbFrame; if (!OF) return false;
+  const n = OF.n, per = Math.PI / (mk - 1), f = (((a % per) + per) % per) / per * n;
+  const i = Math.floor(f) % n, j = (i + 1) % n, w = f - Math.floor(f);
+  const A = CoalWaterArt.get(`rs${mk}orb_${i}`), B = CoalWaterArt.get(`rs${mk}orb_${j}`);
+  if (!A && !B) return false;
+  const Fr = _cwFrame(OF, ox, oy, vr * RS_K, vr * RS_K);
+  if (!A || !B) { Fr.draw(A || B); return true; }
+  const ga = ctx.globalAlpha;
+  ctx.globalAlpha = ga * Math.min(1, 2 * (1 - w)); Fr.draw(A);
+  ctx.globalAlpha = ga * Math.min(1, 2 * w);       Fr.draw(B);
+  ctx.globalAlpha = ga; return true;
+}
 function _rsArt(e, px, py, t, mk) {
   const L = RS_LAYOUT[mk], DF = RS_LAYOUT.domeFrame;
   const W = mk * TILE, S = TILE / 40, TAU = Math.PI * 2;
   const cx = px + W / 2, cy = py + W / 2;
-  const on = e.powered, A = _RS_ACC[mk], fine = Camera.zoom > 0.5;
+  const on = e.powered, A = _RS_ACC[mk], C = _RS_RGB[mk], fine = Camera.zoom > 0.5;
   const dark = DayNight.darkness();
-  const F = _cwFrame(L, cx, cy, RS_K, RS_K), { P, M } = F;
+  const F = _cwFrame(L, cx, cy, RS_K, RS_K), { P, M } = F, MK = M * RS_K;   // MK: px per authored metre
+  const glowIm = CoalWaterArt.get('rs' + mk + '_glow'), litIm = CoalWaterArt.get('rs' + mk + '_lit');
   const ring = (x, y, z, r, a0, a1, n = 48) => {
     ctx.beginPath();
     for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n, [qx, qy] = P(x + Math.cos(a) * r, y + Math.sin(a) * r, z); if (i) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy); }
   };
+  // Lights shine through the night overlay (queued for pass 8b at night,
+  // drawn at once by day and in thumbnails).
+  const lights = (fn) => { const run = () => { ctx.save(); ctx.globalCompositeOperation = 'lighter'; try { fn(); } finally { ctx.restore(); } };
+    if (typeof IndNightLights !== 'undefined') IndNightLights.add(run); else run(); };
   // Static/animated split (RenderSplit.register(T.RESEARCH2/3) below): the
-  // halo goes beneath, the base and windows are baked, everything that
-  // moves (dome, dishes, pings, beam, lamps) is drawn live on top.
-  if (SplitPhase.wantUnder() && on && fine) drawGlowHalo(cx, cy, W * (mk === 1 ? 0.9 : 0.75), [[0, A], [1, 'transparent']], 0.18 + 0.08 * Math.sin(t * 3));
+  // base is baked, everything that moves or glows is drawn live on top.
+  if (SplitPhase.wantUnder() && on && fine && !glowIm) drawGlowHalo(cx, cy, W * (mk === 1 ? 0.9 : 0.75), [[0, A], [1, 'transparent']], 0.18 + 0.08 * Math.sin(t * 3));
   if (SplitPhase.wantStatic()) {
-  F.draw(CoalWaterArt.get('rs' + mk + '_base'));
-  // windows lit from inside
-  if (on) {
-    const lit = dark > 0.3 ? 'rgba(236,214,255,0.85)' : 'rgba(214,190,255,0.35)';
-    for (const [x, y, z, w, h] of (L.win || [])) {
-      const [x0, y0] = P(x - w / 2, y, z + h / 2), [x1, y1] = P(x + w / 2, y, z - h / 2);
-      ctx.fillStyle = lit; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    F.draw(CoalWaterArt.get('rs' + mk + '_base'));
+    if (on && !litIm) {   // the old painted window light, until the lit layer has loaded
+      const lit = dark > 0.3 ? 'rgba(236,214,255,0.85)' : 'rgba(214,190,255,0.35)';
+      for (const [x, y, z, w, h] of (L.win || [])) {
+        const [x0, y0] = P(x - w / 2, y, z + h / 2), [x1, y1] = P(x + w / 2, y, z - h / 2);
+        ctx.fillStyle = lit; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      }
     }
-    for (const p of (L.towerWin || [])) { const [wx, wy] = P(...p); ctx.fillStyle = lit; ctx.fillRect(wx - 2 * S, wy - 2.5 * S, 4 * S, 5 * S); }
-  }
   }
   if (!SplitPhase.wantOver()) return;
   ctx.save();
+  const vessel = L.vessel ? (() => { const [vx, vy, vz, vr] = L.vessel, [ox, oy] = P(vx, vy, vz); return { vx, vy, vz, vr, ox, oy, rp: vr * MK }; })() : null;
+  // MK4 / MK5: the copper orbit rings turning round the vessel
+  if (vessel) {
+    const a = (on ? t * 0.7 : 0);
+    if (!_rsOrbs(mk, a, vessel.ox, vessel.oy, vessel.vr)) {
+      for (let k = 0; k < mk - 1; k++) {
+        const q = a + k * Math.PI / (mk - 1);
+        ctx.strokeStyle = on ? RSK.copper : '#6a4a30'; ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.ellipse(vessel.ox, vessel.oy, vessel.rp * 1.25, vessel.rp * 0.38, q, 0, TAU); ctx.stroke();
+      }
+    }
+  }
   // the dome, its slit turning while it observes, and the progress ring round it
   {
     const [dx, dy, dz, dr] = L.dome, ph = mk * 0.7;
@@ -298,121 +364,87 @@ function _rsArt(e, px, py, t, mk) {
       ring(dx, dy, dz + 0.05, dr * 1.18, Math.PI / 2, Math.PI / 2 - p * TAU); ctx.stroke(); ctx.globalAlpha = 1;
     }
   }
-  // tracking dishes, sweeping and pinging off the feed
+  // tracking dishes, sweeping
+  const feeds = [];
   (L.dish || []).forEach(([x, y, z, r], i) => {
     const ph = 0.8 + i * 3.1, az = ph + (on ? Math.sin(t * 0.3 + ph) * 0.6 : 0);
     const [ox, oy] = P(x, y, z);
     _rsTurned('rsdish', az, _cwFrame(DF, ox, oy, r * RS_K, r * RS_K));
-    if (on && fine) {
-      const [fx, fy] = P(x + Math.cos(az) * r * 0.55, y + Math.sin(az) * r * 0.55, z + r * 0.75);
-      ctx.strokeStyle = A; ctx.lineWidth = 0.8 * S;
-      for (let q = 0; q < 2; q++) { const f = (t * 1.2 + q * 0.5 + ph) % 1; ctx.globalAlpha = (1 - f) * 0.45; ctx.beginPath(); ctx.arc(fx, fy, (2 + f * 9) * S, 0, TAU); ctx.stroke(); }
-      ctx.globalAlpha = 1;
-    }
+    feeds.push([P(x + Math.cos(az) * r * 0.55, y + Math.sin(az) * r * 0.55, z + r * 0.75), ph]);
   });
-  // mast: pings and the red aviation light
-  if (L.mast) {
-    const [mx, my] = P(...L.mast);
-    if (on && fine) { ctx.strokeStyle = A; ctx.lineWidth = 0.8 * S; for (let q = 0; q < 2; q++) { const f = (t * 1.4 + q * 0.5) % 1; ctx.globalAlpha = (1 - f) * 0.5; ctx.beginPath(); ctx.arc(mx, my, (1.5 + f * 8) * S, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1; }
-    ctx.fillStyle = on ? (Math.sin(t * 4) > 0 ? '#ff5a4a' : '#6a2018') : '#2a1a1a'; ctx.beginPath(); ctx.arc(mx, my, 1.1 * S, 0, TAU); ctx.fill();
-  }
   if (L.anemo && fine) {
     const [ax, ay] = P(...L.anemo), an = on ? t * 6 : 0.3;
     ctx.fillStyle = '#2e3236';
     for (let c = 0; c < 3; c++) { const q = an + c * TAU / 3; ctx.beginPath(); ctx.arc(ax + Math.cos(q) * 1.2 * S, ay + Math.sin(q) * 0.5 * S, 0.5 * S, 0, TAU); ctx.fill(); }
   }
-  if (L.conduit && on && fine) {
-    const f = (t * 1.5) % 1, [qx, qy] = _cwAlong(P, L.conduit, f);
-    ctx.fillStyle = A; ctx.fillRect(qx - 0.8 * S, qy - 0.8 * S, 1.6 * S, 1.6 * S);
-  }
-  // MK3: the beam — bunches orbiting the ring, the linac feeding it, the line to the beam stop
-  if (mk === 3) {
-    const [rx, ry, R, rz] = L.ring;
-    if (on) {
-      ctx.globalAlpha = 0.3 + 0.15 * Math.sin(t * 4); ctx.strokeStyle = A; ctx.lineWidth = 1 * S;
-      ring(rx, ry, rz, R, 0, TAU, 96); ctx.stroke();
-      for (let b = 0; b < 3; b++) {
-        const a = t * 1.1 + b * TAU / 3;
-        ctx.globalAlpha = 0.75; ctx.lineWidth = 1.8 * S; ring(rx, ry, rz, R, a - 0.5, a, 12); ctx.stroke();
-        ctx.globalAlpha = 1; const [bx, by] = P(rx + Math.cos(a) * R, ry + Math.sin(a) * R, rz);
-        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(bx, by, 1.4 * S, 0, TAU); ctx.fill();
-      }
+  // cryo vapour off the tanks
+  if (on && fine) (L.tanks || []).forEach(([x, y, z], k) => {
+    for (let q = 0; q < 3; q++) {
+      const f = (t * 0.5 + q / 3 + k * 0.4) % 1, [vx, vy] = P(x, y, z);
+      ctx.fillStyle = `rgba(230,240,255,${(0.3 * (1 - f)).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(vx + Math.sin(q * 2 + t) * 2 * S, vy - f * 10 * S, (1.5 + f * 3) * S, 0, TAU); ctx.fill();
+    }
+  });
+  const stop = L.stopLamp ? P(...L.stopLamp) : null;
+  const mast = L.mast ? P(...L.mast) : null;
+  // everything that gives light, added over the sprite
+  lights(() => {
+    if (on && glowIm) { ctx.globalAlpha = (0.5 + 0.5 * dark) * (0.82 + 0.18 * Math.sin(t * 2.6)); F.draw(glowIm); }
+    if (on && litIm && dark > 0.05) { ctx.globalAlpha = Math.min(1, dark * 1.35); F.draw(litIm); }
+    ctx.globalAlpha = 1;
+    if (!litIm) {   // yard lamp, until the lit layer has loaded
+      const [lx, ly] = P(...L.lamp);
+      if (on && dark > 0.3) _rsGlowAt(lx, ly, 14 * S, 'rgb(240,220,255)', 0.4 * dark);
+    }
+    if (mast && Math.sin(t * 4) > 0) _rsGlowAt(mast[0], mast[1], (on ? 3.2 : 1.6) * S, 'rgb(255,70,50)', on ? 0.9 : 0.25);
+    if (!on) return;
+    if (fine) {
+      // pings off the dish feeds and the mast: thin, faint, added
+      ctx.strokeStyle = A; ctx.lineWidth = 0.7 * S;
+      for (const [[fx, fy], ph] of feeds) for (let q = 0; q < 2; q++) { const f = (t * 1.2 + q * 0.5 + ph) % 1; ctx.globalAlpha = (1 - f) * 0.35; ctx.beginPath(); ctx.arc(fx, fy, (2 + f * 9) * S, 0, TAU); ctx.stroke(); }
+      for (const [[fx, fy]] of feeds) _rsGlowAt(fx, fy, 2.2 * S, C, 0.7);
+      if (mast) for (let q = 0; q < 2; q++) { const f = (t * 1.4 + q * 0.5) % 1; ctx.globalAlpha = (1 - f) * 0.4; ctx.beginPath(); ctx.arc(mast[0], mast[1], (1.5 + f * 8) * S, 0, TAU); ctx.stroke(); }
       ctx.globalAlpha = 1;
+      if (L.conduit) { const f = (t * 1.5) % 1, [qx, qy] = _cwAlong(P, L.conduit, f); _rsGlowAt(qx, qy, 2.2 * S, C, 0.9); }
+    }
+    // bunches round the beam channel(s): a bright head and a fading tail
+    [L.ring, L.ring2].forEach((rg, j) => {
+      if (!rg) return;
+      const [rx, ry, R, rz] = rg, dir = j ? -1 : 1, nb = Math.max(2, mk - 1), sp = mk >= 4 ? (j ? 1.5 : 1.1) : 1.1;
+      for (let b = 0; b < nb; b++) {
+        const a = dir * t * sp + b * TAU / nb;
+        for (let q = 7; q >= 0; q--) {
+          const aq = a - dir * q * 0.06, [bx, by] = P(rx + Math.cos(aq) * R, ry + Math.sin(aq) * R, rz);
+          _rsGlowAt(bx, by, (q ? 2.6 - q * 0.18 : 4.2) * S, C, q ? 0.5 * (1 - q / 8) : 1);
+        }
+      }
+    });
+    if (mk === 3 && fine) {
+      for (let q = 0; q < 3; q++) { const f = (t * 1.2 + q / 3) % 1, [lx, ly] = _cwAlong(P, L.linac, f); _rsGlowAt(lx, ly, 2.4 * S, 'rgb(235,225,255)', 1 - f * 0.5); }
+      for (let q = 0; q < 2; q++) { const f = (t * 0.9 + q / 2) % 1, [lx, ly] = _cwAlong(P, L.beamline, f); _rsGlowAt(lx, ly, 2.6 * S, C, 1 - f * 0.6); }
+    }
+    if (stop) _rsGlowAt(stop[0], stop[1], 3 * S, C, Math.sin(t * 3 + 1) > 0 ? 0.9 : 0.2);
+    if (vessel) {
+      const { vx, vy, vz, vr, ox, oy, rp } = vessel, [tx, ty] = P(vx, vy, vz + vr);
+      const p = 0.75 + 0.25 * Math.sin(t * 5) * Math.sin(t * 1.7);
+      _rsGlowAt(tx, ty, rp * 0.75, C, 0.55 * p);              // the plasma under the oculus
+      _rsGlowAt(ox, oy, rp * 1.6, C, 0.12 * p);               // and its light round the vessel
       if (fine) {
-        ctx.fillStyle = '#ffffff';
-        for (let q = 0; q < 3; q++) { const f = (t * 1.2 + q / 3) % 1, [lx, ly] = _cwAlong(P, L.linac, f); ctx.globalAlpha = 1 - f * 0.5; ctx.fillRect(lx - 0.9 * S, ly - 0.7 * S, 1.8 * S, 1.4 * S); }
-        for (let q = 0; q < 2; q++) { const f = (t * 0.9 + q / 2) % 1, [lx, ly] = _cwAlong(P, L.beamline, f); ctx.globalAlpha = 1 - f * 0.6; ctx.fillStyle = A; ctx.fillRect(lx - 0.9 * S, ly - 0.9 * S, 1.8 * S, 1.8 * S); }
-        ctx.globalAlpha = 1;
-        L.tanks.forEach(([x, y, z], k) => {
-          for (let q = 0; q < 3; q++) {
-            const f = (t * 0.5 + q / 3 + k * 0.4) % 1, [vx, vy] = P(x, y, z);
-            ctx.fillStyle = `rgba(230,240,255,${(0.35 * (1 - f)).toFixed(3)})`;
-            ctx.beginPath(); ctx.arc(vx + Math.sin(q * 2 + t) * 2 * S, vy - f * 10 * S, (1.5 + f * 3) * S, 0, TAU); ctx.fill();
-          }
+        L.pylons.forEach(([x, y, z], i) => {
+          const burst = Math.sin(t * 2.3 + i * 2.1) + Math.sin(t * 5.9 + i * 1.3);
+          if (burst <= 0.9) { if (burst > 0.5) { const [ax, ay] = P(x, y, z); _rsGlowAt(ax, ay, 3 * S, C, (burst - 0.5) * 1.2); } return; }
+          const d = Math.hypot(x - vx, y - vy) || 1, [ax, ay] = P(x, y, z), [bx, by] = P(vx + (x - vx) / d * vr, vy + (y - vy) / d * vr, vz);
+          _rsArc(ax, ay, bx, by, t, i, C, S, Math.min(1, burst - 0.9 + 0.4));
+          _rsGlowAt(ax, ay, 5 * S, C, 0.7);
+        });
+        (L.coils || []).forEach(([x, y, z], i) => {
+          const s_ = Math.sin(t * 9 + i * 0.8); if (s_ <= 0.7) return;
+          const [ax, ay] = P(x, y, z), bx = ox + (ax - ox) * 0.55, by = oy + (ay - oy) * 0.55;
+          _rsArc(ax, ay, bx, by, t, i + 9, 'rgb(255,250,225)', S * 0.6, (s_ - 0.7) * 3);
         });
       }
     }
-    const [sx, sy] = P(...L.stopLamp);
-    ctx.fillStyle = on ? (Math.sin(t * 3 + 1) > 0 ? A : '#3a2a5a') : RSK.dim; ctx.beginPath(); ctx.arc(sx, sy, 1.3 * S, 0, TAU); ctx.fill();
-  }
-  // MK4 / MK5: bunches round the magnet ring(s), the plasma vessel glowing
-  // through its ports, copper orbit rings turning round it, Tesla arcs off
-  // the pylons, and (MK5) sparks off the field coils into the core
-  if (mk >= 4) {
-    [L.ring, L.ring2].forEach((rg, j) => {
-      if (!rg || !on) return;
-      const [rx, ry, R, rz] = rg, dir = j ? -1 : 1;
-      ctx.globalAlpha = 0.3 + 0.15 * Math.sin(t * 4); ctx.strokeStyle = A; ctx.lineWidth = 1 * S;
-      ring(rx, ry, rz, R, 0, TAU, 128); ctx.stroke();
-      for (let b = 0; b < mk - 1; b++) {
-        const a = dir * t * (j ? 1.5 : 1.1) + b * TAU / (mk - 1);
-        ctx.globalAlpha = 0.75; ctx.lineWidth = 1.8 * S; ring(rx, ry, rz, R, a - 0.4 * dir, a, 12); ctx.stroke();
-        ctx.globalAlpha = 1; const [bx, by] = P(rx + Math.cos(a) * R, ry + Math.sin(a) * R, rz);
-        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(bx, by, 1.4 * S, 0, TAU); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    });
-    const [vx, vy, vz, vr] = L.vessel, [ox, oy] = P(vx, vy, vz), rp = Math.abs(P(vx + vr, vy, vz)[0] - ox);
-    if (on) {
-      ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, rp * 1.5), p = 0.75 + 0.2 * Math.sin(t * 5);
-      g.addColorStop(0, `rgba(255,255,255,${(0.55 * p).toFixed(3)})`); g.addColorStop(0.35, A + 'aa'); g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ox, oy, rp * 1.5, 0, TAU); ctx.fill();
-      ctx.restore();
-    }
-    for (let k = 0; k < mk - 1; k++) {
-      const a = (on ? t * 0.7 : 0) + k * Math.PI / (mk - 1);
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 3.2 * S; ctx.beginPath(); ctx.ellipse(ox, oy + 0.6 * S, rp * 1.25, rp * 0.38, a, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = on ? RSK.copper : '#6a4a30'; ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.ellipse(ox, oy, rp * 1.25, rp * 0.38, a, 0, TAU); ctx.stroke();
-    }
-    if (on && fine) {
-      const arc = (x0, y0, x1, y1, seed) => {
-        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
-        ctx.beginPath(); ctx.moveTo(x0, y0);
-        for (let s = 1; s < 6; s++) { const f = s / 6, j = Math.sin(t * 47 + s * 3.7 + seed * 1.9) * 3 * S; ctx.lineTo(x0 + dx * f + nx * j, y0 + dy * f + ny * j); }
-        ctx.lineTo(x1, y1);
-        ctx.strokeStyle = A + '66'; ctx.lineWidth = 3 * S; ctx.stroke(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1 * S; ctx.stroke();
-      };
-      L.pylons.forEach(([x, y, z], i) => {
-        if (Math.sin(t * 7 + i * 2.1) <= 0.1) return;
-        const d = Math.hypot(x - vx, y - vy) || 1, [ax, ay] = P(x, y, z), [bx, by] = P(vx + (x - vx) / d * vr, vy + (y - vy) / d * vr, vz);
-        arc(ax, ay, bx, by, i);
-      });
-      (L.coils || []).forEach(([x, y, z], i) => {
-        if (Math.sin(t * 9 + i * 0.8) <= 0.55) return;
-        const [ax, ay] = P(x, y, z); ctx.strokeStyle = 'rgba(255,255,235,0.8)'; ctx.lineWidth = 1 * S;
-        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ox + (ax - ox) * 0.3, oy + (ay - oy) * 0.3); ctx.stroke();
-      });
-      (L.tanks || []).forEach(([x, y, z], k) => { for (let q = 0; q < 2; q++) { const f = (t * 0.5 + q / 2 + k * 0.4) % 1, [qx, qy] = P(x, y, z);
-        ctx.fillStyle = `rgba(230,240,255,${(0.3 * (1 - f)).toFixed(3)})`; ctx.beginPath(); ctx.arc(qx + Math.sin(q * 2 + t) * 2 * S, qy - f * 10 * S, (1.5 + f * 3) * S, 0, TAU); ctx.fill(); } });
-    }
-  }
-  // yard lamp
-  {
-    const [lx, ly] = P(...L.lamp);
-    if (on && dark > 0.3) { const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, 14 * S); g.addColorStop(0, `rgba(240,220,255,${(0.4 * dark).toFixed(3)})`); g.addColorStop(1, 'rgba(240,220,255,0)'); ctx.fillStyle = g; ctx.fillRect(lx - 14 * S, ly - 14 * S, 28 * S, 28 * S); }
-    ctx.fillStyle = on ? (dark > 0.3 ? '#fff0ff' : A) : RSK.dim; ctx.beginPath(); ctx.arc(lx, ly, 0.9 * S, 0, TAU); ctx.fill();
-  }
+  });
   if (L.plate) { const [qx, qy] = P(...L.plate); _rsPlate(qx, Math.min(qy, py + W - 5), mk, A, on); }
   ctx.restore();
   if (mk > 1) _rsSelection(e, px, py, W, A, t);
