@@ -1232,6 +1232,43 @@ const OcclusionFade = (() => {
   return { beginFrame, alphaFor, drawFaded, renderHidden, get xray() { return xray; } };
 })();
 
+// A town event's crowds, stalls and rides are drawn after every building
+// (seasonal_event_fx.js renderDay), so where a tall building's picture
+// reaches north over them it stood behind them (Pierce: people on Prism
+// Crest's glass and the Reserve Bank's roof; "some sort of mask needs to be
+// drawn on so that people and cars obscure behind them"). The entity pass
+// notes each building whose picture reaches north of its lot (note); after
+// the event, each one standing in front of something the event drew is
+// drawn again, cut to where those things stand (over), in the entity pass's
+// own order, so the building further south still ends up in front.
+const EventsBehind = (() => {
+  let list = [], seen = 0, fr = null;
+  function begin(fv) { list.length = 0; fr = fv; }
+  function note(e, x, y, ext, faded) { if (ext.t >= 1 && !faded) list.push(e, x, y); }
+  function over(rects) {
+    if (!rects || !rects.length || !list.length || !fr) return;
+    for (let i = 0; i < list.length; i += 3) {
+      const e = list[i], x = list[i + 1], y = list[i + 2], X = BuildingSpriteCache.extent(e);
+      const bx0 = x - X.l * TILE, bx1 = x + ((e.width || 1) + X.r) * TILE, by0 = y - X.t * TILE, by1 = y + TILE * 0.25;
+      let clip = null;
+      for (let k = 0; k < rects.length; k += 4) {
+        const rx = rects[k], ry = rects[k + 1], rw = rects[k + 2], rh = rects[k + 3];
+        if (ry + rh > by1 || rx > bx1 || rx + rw < bx0 || ry + rh < by0) continue;   // in front of it, or not under its picture
+        (clip || (clip = [])).push(rx, ry, rw, rh);
+      }
+      if (!clip) continue;
+      ctx.save();
+      ctx.beginPath();
+      for (let k = 0; k < clip.length; k += 4) ctx.rect(clip[k], clip[k + 1], clip[k + 2], clip[k + 3]);
+      ctx.clip();
+      if (fr.sprites) BuildingSpriteCache.draw(e, x, y, fr.t, fr.now, fr.lv, fr.m, fr.W, fr.H);
+      else renderEntityAt(e, x, y, fr.t);
+      ctx.restore();
+    }
+  }
+  return { begin, note, over };
+})();
+
 // ── Fixture sprite cache (zoomed out) ────────────────────────────────
 // The grid's small stand-still kit — poles, pylons, surge protectors,
 // substations and solar arrays — drawn from bitmaps once the camera is out
@@ -2688,6 +2725,7 @@ RenderSystem.render = function (t, inputState) {
       let _eligibleSeen = 0, _liveBuildingMs = 0;
       _outageMarked.length = 0;
       BuildingSpriteCache.beginFrame(_worldM);
+      if (typeof EventsBehind !== 'undefined') EventsBehind.begin({ sprites: _useSprites, t, now: _frameNow, lv: _gfxLv, m: _worldM, W: DW, H: DH });
       // Poles, pylons, protectors, substations and solar arrays from
       // bitmaps once zoomed out past their animated detail (FixtureCache).
       const _fixtures = FixtureCache.active();
@@ -2777,6 +2815,7 @@ RenderSystem.render = function (t, inputState) {
                 e.row + (e.height || 1) <= vrS || e.row >= vrE) continue;
             _eligibleSeen++;
             const _fa = _fadeOn ? OcclusionFade.alphaFor(e) : 1;
+            EventsBehind.note(e, x, y, _x, _fa < 0.999);
             if (_fa < 0.999) {
               OcclusionFade.drawFaded(e, x, y, _fa, _worldM, DW, DH, _useSprites
                 ? () => BuildingSpriteCache.draw(e, x, y, t, _frameNow, _gfxLv, _worldM, DW, DH)
@@ -2908,7 +2947,11 @@ RenderSystem.render = function (t, inputState) {
       // under the smog, the weather and the night.
       BuildingSnow.render(ctx, cStart, cEnd, rStart, rEnd);
       // 5c2b. A calendar event's bunting over the buildings taking part (seasonal_event_fx.js).
-      if (typeof SeasonalEventFx !== 'undefined') SeasonalEventFx.renderDay(ctx, t, cStart, cEnd, rStart, rEnd);
+      if (typeof SeasonalEventFx !== 'undefined') {
+        SeasonalEventFx.renderDay(ctx, t, cStart, cEnd, rStart, rEnd);
+        // ...and the buildings standing in front of its people and stalls back over them.
+        if (SeasonalEventFx.stood) EventsBehind.over(SeasonalEventFx.stood());
+      }
 
       // 5c3. Cloud shadows (cloud_shadows.js): the sky's shade across the
       // ground and everything standing on it.

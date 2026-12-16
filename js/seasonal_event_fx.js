@@ -131,11 +131,13 @@ const SeasonalEventFx = (() => {
   // ── Day pass ─────────────────────────────────────────────────────
   // Bunting for every festival, then the event's own dressing (DAY_FX).
   function renderDay(ctx, t, c0, c1, r0, r1) {
+    _stood = [];
     const fx = typeof SeasonalEvents !== 'undefined' && SeasonalEvents.fx();
     const tree = decoSeason() || (fx && fx.id === 'lights');
     const lead = fx && fx.id === 'spookynight' ? 0 : spookyLead();
     if (!fx && !tree && !lead) return;
     if (Camera.zoom < 0.35) return;                      // too small to read, too many to draw
+    _stood = [];
     ctx.save();
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';   // whatever the last layer left set
     if (fx) {
@@ -156,7 +158,12 @@ const SeasonalEventFx = (() => {
   // the rectangles it stood things in, and the wires are drawn again over
   // them, clipped to those rectangles so nothing else is drawn twice.
   let _underWires = null;
-  function standsUnderWires(x, y, w, h) { (_underWires || (_underWires = [])).push(x, y, w, h); }
+  function standsUnderWires(x, y, w, h) { (_underWires || (_underWires = [])).push(x, y, w, h); _stood.push(x, y, w, h); }
+  // Everything the event stood on the ground this frame (its people too):
+  // the buildings in front are drawn back over these (EventsBehind,
+  // render_main_loop.js), so a tower doesn't have fair-goers on its glass.
+  let _stood = [];
+  function stood() { return _stood; }
   function wiresBackOver(ctx, t) {
     const q = _underWires;
     _underWires = null;
@@ -991,6 +998,7 @@ const SeasonalEventFx = (() => {
 
   // A person from above-and-in-front: a shirt and a head. `s` is their height.
   function person(ctx, x, y, s, shirt, bob = 0) {
+    _stood.push(x - s * 0.35, y - s * 1.2 + bob, s * 0.7, s * 1.25);
     ctx.fillStyle = shirt;
     ctx.fillRect(x - s * 0.3, y - s * 0.75 + bob, s * 0.6, s * 0.62);
     ctx.fillStyle = '#e6c29c';
@@ -2016,5 +2024,5 @@ const SeasonalEventFx = (() => {
     },
   };
 
-  return { renderDay, renderNight };
+  return { renderDay, renderNight, stood };
 })();
