@@ -2815,7 +2815,7 @@ RenderSystem.render = function (t, inputState) {
                 e.row + (e.height || 1) <= vrS || e.row >= vrE) continue;
             _eligibleSeen++;
             const _fa = _fadeOn ? OcclusionFade.alphaFor(e) : 1;
-            EventsBehind.note(e, x, y, _x, _fa < 0.999);
+            EventsBehind.note(e, x, y, BuildingSpriteCache.extent(e), _fa < 0.999);
             if (_fa < 0.999) {
               OcclusionFade.drawFaded(e, x, y, _fa, _worldM, DW, DH, _useSprites
                 ? () => BuildingSpriteCache.draw(e, x, y, t, _frameNow, _gfxLv, _worldM, DW, DH)
