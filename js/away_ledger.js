@@ -82,6 +82,7 @@ const AwayLedger = (() => {
     add('OilSystem', 'getTotalFuelBurned', 'loadTotalFuelBurned');
     add('OilSystem', 'getTotalLpg', 'loadTotalLpg');
     add('HydroSystem', 'getTotalWaterExtracted', 'loadTotalWater');
+    add('HydroSystem', 'getWaterSinceMk3', 'loadWaterSinceMk3');
     return out;
   }
 

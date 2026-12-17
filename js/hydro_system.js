@@ -4,7 +4,11 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 const HydroSystem = (() => {
+  // Water pumped: units buildings have drawn off pipe networks (game_loop
+  // adds PowerNetwork.waterDrawnRate() each tick). It was saved but never
+  // counted. The part pumped since Research MK3 is the Cooling Tower's goal.
   let totalWaterExtracted = 0;
+  let waterSinceMk3 = 0;
 
   // Aquifer quality tiers
   const AQUIFER_TIERS = [
@@ -99,6 +103,13 @@ const HydroSystem = (() => {
     generatorInputPort(gen) { return []; },
     getTotalWaterExtracted() { return totalWaterExtracted; },
     loadTotalWater(v)        { if (v !== undefined) totalWaterExtracted = v; },
+    addPumped(u) {
+      if (!(u > 0)) return;
+      totalWaterExtracted += u;
+      if (typeof Progression !== 'undefined' && Progression.isUnlocked(T.RESEARCH3)) waterSinceMk3 += u;
+    },
+    getWaterSinceMk3()    { return waterSinceMk3; },
+    loadWaterSinceMk3(v)  { waterSinceMk3 = +v || 0; },
   };
 })();
 

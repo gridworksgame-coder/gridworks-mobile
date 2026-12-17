@@ -518,8 +518,15 @@ const Progression = (() => {
       id:    T.COOLINGTOWER,
       tier:  3,
       label: 'Cooling Tower',
-      check: () => Progression.isUnlocked(T.RESEARCH3) && EntityRegistry.getByType(T.NUCLEARREACTOR).size > 0,
-      hint:  'Research MK3 unlocked · Place a Nuclear Reactor',
+      // Before the reactor, not after it (Pierce, 2026-12-17): half the
+      // reactor's 800 rods, and water flowing in pipes, which is what the
+      // tower runs on. An uncooled reactor goes critical in about a minute,
+      // so the tower must never come after one can run.
+      requires: { label: 'Research MK3', met: () => Progression.isUnlocked(T.RESEARCH3) },
+      goals: [
+        { verb: 'Produce', what: 'uranium fuel rods', target: 400, get: () => (typeof FuelPlantSystem !== 'undefined') ? FuelPlantSystem.getTotalRods() : 0 },
+        { verb: 'Pump', what: 'units of water through pipes', target: 5000, get: () => (typeof HydroSystem !== 'undefined' && HydroSystem.getWaterSinceMk3) ? HydroSystem.getWaterSinceMk3() : 0 },
+      ],
     },
     {
       id:    T.STEAMTURBINE,
@@ -1948,7 +1955,6 @@ const Progression = (() => {
       if (type === T.SCRUBBER)       return (hasResearch2Placed() ? 0.5 : 0) + 0.5 * Math.min(1, (typeof PollutionSystem !== 'undefined' ? PollutionSystem.taxPaid() : 0) / SCRUBBER_TAX);
       if (type === T.CARBONCAPTURE)  return (hasResearch3Placed() ? 0.5 : 0) + 0.5 * Math.min(1, carbonTaxSinceMk3() / CARBON_CAPTURE_TAX);
       if (type === T.NUCLEARREACTOR)  return Math.min(1, (typeof FuelPlantSystem !== 'undefined' ? FuelPlantSystem.getTotalRods() : 0) / 800);
-      if (type === T.COOLINGTOWER)    return EntityRegistry.getByType(T.NUCLEARREACTOR).size > 0 ? 1 : 0;
       if (type === T.MK4RESEARCH) {
         if (!Progression.isUnlocked(T.RESEARCH3)) return 0;
         if (hasSixTurbinesRunning()) return 1;

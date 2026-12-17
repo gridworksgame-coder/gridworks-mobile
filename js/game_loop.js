@@ -129,6 +129,7 @@ const GameLoop = (() => {
       PerfMonitor.record('PowerNetwork.tick', performance.now() - _pnT0);
       const _pipeT0 = performance.now();
       _sys('PowerNetwork.updatePipeConnectivity', () => PowerNetwork.updatePipeConnectivity());
+      if (PowerNetwork.waterDrawnRate) HydroSystem.addPumped(PowerNetwork.waterDrawnRate() * simDt);
       PerfMonitor.record('PN: updatePipeConnectivity', performance.now() - _pipeT0);
       // Straight after the power pass, while every e.powered is current.
       _sys('OutageWatch', () => OutageWatch.tick(simDt));

@@ -1501,6 +1501,7 @@ const SaveSystem = (() => {
         totalLpgFlared:       OilSystem.getTotalLpgFlared(),
         oilDepositExhausted:  OilSystem.hasExhaustedDeposit(),
         totalWaterExtracted:  HydroSystem.getTotalWaterExtracted(),
+        waterSinceMk3:        HydroSystem.getWaterSinceMk3(),
         zones:                ZoneSystem.serialise(),
         totalWasteProcessed:  WasteSystem.getTotalProcessed(),
         wasteSpawned: {
@@ -1989,6 +1990,7 @@ const SaveSystem = (() => {
       OilSystem.loadTotalLpgFlared(data.progression.totalLpgFlared || 0);
       OilSystem.loadDepositExhausted(data.progression.oilDepositExhausted);
       HydroSystem.loadTotalWater(data.progression.totalWaterExtracted);
+      HydroSystem.loadWaterSinceMk3(data.progression.waterSinceMk3 || 0);
       if (data.progression.totalBiofuelCollected) BiofuelSystem.loadTotalCollected(data.progression.totalBiofuelCollected);
       // Saves from before the Biofuel Harvester have no hand-chopped count:
       // they start from everything collected (mostly chopped by hand anyway).

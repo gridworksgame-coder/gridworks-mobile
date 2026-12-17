@@ -297,9 +297,14 @@ const PowerNetwork = (() => {
     return true;
   }
 
+  // Units/s of water buildings are drawing off pipe networks right now (the
+  // last updatePipeConnectivity's hand-out). game_loop adds it up into
+  // HydroSystem's water pumped, which the Cooling Tower unlock reads.
+  let _waterDrawnRate = 0;
   // Hydro pipe network connectivity — separate from wire network
   // Pipes are powered if connected to a powered water extractor
   function updatePipeConnectivity() {
+    _waterDrawnRate = 0;
     const PIPE_NBRS = new Set([T.PIPE, T.WATEREXTRACTOR, T.HYDROGENERATOR, T.COALGENERATOR]);
     // Clear all pipe powered state and coal gen water state first
     for (const t of [T.PIPE, T.UNDERGNDPIPE]) for (const e of EntityRegistry.getByType(t)) { e.powered = false; e._waterTankSrc = null; e._waterFlow = undefined; e._waterNet = null; }
@@ -515,6 +520,7 @@ const PowerNetwork = (() => {
         g.e._waterShort = true;
       }
     }
+    for (const d of compDrawn) _waterDrawnRate += d || 0;
     // Tanks pay only for the water extractors on the same run couldn't cover.
     for (let cid = 0; cid < compTanks.length; cid++) {
       if (!compTanks[cid].length) continue;
@@ -1878,6 +1884,7 @@ const PowerNetwork = (() => {
     // if something mutates conduction without going through those paths.
     invalidateComponents,
     updatePipeConnectivity,
+    waterDrawnRate: () => _waterDrawnRate,
     setWireHops(v) { MAX_WIRE_HOPS = v; },
     isRangeAnchor,
     wirePassesPole,

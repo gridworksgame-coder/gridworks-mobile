@@ -446,12 +446,10 @@ const InspectionPanel = (() => {
         {
           type: T.COOLINGTOWER,
           name: 'Cooling Tower',
-          desc: 'Vents reactor waste heat. Unlocks after placing a Nuclear Reactor (Research MK3 required).',
+          // Requirement and progress come from its goals in progression.js.
+          desc: 'Vents reactor waste heat. Build it before the reactor: an uncooled reactor goes critical.',
           cost: 0,
-          getProgress() {
-            if (!Progression.isUnlocked(T.RESEARCH3)) return { current: 0, target: 1, unit: 'Research MK3 needed' };
-            return { current: EntityRegistry.getByType(T.NUCLEARREACTOR).size > 0 ? 1 : 0, target: 1, unit: 'Nuclear Reactor placed' };
-          },
+          getProgress: () => Progression.goalProgress(T.COOLINGTOWER),
         },
         {
           type: T.STEAMTURBINE,
