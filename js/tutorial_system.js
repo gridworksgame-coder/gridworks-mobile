@@ -215,8 +215,8 @@ const TutorialSystem = (() => {
       trigger: () => typeof Seasons !== 'undefined' && Seasons.enabled() && _isSeqDone(SEQUENCES[0]),
       steps: [
         {
-          text: "Four seasons of 14 days each. Summer brings more sun and heat waves; winter less sun, more heating demand and blizzards.\n\nSeasonal town events pay a bonus if you keep the pledged buildings lit.",
-          more: "The year runs Spring, Summer, Autumn, Winter, 14 days each; the clock shows the season.\n\nSUMMER: about 2 more hours of sun, but more cooling demand and heat waves.\nWINTER: about 2 hours less sun, more heating demand, snow instead of rain and blizzards instead of rainstorms.\n\nEach season brings town events: keep the pledged buildings lit for a bonus.",
+          text: "Four seasons, 14 days each unless you changed it in World Settings. Summer brings more sun and heat waves; winter less sun, more heating demand and blizzards.\n\nSeasonal town events pay a bonus if you keep the pledged buildings lit.",
+          more: "The year runs Spring, Summer, Autumn, Winter (14 days each in a standard year); the clock shows the season and its day.\n\nSUMMER: about 2 more hours of sun, but more cooling demand and heat waves.\nWINTER: about 2 hours less sun, more heating demand, snow instead of rain and blizzards instead of rainstorms.\n\nEach season brings town events: keep the pledged buildings lit for a bonus.",
           manual: true,
           highlightDom: ['clock'],
         },

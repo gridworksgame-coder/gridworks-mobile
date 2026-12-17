@@ -58,7 +58,7 @@ const SeasonalEventFx = (() => {
   const DECO_FROM = 3, DECO_TO = 13;
   function decoSeason() {
     if (typeof Seasons === 'undefined' || !Seasons.enabled() || Seasons.index() !== 3) return false;
-    const d = Seasons.dayOfSeason();
+    const d = Math.floor(Seasons.dayOfSeasonStd());   // on the 14-day scale
     return d >= DECO_FROM && d <= DECO_TO;
   }
   // Who decorates: every home and every shop. Rebuilt once a second.
@@ -820,7 +820,7 @@ const SeasonalEventFx = (() => {
     // it a few days in, everybody on the night. It grows through the day,
     // not at midnight, so houses light up one by one rather than an eighth
     // of the town at once in the middle of the night.
-    const day = Seasons.dayOfSeasonExact();
+    const day = Seasons.dayOfSeasonStd();
     const share = festival ? 1 : Math.max(0.35, Math.min(0.85, 0.35 + (day - DECO_FROM) * 0.125));
     // Close in, every bulb; further out, one glow per building. Cross-faded
     // over a band of zoom rather than swapped at one.
@@ -1432,7 +1432,7 @@ const SeasonalEventFx = (() => {
   function holidayDay(ctx, t, c0, c1, r0, r1, festival) {
     if (Camera.zoom < 0.6) return;
     refreshDeco();
-    const day = Seasons.dayOfSeasonExact();
+    const day = Seasons.dayOfSeasonStd();
     const share = festival ? 1 : Math.max(0.35, Math.min(0.85, 0.35 + (day - DECO_FROM) * 0.125));
     let n = 0;
     for (const e of decorated) {

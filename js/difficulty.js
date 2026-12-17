@@ -49,6 +49,7 @@ const Difficulty = (() => {
   ];
 
   const NUKE_TIMER = { min: 0.25, max: 3, step: 0.05 };
+  const SEASON_LEN = { min: 3, max: 30, step: 1 };
 
   const PRESETS = {
     easy:   { label: 'Easy',   buildCost: 0.75, upkeep: 0.75, deposits: 1.5,  income: 1.15, funds: 2 },
@@ -57,7 +58,9 @@ const Difficulty = (() => {
   };
 
   // seasons: the four-season year (daynight.js, Seasons). On unless a world says otherwise, so saves from before the setting get it.
-  const _defaults = () => ({ preset: 'normal', values: _presetValues('normal'), permadeath: false, nukeTimer: 1, seasons: true });
+  // startSeason: the season a new world's first year opens in, 0 spring .. 3 winter (Seasons.INFO order).
+  // seasonDays: days in each season, SEASON_LEN.min..max (14 = the standard year).
+  const _defaults = () => ({ preset: 'normal', values: _presetValues('normal'), permadeath: false, nukeTimer: 1, seasons: true, startSeason: 0, seasonDays: 14 });
   function _presetValues(p) {
     const src = PRESETS[p] || PRESETS.normal, out = {};
     for (const s of SLIDERS) out[s.key] = src[s.key];
@@ -103,6 +106,8 @@ const Difficulty = (() => {
       next.permadeath = !!cfg.permadeath;
       next.nukeTimer  = _clamp(NUKE_TIMER, cfg.nukeTimer ?? 1);
       next.seasons    = cfg.seasons !== false;
+      next.startSeason = [1, 2, 3].includes(+cfg.startSeason) ? +cfg.startSeason : 0;
+      next.seasonDays = Math.round(_clamp(SEASON_LEN, cfg.seasonDays ?? 14));
     }
     state = next;
     apply();
@@ -118,6 +123,8 @@ const Difficulty = (() => {
       permadeath: state.permadeath,
       nukeTimer: state.nukeTimer,
       seasons: state.seasons,
+      startSeason: state.startSeason,
+      seasonDays: state.seasonDays,
       worldSize: typeof WORLD_SIZE !== 'undefined' ? WORLD_SIZE : 'normal',
     };
   }
@@ -138,12 +145,14 @@ const Difficulty = (() => {
   }
 
   return {
-    SLIDERS, PRESETS, BASE_FUNDS, NUKE_TIMER, badges,
+    SLIDERS, PRESETS, BASE_FUNDS, NUKE_TIMER, SEASON_LEN, badges,
     set, load, apply, serialise, label,
     presetValues: _presetValues,
-    get: () => ({ preset: state.preset, values: { ...state.values }, permadeath: state.permadeath, nukeTimer: state.nukeTimer, seasons: state.seasons }),
+    get: () => ({ preset: state.preset, values: { ...state.values }, permadeath: state.permadeath, nukeTimer: state.nukeTimer, seasons: state.seasons, startSeason: state.startSeason, seasonDays: state.seasonDays }),
     permadeath: () => state.permadeath,
     seasons: () => state.seasons !== false,
+    startSeason: () => state.startSeason || 0,
+    seasonDays: () => state.seasonDays || 14,
     // Multipliers read by the systems.
     price:        (n) => Math.round(n * state.values.buildCost),
     incomeMult:   () => state.values.income,

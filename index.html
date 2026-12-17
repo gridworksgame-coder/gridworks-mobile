@@ -960,6 +960,8 @@
   .cn-perma-label { color: #ff8a70; }
   .cn-perma-note { font: 10.5px/1.5 'JetBrains Mono', monospace; color: var(--text-dim); margin-top: 4px; }
   .cn-perma-note b { color: #ff8a70; }
+  /* The year's opening season and length: only with seasons on. */
+  #world-settings-modal.no-seasons .cn-start-season { display: none; }
   #world-settings-modal.perma .cn-perma-note { color: #ffc8b8; }
   @media (max-width: 520px) { .cn-diff-row .options-label { min-width: 0; white-space: normal; } }
   .cn-required { margin-top: 8px; font-size: 11px; text-align: center; color: var(--text-dim); letter-spacing: 0.04em; }
@@ -6640,7 +6642,25 @@ window.addEventListener('pointerdown', e => {
           <span class="opt-toggle-slider"></span>
         </label>
       </div>
-      <div class="cn-diff-hint">A 56-day year of four 14-day seasons, starting in spring. Summer brings longer days for solar and more cooling demand; winter brings shorter days, more heating demand, frost and cold snaps. Off keeps every day the same.</div>
+      <div class="cn-diff-hint">A year of four seasons. Summer brings longer days for solar and more cooling demand; winter brings shorter days, more heating demand, frost and cold snaps. Off keeps every day the same.</div>
+      <div class="cn-start-season">
+        <div class="options-row" style="margin-top:10px;">
+          <label class="options-label" for="cn-season-len">Season Length</label>
+          <div class="options-slider-wrap">
+            <input type="range" class="options-slider" id="cn-season-len" min="3" max="30" step="1">
+            <span class="options-val" id="cn-season-len-val"></span>
+          </div>
+        </div>
+        <div class="cn-diff-hint" id="cn-season-len-desc"></div>
+        <div class="pause-section-label" style="margin-top:10px;">Starting Season</div>
+        <div class="opt-seg cn-seg" id="cn-start-season-seg">
+          <button type="button" data-season="0">🌱 Spring</button>
+          <button type="button" data-season="1">☀ Summer</button>
+          <button type="button" data-season="2">🍂 Autumn</button>
+          <button type="button" data-season="3">❄ Winter</button>
+        </div>
+        <div class="cn-diff-hint" id="cn-start-season-desc"></div>
+      </div>
     </div>
     <div class="pause-section">
       <div class="options-row">

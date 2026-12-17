@@ -1589,6 +1589,14 @@ const MenuSystem = (() => {
   const CN_SETUP_KEY = 'gw_last_setup';
   let cnSize = 'normal', cnDiff = Difficulty.get(), cnSetupBuilt = false;
   let cnNuke = 1;   // Nuclear Meltdown Timer scale
+  let cnStartSeason = 0;   // season the first year opens in, 0 spring .. 3 winter
+  let cnSeasonDays = 14;   // days in each season (Difficulty.SEASON_LEN)
+  const CN_SEASON_DESC = [
+    'The year opens on the first day of spring: mild weather to get the grid going.',
+    'Opens at the start of summer: long days for solar, and cooling demand building towards midsummer heatwaves.',
+    'Opens at the start of autumn: the days are drawing in, and winter comes next.',
+    'Opens at the start of winter: short days for solar, heating demand, frost and snow from the outset.',
+  ];
   // Sliders where a higher number makes the game harder (tinted warm);
   // the rest are tinted green when raised.
   const CN_HARDER_UP = new Set(['buildCost', 'upkeep']);
@@ -1650,6 +1658,17 @@ const MenuSystem = (() => {
       document.getElementById('world-settings-modal').classList.toggle('perma', e.target.checked);
       refreshSetupPickers();
     });
+    document.getElementById('cn-seasons')?.addEventListener('change', () => { SFX.click(); refreshSetupPickers(); });
+    const sl = document.getElementById('cn-season-len');
+    if (sl) {
+      sl.min = Difficulty.SEASON_LEN.min; sl.max = Difficulty.SEASON_LEN.max; sl.step = Difficulty.SEASON_LEN.step;
+      sl.addEventListener('input', e => { cnSeasonDays = parseInt(e.target.value, 10) || 14; refreshSetupPickers(); });
+    }
+    document.getElementById('cn-start-season-seg')?.addEventListener('click', e => {
+      const b = e.target.closest('button[data-season]');
+      if (!b) return;
+      SFX.click(); cnStartSeason = +b.dataset.season || 0; refreshSetupPickers();
+    });
     document.getElementById('cn-world-btn').addEventListener('click', () => { SFX.click(); showWorldSettings(); });
     document.getElementById('ws-close').addEventListener('click', () => { SFX.click(); hideWorldSettings(); });
   }
@@ -1661,6 +1680,22 @@ const MenuSystem = (() => {
     document.querySelectorAll('#cn-size-seg button').forEach(b => b.classList.toggle('active', b.dataset.size === cnSize));
     document.getElementById('cn-size-desc').textContent = (WORLD_SIZES[cnSize] || WORLD_SIZES.normal).desc;
     document.querySelectorAll('#cn-diff-seg button').forEach(b => b.classList.toggle('active', b.dataset.preset === cnDiff.preset));
+    const seasonsOn = document.getElementById('cn-seasons')?.checked !== false;
+    document.getElementById('world-settings-modal').classList.toggle('no-seasons', !seasonsOn);
+    document.querySelectorAll('#cn-start-season-seg button').forEach(b => b.classList.toggle('active', +b.dataset.season === cnStartSeason));
+    const ssDesc = document.getElementById('cn-start-season-desc');
+    if (ssDesc) ssDesc.textContent = CN_SEASON_DESC[cnStartSeason] || CN_SEASON_DESC[0];
+    const slIn = document.getElementById('cn-season-len');
+    if (slIn && parseInt(slIn.value, 10) !== cnSeasonDays) slIn.value = cnSeasonDays;
+    const slOut = document.getElementById('cn-season-len-val');
+    if (slOut) slOut.textContent = `${cnSeasonDays} days`;
+    const slDesc = document.getElementById('cn-season-len-desc');
+    if (slDesc) {
+      // A game day is DayNight.secondsPerGameHour() * 24 real seconds at normal speed.
+      const dayS = typeof DayNight !== 'undefined' && DayNight.secondsPerGameHour ? DayNight.secondsPerGameHour() * 24 : 1200;
+      const yearH = cnSeasonDays * 4 * dayS / 3600;
+      slDesc.textContent = `Days in each season: a ${cnSeasonDays * 4}-day year, about ${yearH < 10 ? yearH.toFixed(1) : Math.round(yearH)} real hours at normal speed. Standard is 14.`;
+    }
     for (const sl of Difficulty.SLIDERS) {
       const v = cnDiff.values[sl.key];
       const input = document.getElementById(`cn-diff-${sl.key}`);
@@ -1694,6 +1729,7 @@ const MenuSystem = (() => {
     if (sum) {
       const perma = document.getElementById('cn-permadeath')?.checked;
       sum.innerHTML = `${(WORLD_SIZES[cnSize] || WORLD_SIZES.normal).label} map · ${Difficulty.label(cnDiff)}`
+        + (seasonsOn ? (cnStartSeason ? ` · starts in ${['spring', 'summer', 'autumn', 'winter'][cnStartSeason]}` : '') + (cnSeasonDays !== 14 ? ` · ${cnSeasonDays}-day seasons` : '') : ' · no seasons')
         + (perma ? ' · <span class="perma">☠ Permadeath</span>' : '');
     }
   }
@@ -1703,10 +1739,15 @@ const MenuSystem = (() => {
     cnSize = 'normal';
     cnDiff = { preset: 'normal', values: Difficulty.presetValues('normal') };
     cnNuke = 1;
+    cnStartSeason = 0;
+    cnSeasonDays = 14;
     try {
       const last = JSON.parse(localStorage.getItem(CN_SETUP_KEY) || 'null');
       if (last) {
         if (WORLD_SIZES[last.size]) cnSize = last.size;
+        if ([1, 2, 3].includes(+last.startSeason)) cnStartSeason = +last.startSeason;
+        const sd = Math.round(Number(last.seasonDays));
+        if (Number.isFinite(sd)) cnSeasonDays = Math.min(Difficulty.SEASON_LEN.max, Math.max(Difficulty.SEASON_LEN.min, sd));
         const nv = Number(last.nukeTimer);
         if (Number.isFinite(nv)) cnNuke = Math.min(Difficulty.NUKE_TIMER.max, Math.max(Difficulty.NUKE_TIMER.min, nv));
         if (last.diff && last.diff.values) {
@@ -1888,8 +1929,8 @@ const MenuSystem = (() => {
     const permadeath = !!document.getElementById('cn-permadeath')?.checked;
     sessionStorage.setItem('gw_world_size', cnSize);
     const seasons = document.getElementById('cn-seasons')?.checked !== false;
-    sessionStorage.setItem('pending_difficulty', JSON.stringify({ preset: cnDiff.preset, values: cnDiff.values, permadeath, nukeTimer: cnNuke, seasons }));
-    try { localStorage.setItem(CN_SETUP_KEY, JSON.stringify({ size: cnSize, diff: { preset: cnDiff.preset, values: cnDiff.values }, nukeTimer: cnNuke })); } catch (_e) {}
+    sessionStorage.setItem('pending_difficulty', JSON.stringify({ preset: cnDiff.preset, values: cnDiff.values, permadeath, nukeTimer: cnNuke, seasons, startSeason: seasons ? cnStartSeason : 0, seasonDays: cnSeasonDays }));
+    try { localStorage.setItem(CN_SETUP_KEY, JSON.stringify({ size: cnSize, diff: { preset: cnDiff.preset, values: cnDiff.values }, nukeTimer: cnNuke, startSeason: cnStartSeason, seasonDays: cnSeasonDays })); } catch (_e) {}
     hideCityNamingModal();
     sessionStorage.setItem('autostart_newgame', '1');
     if (LS()) LS().reload(city ? `Founding ${city}` : 'Founding a new city'); else location.reload();

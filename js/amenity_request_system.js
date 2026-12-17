@@ -12,6 +12,8 @@ const AmenityRequestSystem = (() => {
   let lastRequestFiredAt = 0;  // elapsed seconds since last amenity request fired
   let nextGap = 0;              // how long after it the next may fire (rolled each time)
   let lastType = null;          // what the last request asked for
+  let lastRun = 0;              // how many asks in a row were lastType
+  const MAX_RUN = 2;
   let elapsedTime = 0;          // total elapsed game time
   let totalFulfilled = 0;       // total amenity requests fulfilled
 
@@ -51,9 +53,16 @@ const AmenityRequestSystem = (() => {
     const isComInd = entity && (entity.type === T.COMMERCIAL || entity.isIndustrial || entity.type === T.INDUSTRIAL);
     const available = REQUESTABLE.filter(t => Progression.isUnlocked(t) && !hasNearby(t, entity));
     if (!available.length) return null;
-    // Commercial/industrial buildings request cameras much more often;
-    // residential keeps the original 2x camera weighting.
-    const cameraWeight = isComInd ? 6 : 2;
+    // Commercial/industrial buildings lean towards cameras, houses are even.
+    // It was 6x / 2x: two asks in three were cameras, often ten or more in a
+    // row, so the city seemed to want nothing else (Pierce, 2026-12-17).
+    const cameraWeight = isComInd ? 2 : 1;
+    // Never more than MAX_RUN asks for the same thing in a row while this
+    // building could ask for something else.
+    if (available.length > 1 && lastRun >= MAX_RUN) {
+      const other = available.filter(t => t !== lastType);
+      if (other.length) available.splice(0, available.length, ...other);
+    }
     let total = 0;
     const w = available.map(t => {
       let x = t === T.CAMERA ? cameraWeight : 1;
@@ -144,6 +153,7 @@ const AmenityRequestSystem = (() => {
     if (!reqType) { settle(e); return false; }
     e._amenityRequested = true;
     e._amenityType = reqType;
+    lastRun = reqType === lastType ? lastRun + 1 : 1;
     lastType = reqType;
     {
       requests.push({

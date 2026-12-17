@@ -2525,15 +2525,35 @@ function renderHVLines(t, cStart, cEnd, rStart, rEnd) {
 // a built span. The nearest (the link it is sure to make) solid, the
 // rest faint. A pylon with none in reach says it starts a
 // line of its own.
+// How much snow lies on the ground, 0..1 (0 without FrostSystem).
+function placementSnow() {
+  return typeof FrostSystem !== 'undefined' && FrostSystem.snowCover ? Math.min(1, FrostSystem.snowCover()) : 0;
+}
+// Pale-blue placement rings and zones vanish on snow (Pierce, 2026-12-17:
+// "not easy to see during winter"). Call with the ring's path set, before
+// its dashed stroke: a dark band under the line and a deeper blue tint
+// inside, both fading in with the snow, so the summer look is unchanged.
+function placementSnowBacking(lw, fill = true) {
+  const s = placementSnow();
+  if (s < 0.05) return;
+  ctx.save();
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  if (fill) { ctx.fillStyle = `rgba(20,90,170,${0.10 * s})`; ctx.fill(); }
+  ctx.strokeStyle = `rgba(6,26,48,${0.6 * s})`; ctx.lineWidth = lw * 2.8; ctx.stroke();
+  ctx.restore();
+}
 function renderLinePlacement(type, col, row, t) {
   if (typeof PowerNetwork === 'undefined' || !PowerNetwork.linePreview) return;
   const P = PowerNetwork.linePreview(type, col, row), g = P.ghost;
   if (!g) return;
   const cx = (col + g.width / 2) * TILE, cy = (row + g.height / 2) * TILE, z = Camera.zoom;
+  const snow = placementSnow();
   ctx.save();
   ctx.lineWidth = 1.5 / z; ctx.setLineDash([8 / z, 7 / z]); ctx.lineDashOffset = -t * 12 / z;
-  ctx.strokeStyle = 'rgba(127,208,255,0.55)';
-  ctx.beginPath(); ctx.arc(cx, cy, P.span * TILE, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = `rgba(127,208,255,${0.55 + 0.4 * snow})`;
+  ctx.beginPath(); ctx.arc(cx, cy, P.span * TILE, 0, Math.PI * 2);
+  placementSnowBacking(1.5 / z);
+  ctx.stroke();
   ctx.fillStyle = 'rgba(127,208,255,0.04)'; ctx.fill();
   ctx.setLineDash([]); ctx.lineCap = 'round';
   const TA = towerTips(g), gx = cx, gy = (row + g.height) * TILE;

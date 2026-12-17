@@ -966,7 +966,7 @@ const EventSystem = (() => {
     { id: 'dust',     minWs: 0,    cooldown: 900 * FREQ_SCALE,
       when: () => {
         if (typeof Seasons === 'undefined' || !Seasons.enabled()) return true;
-        const i = Seasons.index(), d = Seasons.dayOfSeasonExact();
+        const i = Seasons.index(), d = Seasons.dayOfSeasonStd();   // 14-day scale
         return (i === 1 && d >= 6) || (i === 2 && d < 6);
       } },
     // Spring and autumn mornings, rolling in around dawn (seasons off: any morning).
@@ -990,7 +990,7 @@ const EventSystem = (() => {
       when: () => {
         if (typeof Seasons === 'undefined' || !Seasons.enabled()) return true;
         if (_rainHeld()) return true;
-        const i = Seasons.index(), d = Seasons.dayOfSeasonExact();
+        const i = Seasons.index(), d = Seasons.dayOfSeasonStd();   // 14-day scale
         return (i === 1 && d >= 4) || (i === 2 && d < 5);
       } },
   ];

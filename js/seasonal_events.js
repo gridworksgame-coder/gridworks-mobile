@@ -213,7 +213,10 @@ const SeasonalEvents = (() => {
     picks.sort(() => Math.random() - 0.5);
     lastYear[idx] = picks.map(e => e.id);
     schedule = picks.map((e, i) => {
-      const [a, b] = BANDS[i];
+      // BANDS are days of a 14-day season: scaled to this world's length
+      // (World Settings), each kept inside the season.
+      const S = Seasons.SEASON_DAYS, k = S / Seasons.BASE_SEASON_DAYS;
+      const a = Math.min(S - 1, Math.floor(BANDS[i][0] * k)), b = Math.max(a, Math.min(S - 1, Math.floor(BANDS[i][1] * k)));
       const day = startDay + a + Math.floor(Math.random() * (b - a + 1));
       const at  = (day + e.start / 24) * dayLen();
       return { id: e.id, at, end: at + e.hours * DayNight.secondsPerGameHour(), phase: 'pending' };

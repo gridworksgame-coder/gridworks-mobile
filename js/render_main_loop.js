@@ -3632,6 +3632,9 @@ function _drawRodZone(fp, range, t, placed) {
   ctx.closePath();
   ctx.fillStyle = `rgba(120,200,255,${0.06 + pulse * 0.04})`;
   ctx.fill();
+  // On snow: dark band under the dashes, deeper tint (render_grid_electric.js).
+  if (typeof placementSnowBacking === 'function') placementSnowBacking(2 / Camera.zoom);
+  const _snow = typeof placementSnow === 'function' ? placementSnow() : 0;
   ctx.strokeStyle = `rgba(160,215,255,${0.55 + pulse * 0.35})`;
   ctx.lineWidth   = 2 / Camera.zoom;
   ctx.setLineDash([8 / Camera.zoom, 6 / Camera.zoom]);
@@ -3645,19 +3648,29 @@ function _drawRodZone(fp, range, t, placed) {
     seen.add(e);
     if (LightningDamageSystem.edgeDist(fp, e) > range) continue;
     covered++;
-    ctx.globalAlpha = 0.5 + pulse * 0.3;
+    const _bx = e.col * TILE + 1, _by = e.row * TILE + 1, _bw = (e.width || 1) * TILE - 2, _bh = (e.height || 1) * TILE - 2;
+    if (_snow >= 0.05) {
+      ctx.globalAlpha = 0.6 * _snow;
+      ctx.strokeStyle = '#061a30';
+      ctx.lineWidth   = 4 / Camera.zoom;
+      ctx.strokeRect(_bx, _by, _bw, _bh);
+    }
+    ctx.globalAlpha = 0.5 + pulse * 0.3 + 0.2 * _snow;
     ctx.strokeStyle = '#a0d8ff';
     ctx.lineWidth   = 1.5 / Camera.zoom;
-    ctx.strokeRect(e.col * TILE + 1, e.row * TILE + 1,
-                   (e.width || 1) * TILE - 2, (e.height || 1) * TILE - 2);
+    ctx.strokeRect(_bx, _by, _bw, _bh);
   }
 
   ctx.globalAlpha = 0.85;
   ctx.fillStyle = '#a0d8ff';
   ctx.font      = `${Math.round(10 / Camera.zoom)}px Courier New`;
   ctx.textAlign = 'center';
-  ctx.fillText(`${range} tile protection · ${covered} ${placed ? 'covered' : 'would be covered'}`,
-               (x0 + x1) / 2, y1 + 12 / Camera.zoom);
+  const _cap = `${range} tile protection · ${covered} ${placed ? 'covered' : 'would be covered'}`;
+  if (_snow >= 0.05) {
+    ctx.strokeStyle = `rgba(6,26,48,${0.8 * _snow})`; ctx.lineWidth = 3 / Camera.zoom; ctx.lineJoin = 'round';
+    ctx.strokeText(_cap, (x0 + x1) / 2, y1 + 12 / Camera.zoom);
+  }
+  ctx.fillText(_cap, (x0 + x1) / 2, y1 + 12 / Camera.zoom);
   ctx.textAlign = 'left';
   ctx.restore();
 }
