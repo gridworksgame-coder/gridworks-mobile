@@ -477,10 +477,26 @@ const AutoHaulSystem = (() => {
     const byRoad = (k) => !!kinds[k];
     const roomOf = (v, k, meta) => C.vessels[kinds[k].phase].room(v, k, meta || null);
     const stop   = (e) => ({ kind: 'source', sourceType: e.type, col: e.col, row: e.row });
+    // What this Hauler will carry: the panel's Will Haul list, or with
+    // nothing on it (Auto) anything some building or flagged storage needs.
+    const allowed = (k) => !trk._haulKinds || !trk._haulKinds.length || trk._haulKinds.includes(k);
     const dests = [];
     for (const ph of ['solid', 'liquid', 'gas'])
       for (const v of EntityRegistry.getByType(C.vessels[ph].type()))
-        if (v._truckSupply && byRoad(v._truckSupply)) dests.push(v);
+        if (v._truckSupply && byRoad(v._truckSupply) && allowed(v._truckSupply)) dests.push({ e: v, k: v._truckSupply, vessel: true });
+    // Buildings short of something they take straight off a truck
+    // (HaulerConsumers), less the ones another Hauler is already bringing it to.
+    const coming = new Set();
+    for (const o of EntityRegistry.getByType(T.TRUCK))
+      if (o !== trk && o._hauler && o._autoHaulEnabled && o._haulerLeg && o._haulerLeg.dest) coming.add(o._haulerLeg.dest);
+    for (const k of HaulerConsumers.kinds()) {
+      if (!byRoad(k) || !allowed(k)) continue;
+      for (const c of HaulerConsumers.short(k)) if (!coming.has(c.e)) dests.push({ e: c.e, k, level: c.level, room: c.room });
+    }
+    const roomAt = (d, meta) => d.vessel ? roomOf(d.e, d.k, meta) : HaulerConsumers.room(d.e, d.k);
+    // A building running dry comes before topping up storage: the emptier it
+    // is, the nearer it counts as.
+    const urgency = (d) => d.vessel ? 1 : 0.35 + d.level;
 
     const fuelFirst = (next) => _haulerFuelFirst(trk, next, now);
 
@@ -491,12 +507,19 @@ const AutoHaulSystem = (() => {
     if (cargo > 0.01 && trk._cargoKind && kinds[trk._cargoKind]) {
       const k = trk._cargoKind, label = kinds[k].label;
       let best = null, bestD = Infinity, asking = false;
-      for (const v of dests) {
-        if (v._truckSupply !== k) continue;
+      // Where the planner meant this load to go, if it still has room.
+      const meant = trk._haulDest && dests.find(d => d.e === trk._haulDest && d.k === k);
+      for (const d of meant ? [meant] : dests) {
+        if (d.k !== k) continue;
         asking = true;
-        if (roomOf(v, k, trk._cargoMeta) < 1 || _isBlacklisted(trk, _key(v), now)) continue;
-        const d = _distTiles(trk, v);
-        if (d < bestD) { bestD = d; best = v; }
+        if (roomAt(d, trk._cargoMeta) < 1 || _isBlacklisted(trk, _key(d.e), now)) continue;
+        const dist = _distTiles(trk, d.e) * urgency(d);
+        if (dist < bestD) { bestD = dist; best = d.e; }
+      }
+      if (!best && meant) for (const d of dests) {
+        if (d.k !== k || roomAt(d, trk._cargoMeta) < 1 || _isBlacklisted(trk, _key(d.e), now)) continue;
+        const dist = _distTiles(trk, d.e) * urgency(d);
+        if (dist < bestD) { bestD = dist; best = d.e; }
       }
       if (!best) {
         // Nothing can take this: nothing asks for it any more (its request
@@ -532,12 +555,16 @@ const AutoHaulSystem = (() => {
         }
       }
       trk._holdSince = undefined;
-      return fuelFirst(best) || { kind: 'facility', entity: best, leg: { mode: 'unload', kind: k, ent: best }, desc: stop(best),
-                                  status: `${best._truckSupply ? 'Delivering' : 'Storing'} ${label} ${best._truckSupply ? 'to' : 'in'} ${_entLabel(best)}` };
+      const toBuilding = !C.isVessel(best);
+      return fuelFirst(best) || { kind: 'facility', entity: best, leg: { mode: 'unload', kind: k, ent: best, dest: best }, desc: stop(best),
+                                  status: toBuilding ? `Delivering ${label} to ${_entLabel(best)} (${Math.round(HaulerConsumers.level(best, k) * 100)}% stocked)`
+                                        : `${best._truckSupply ? 'Delivering' : 'Storing'} ${label} ${best._truckSupply ? 'to' : 'in'} ${_entLabel(best)}` };
     }
+    trk._haulDest = null;
 
-    // ── Empty: pick a vessel with room and a source with surplus ──
-    if (!dests.length) return { kind: 'idle', status: 'Standing by: no storage is asking for Truck Supply' };
+    // ── Empty: pick a destination with room and a source with surplus ──
+    const listed = trk._haulKinds && trk._haulKinds.length ? trk._haulKinds.map(k => (kinds[k] || {}).label || k).join(', ') : null;
+    if (!dests.length) return { kind: 'idle', status: listed ? `Standing by: nothing is short of ${listed}` : 'Standing by: nothing is short of anything a Hauler carries' };
     const claimed = _claimedByOthers(trk);
     // How many other Haulers are already on each material — carrying it, or
     // sent to collect it. Each one makes that job look further away, so the
@@ -549,8 +576,8 @@ const AutoHaulSystem = (() => {
       if (ok) busy[ok] = (busy[ok] || 0) + 1;
     }
     let best = null, bestCost = Infinity, anyRoom = false;
-    for (const d of dests) {
-      const k = d._truckSupply, room = roomOf(d, k, null), cap = truckCargoCap(trk, k);
+    for (const dd of dests) {
+      const d = dd.e, k = dd.k, room = roomAt(dd, null), cap = truckCargoCap(trk, k);
       if (room < HAULER_MIN_LOAD) { d._haulWaitSince = undefined; continue; }
       anyRoom = true;
       // A request nobody is serving gets steadily more attractive the longer
@@ -558,7 +585,7 @@ const AutoHaulSystem = (() => {
       if (busy[k]) d._haulWaitSince = undefined;
       else if (d._haulWaitSince === undefined) d._haulWaitSince = now;
       const waited = d._haulWaitSince === undefined ? 0 : now - d._haulWaitSince;
-      const pull = (1 + HAUL_SHARE_PENALTY * (busy[k] || 0)) / (1 + Math.min(HAUL_WAIT_MAX, waited / HAUL_WAIT_RAMP));
+      const pull = (1 + HAUL_SHARE_PENALTY * (busy[k] || 0)) / (1 + Math.min(HAUL_WAIT_MAX, waited / HAUL_WAIT_RAMP)) * urgency(dd);
       const dc = d.col + (d.width || 1) / 2, dr = d.row + (d.height || 1) / 2;
       for (const s of C.sources(k)) {
         if (s === d || s._lightningDamaged) continue;
@@ -570,17 +597,18 @@ const AutoHaulSystem = (() => {
         // plainly enough there for both.
         if (claimed.has(key) && avail < cap * 1.5) continue;
         const meta = C.pelletMeta(k, s);
-        if (meta && roomOf(d, k, meta) <= 0) continue;
+        if (meta && roomAt(dd, meta) <= 0) continue;
         // Distance per truckload actually moved, weighted by how busy and how
         // long-waiting the request is (see `pull` above).
         const load = Math.max(0.25, Math.min(cap, avail, room) / cap);
         const cost = (_distTiles(trk, s) + Math.hypot(s.col + (s.width || 1) / 2 - dc, s.row + (s.height || 1) / 2 - dr)) / load * pull;
-        if (cost < bestCost) { bestCost = cost; best = { s, k }; }
+        if (cost < bestCost) { bestCost = cost; best = { s, k, d, want: Math.min(cap, room) }; }
       }
     }
-    if (!best) return { kind: 'idle', status: anyRoom ? 'Standing by: nothing in surplus to collect' : 'Standing by: every flagged vessel is full' };
-    return fuelFirst(best.s) || { kind: 'source', entity: best.s, leg: { mode: 'load', kind: best.k, ent: best.s }, desc: stop(best.s),
-                                  status: `Collecting ${kinds[best.k].label} from ${_entLabel(best.s)}` };
+    if (!best) return { kind: 'idle', status: anyRoom ? 'Standing by: nothing in surplus to collect' : 'Standing by: everything asking is full' };
+    trk._haulDest = best.d;
+    return fuelFirst(best.s) || { kind: 'source', entity: best.s, leg: { mode: 'load', kind: best.k, ent: best.s, dest: best.d, want: best.want }, desc: stop(best.s),
+                                  status: `Collecting ${kinds[best.k].label} from ${_entLabel(best.s)} for ${_entLabel(best.d)}` };
   }
 
   // Field Core runs come before cargo: a reactor waiting on a core is
@@ -801,6 +829,24 @@ const AutoHaulSystem = (() => {
 
     isEnabled(trk) { return !!trk._autoHaulEnabled; },
     jobOf(trk)     { return _job(trk._autoHaulJob).id; },
+    // A Hauler's Will Haul list (the panel's): the materials it carries, or
+    // empty for Auto (anything a building or flagged storage is short of).
+    // Re-plans at once, like setJob; a load already aboard is still delivered.
+    setHaulKinds(trk, kinds) {
+      trk._haulKinds = kinds && kinds.length ? [...new Set(kinds)] : null;
+      trk._autoHaulBlacklist = {}; trk._autoHaulAttempts = {};
+      const leg = trk._haulerLeg;
+      if (trk._autoHaulEnabled && leg && leg.mode === 'load' && !(trk._cargoAmount > 0.01) && trk._haulKinds && !trk._haulKinds.includes(leg.kind)) {
+        trk._haulerLeg = null; trk._haulDest = null;
+        trk._autoDispatch = false; trk._destQueue = [];
+        trk._autoHaulSnapshot = null; trk._autoHaulClaim = null;
+        trk._autoHaulStatus = 'Planning…';
+        TruckSystem.stopPatrol(trk);
+      }
+      trk._autoHaulNextPlan = 0;
+    },
+    haulKinds(trk) { return trk._haulKinds || []; },
+
     setJob(trk, jobId) {
       trk._autoHaulJob = _job(jobId).id;
       trk._autoHaulBlacklist = {};

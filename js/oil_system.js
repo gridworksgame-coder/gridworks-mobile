@@ -1235,6 +1235,14 @@ const OilSystem = (() => {
       }
 
       if (gen._fuelTank === undefined) gen._fuelTank = 0;
+      // Fuel oil a Hauler left (HaulerConsumers) tops the tank up, and
+      // stands in for a pipe till it is burned.
+      if ((gen._truckFuel || 0) > 0 && gen._fuelTank < 60) {
+        const mv = Math.min(gen._truckFuel, 60 - gen._fuelTank);
+        gen._truckFuel -= mv; gen._fuelTank += mv; gen._onTruckFuel = true;
+        if (gen._truckFuel < 1e-6) gen._truckFuel = 0;
+      }
+      if (gen._onTruckFuel && !(gen._truckFuel > 0) && gen._fuelTank < 0.01) gen._onTruckFuel = false;
 
       // ── An engine needs power on its network to START, and fuel to run. ──
       // gen.powered is unreliable here: it's the network-wide supply>=demand
@@ -1268,7 +1276,7 @@ const OilSystem = (() => {
       gen._connectedRefineries = connectedRefineries.length + connectedTanks.length;
 
       // Consume fuel and generate power — requires a pipe path to a refinery or fuel tank
-      this.tickFuelEngine(gen, dt, true, gen._connectedRefineries > 0);
+      this.tickFuelEngine(gen, dt, true, gen._connectedRefineries > 0 || !!gen._onTruckFuel);
     },
 
     // Diesel engine model for the Fuel Power Generator. Instead of an on/off
@@ -1492,6 +1500,12 @@ const OilSystem = (() => {
       // PowerNetwork._outputFull.
       if (refineryFuelFull(e)) { e._refStatus = 'full'; return; }
 
+      // Crude a Hauler left (HaulerConsumers) tops the intake up.
+      if ((e._truckCrude || 0) > 0) {
+        const mv = Math.min(e._truckCrude, Math.max(0, (def.crudeCapacity || 200) - e._crudeBuffer));
+        e._truckCrude -= mv; e._crudeBuffer += mv;
+        if (e._truckCrude < 1e-6) e._truckCrude = 0;
+      }
       const available = e._crudeBuffer;
       // Paused (dt 0): the pump jack delivers nothing this tick, so a refinery
       // that refines everything it's fed reads an empty intake — keep the

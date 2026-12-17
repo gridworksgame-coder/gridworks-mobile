@@ -880,7 +880,16 @@ const CoalSystem = (() => {
       // of actually stopping. The hopper just holds its charge (no drain,
       // no growth) while unfed, and resumes as soon as a mine is powered
       // again.
-      if (gen._fedByPoweredMine) {
+      // Coal a Hauler left (HaulerConsumers) goes into the hopper as it
+      // burns down, and counts as a feed till that coal is gone, so a
+      // generator with no mine line runs off trucks alone.
+      if ((gen._truckCoal || 0) > 0 && gen._hopperCoal < hopperCapacity()) {
+        const mv = Math.min(gen._truckCoal, hopperCapacity() - gen._hopperCoal);
+        gen._truckCoal -= mv; gen._hopperCoal += mv; gen._onTruckCoal = true;
+        if (gen._truckCoal < 1e-6) gen._truckCoal = 0;
+      }
+      if (gen._onTruckCoal && !(gen._truckCoal > 0) && gen._hopperCoal < coalPerSec * dt) gen._onTruckCoal = false;
+      if (gen._fedByPoweredMine || gen._onTruckCoal) {
         const needed = coalPerSec * dt;
         if (gen._hopperCoal >= needed) {
           // Enough buffered to cover this tick in full — run at the

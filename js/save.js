@@ -686,6 +686,7 @@ const SaveSystem = (() => {
     // Hauler (a T.TRUCK flagged _hauler; see truckSpec in entity_defs.js)
     if ((v = e.type === T.TRUCK && e._hauler ? true : undefined) !== undefined) o._hauler = v;
     if ((v = e.type === T.TRUCK && e._hauler && e._haulerOn === false ? false : undefined) !== undefined) o._haulerOn = v;
+    if ((v = e.type === T.TRUCK && e._hauler && e._haulKinds && e._haulKinds.length ? e._haulKinds : undefined) !== undefined) o._haulKinds = v;
     if ((v = e.type === T.TRUCK && e._hauler ? (e._cargoKind || undefined) : undefined) !== undefined) o._cargoKind = v;
     if ((v = e.type === T.TRUCK && e._hauler ? (e._cargoMeta || undefined) : undefined) !== undefined) o._cargoMeta = v;
     if ((v = (e.type === T.SOLIDSTORAGE || e.type === T.OILSTORAGE || e.type === T.GASSTORAGE) ? (e._truckSupply || undefined) : undefined) !== undefined) o._truckSupply = v;
@@ -873,6 +874,9 @@ const SaveSystem = (() => {
     if ((v = e.type === T.ELECTROLYZER ? (e._hydrogen || 0) : undefined) !== undefined) o._hydrogen = v;
     if ((v = e.type === T.FUELPLANT ? (e._rods || 0) : undefined) !== undefined) o._rods = v;
     if ((v = e.type === T.FUELPLANT && e._truckAcid > 0 ? e._truckAcid : undefined) !== undefined) o._truckAcid = v;
+    // What Haulers left in a generator, refinery or reactor (HaulerConsumers).
+    for (const f of ['_truckCoal', '_truckCrude', '_truckFuel', '_truckRods']) if (e[f] > 0) o[f] = e[f];
+    for (const f of ['_onTruckCoal', '_onTruckFuel', '_onTruckRods']) if (e[f]) o[f] = true;
     if ((v = e.type === T.FUELPLANT && e._truckUranium > 0 ? e._truckUranium : undefined) !== undefined) o._truckUranium = v;
     if ((v = e.type === T.LITHIUMPROCESSPLANT ? (e._compound || 0) : undefined) !== undefined) o._compound = v;
     if ((v = e.type === T.SPENTFUELPOOL     ? SpentFuelPoolSystem.serialise(e) : undefined) !== undefined) o._pool = v;
@@ -2538,6 +2542,7 @@ const SaveSystem = (() => {
         }
         if (s._paid             !== undefined) entity._paid             = s._paid;
         if (s._lightningDamaged !== undefined) entity._lightningDamaged = s._lightningDamaged;
+        for (const f of ['_truckCoal', '_truckCrude', '_truckFuel', '_truckRods', '_onTruckCoal', '_onTruckFuel', '_onTruckRods']) if (s[f]) entity[f] = s[f];
         if (s._wf) {
           entity._weatherFailed = true; entity.failed = true;
           if (s._wf[0]) entity._faultCause = s._wf[0];
@@ -2605,6 +2610,7 @@ const SaveSystem = (() => {
           entity._hauler = true;
           entity.def = EntityDefs[T.HAULER];
           if (s._haulerOn === false) entity._haulerOn = false;
+          if (Array.isArray(s._haulKinds)) entity._haulKinds = s._haulKinds;
           if (s._cargoKind) entity._cargoKind = s._cargoKind;
           if (s._cargoMeta) entity._cargoMeta = s._cargoMeta;
         }

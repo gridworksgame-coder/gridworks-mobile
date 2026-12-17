@@ -276,6 +276,78 @@ const WasteSystem = (() => {
   };
 })();
 
+// ─── Hauler consumers ───────────────────────────────────────────────
+// The buildings a Hauler unloads straight into, with no storage in between
+// (Pierce, 2026-12-17: a Hauler should find whoever is short of what it
+// carries, the way a Waste Truck finds whoever is full of waste). Most keep
+// what a truck brings in a stock of its own (_truckCoal and so on), which
+// their tick draws on beside the belt or pipe, so a building with no line at
+// all runs off trucks alone; a Gas Station's own tank takes it as it is. `short` says its own line is not keeping it going; a building
+// already living off trucks (stock above 0) is topped up below half too.
+// Anything not listed here still gets its material through storage flagged
+// for Truck Supply.
+const HaulerConsumers = (() => {
+  const stock = (field, cap) => ({
+    field, cap,
+    room:  (e) => Math.max(0, cap(e) - (e[field] || 0)),
+    put(e, a) { const t = Math.max(0, Math.min(a, cap(e) - (e[field] || 0))); e[field] = (e[field] || 0) + t; return t; },
+    level: (e) => (e[field] || 0) / cap(e),
+  });
+  const rodCap = (e) => ((EntityDefs[e.type] && EntityDefs[e.type].rodCapacity) || 50);
+  const fp = (k, field, capKey) => ({
+    room:  (e) => FuelPlantSystem.truckRoom(e, k),
+    put:   (e, a) => FuelPlantSystem.truckPut(e, k, a),
+    level: (e) => (e[field] || 0) / (EntityDefs[T.FUELPLANT][capKey] || 300),
+  });
+  let _list = null;
+  const list = () => _list || (_list = [
+    { kind: 'coal', type: () => T.COALGENERATOR, ...stock('_truckCoal', () => 200),
+      short: (e) => !e._fedByPoweredMine || e._cgState === 'starved',
+      off:   (e) => e._lightningDamaged || (e._ashWaste || 0) >= 100 || !e._hasWater },
+    { kind: 'oil', type: () => T.REFINERY, ...stock('_truckCrude', () => 300),
+      short: (e) => e._refStatus === 'no_crude',
+      off:   (e) => !e.powered || e._lightningDamaged || (e._sludgeWaste || 0) >= 100 },
+    { kind: 'fuel', type: () => T.FUELGEN, ...stock('_truckFuel', () => 200),
+      short: (e) => !e._connectedRefineries || (e._fuelTank || 0) < 10,
+      off:   (e) => e._lightningDamaged },
+    // The station's own tank: what it pumps into trucks.
+    { kind: 'fuel', type: () => T.GASSTATION, ...stock('_fuelStored', () => EntityDefs[T.GASSTATION].storageCapacity || 400),
+      short: () => true,
+      off:   (e) => !e.powered || e._fuelDepot || e._lightningDamaged },
+    { kind: 'rods', type: () => T.NUCLEARREACTOR, ...stock('_truckRods', (e) => rodCap(e) * 4),
+      short: (e) => !e._rodLine || (e._rodBuffer || 0) < rodCap(e) * 0.3,
+      off:   (e) => e._lightningDamaged || e._detonated },
+    { kind: 'mox', type: () => T.ADVREACTOR, ...stock('_truckRods', (e) => rodCap(e) * 4),
+      short: (e) => !e._rodLine || (e._rodBuffer || 0) < rodCap(e) * 0.3,
+      off:   (e) => e._lightningDamaged || e._detonated },
+    { kind: 'acid', type: () => T.FUELPLANT, ...fp('acid', '_truckAcid', 'acidCapacity'),
+      short: (e) => !e._acidLine, off: (e) => e._lightningDamaged || typeof FuelPlantSystem === 'undefined' },
+    { kind: 'uranium', type: () => T.FUELPLANT, ...fp('uranium', '_truckUranium', 'uraniumCapacity'),
+      short: (e) => !e._uraniumLine, off: (e) => e._lightningDamaged || typeof FuelPlantSystem === 'undefined' },
+  ]);
+  const entryFor = (e, kind) => (e && list().find(c => c.kind === kind && c.type() === e.type)) || null;
+  const wants = (c, e) => !e._constructing && !c.off(e) && c.level(e) < 0.5 && (c.short(e) || c.level(e) > 0);
+  return {
+    // The materials some building takes straight off a truck.
+    kinds() { return [...new Set(list().map(c => c.kind))]; },
+    takes(e, kind) { return !!entryFor(e, kind); },
+    room(e, kind)  { const c = entryFor(e, kind); return c && !c.off(e) ? c.room(e) : 0; },
+    put(e, kind, a) { const c = entryFor(e, kind); return c ? c.put(e, a) : 0; },
+    level(e, kind) { const c = entryFor(e, kind); return c ? c.level(e) : 1; },
+    // Every building short of `kind` right now, as { e, room, level }.
+    *short(kind) {
+      for (const c of list()) {
+        if (c.kind !== kind) continue;
+        for (const e of EntityRegistry.getByType(c.type())) {
+          if (!wants(c, e)) continue;
+          const room = c.room(e);
+          if (room >= 1) yield { e, room, level: c.level(e) };
+        }
+      }
+    },
+  };
+})();
+
 // ─── Haul System ────────────────────────────────────────────────────
 // Trucks pick up waste from source buildings (coal generator, refinery,
 // nuclear reactor) and deliver it to the matching waste facility. Pickup/
@@ -375,11 +447,11 @@ const HaulSystem = (() => {
   // aboard it unloads into a vessel that will take it, otherwise it loads
   // what the stop makes or holds. One go per visit (_haulerStopDone), or a
   // producer trickling out another unit would re-latch it there forever.
-  // Consumers a Hauler unloads straight into, with no vessel in between:
-  // the Fuel Processing Plant takes acid and uranium off a truck.
-  const _direct = (ent, kind) => !!ent && ent.type === T.FUELPLANT && (kind === 'acid' || kind === 'uranium')
-                                 && typeof FuelPlantSystem !== 'undefined';
-  const _directRoom = (ent, kind) => _direct(ent, kind) ? FuelPlantSystem.truckRoom(ent, kind) : 0;
+  // Consumers a Hauler unloads straight into, with no vessel in between
+  // (HaulerConsumers: coal generators, refineries, fuel generators, gas
+  // stations, reactors, the Fuel Processing Plant).
+  const _direct = (ent, kind) => HaulerConsumers.takes(ent, kind);
+  const _directRoom = (ent, kind) => HaulerConsumers.room(ent, kind);
 
   function tickManualStop(trk, C) {
     const desc = trk._autoDispatch && !trk._detourDesc && trk._destQueue && trk._destQueue[trk._queueIdx];
@@ -448,8 +520,8 @@ const HaulSystem = (() => {
       // the trailer regardless, so a 750 load went to a holder with room for
       // a few dozen and the rest rode about with nowhere to go.)
       // A run for a stranded truck takes what that truck's tank wants.
-      let wanted = leg.rescue ? (leg.want || 0) : 0;
-      if (!leg.rescue) {
+      let wanted = leg.rescue || leg.want ? (leg.want || 0) : 0;
+      if (!leg.rescue && !leg.want) {
         const K = C.kinds()[kind], V = K && C.vessels[K.phase];
         if (V) for (const v of EntityRegistry.getByType(V.type()))
           if (v._truckSupply === kind) wanted += Math.max(0, V.room(v, kind, srcMeta || null));
@@ -485,7 +557,7 @@ const HaulSystem = (() => {
       if ((!V && !direct) || !_stillAt(dst) || _truckDist(trk, dst) > HAULER_DOCK) { done(); return; }
       const room = direct ? _directRoom(dst, kind) : V.room(dst, kind, trk._cargoMeta || null);
       const amt  = Math.max(0, Math.min(rate * dt, trk._cargoAmount, room));
-      const took = amt <= 0 ? 0 : direct ? FuelPlantSystem.truckPut(dst, kind, amt) : (V.put(dst, kind, amt, trk._cargoMeta || null) || 0);
+      const took = amt <= 0 ? 0 : direct ? HaulerConsumers.put(dst, kind, amt) : (V.put(dst, kind, amt, trk._cargoMeta || null) || 0);
       trk._cargoAmount -= took;
       if (trk._cargoAmount <= 0.01 || room - took <= 0.01 || took <= 0) {
         done(); trk._haulerLeg = null;

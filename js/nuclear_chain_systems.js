@@ -311,6 +311,7 @@ const FuelPlantSystem = (() => {
       // Check connections
       const acidResult = hasAcidPipe(e);
       e._hasAcid    = acidResult.found || (e._truckAcid || 0) > 0;
+      e._acidLine   = acidResult.found;   // HaulerConsumers: short of acid with no line
       // The Chemical Plant lights its own line only while it holds acid: with
       // tank stock on the line, light it from here so the pipe shows what it
       // carries, whether or not this plant drew any this tick (as the runs
@@ -318,6 +319,7 @@ const FuelPlantSystem = (() => {
       if (acidResult.stocked) for (let i = 0; i < acidResult.run.n; i++) { const top = acidResult.run.top[i]; top._acidActive = true; top._flowRate = def.acidPerSec; }
       const uraniumResult = hasUraniumConveyor(e);
       e._hasUranium = uraniumResult.found || (e._truckUranium || 0) > 0;
+      e._uraniumLine = uraniumResult.found;
 
       // Mark rod output conveyor unconditionally — the reactor detects
       // physical connection via BFS regardless of fuel plant power state.
@@ -1146,6 +1148,16 @@ const NuclearSystem = (() => {
           Math.min(def.rodPerSec * dt * 10, rodCap - e._rodBuffer), e, _fuel.kind);
       }
 
+      // Rods a Hauler left (HaulerConsumers) top the buffer up too, and
+      // count as a rod line till they are burned.
+      e._rodLine = rodResult.found;
+      if (!e._crewHeld && (e._truckRods || 0) > 0 && e._rodBuffer < rodCap) {
+        const mv = Math.min(e._truckRods, rodCap - e._rodBuffer);
+        e._truckRods -= mv; e._rodBuffer += mv; e._onTruckRods = true;
+        if (e._truckRods < 1e-6) e._truckRods = 0;
+      }
+      if (e._onTruckRods && !(e._truckRods > 0) && e._rodBuffer < 1e-6) e._onTruckRods = false;
+
       // Graphite reflector (Advanced Reactor only, optional): top the block
       // store up off its belt. Burned below while it generates.
       e._hasGraphite = false;
@@ -1160,7 +1172,7 @@ const NuclearSystem = (() => {
       // Can't run without rods connected, or with the cask store full.
       // Draining it is the player's job: belt the spent fuel out to a
       // consumer, or have a truck haul it to the Nuclear Waste Facility.
-      if (!rodResult.found) { e._generating = false; return; }
+      if (!rodResult.found && !e._onTruckRods) { e._generating = false; return; }
       if (e._spentFuel >= spentFuelCap) { e._generating = false; return; }
 
       // Consume rods proportionally to what's available — reactor runs at

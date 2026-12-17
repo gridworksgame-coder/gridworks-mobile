@@ -222,6 +222,12 @@ const TruckPatrolPanel = (() => {
       _render();
       return;
     }
+    if (action === 'removeHaulKind') {
+      AutoHaulSystem.setHaulKinds(_target, AutoHaulSystem.haulKinds(_target).filter(k => k !== btn.dataset.kind));
+      _lastHaulSig = null;
+      _render();
+      return;
+    }
     if (action === 'removeDest') {
       const idx = Number(btn.dataset.index);
       if (_target._destQueue && idx >= 0 && idx < _target._destQueue.length) {
@@ -530,6 +536,12 @@ const TruckPatrolPanel = (() => {
         // later SPACE into "toggle Loop" instead of "pause".
         ev.target.blur();
       }
+      if (ev.target.id === 'tp-haul-add' && _target && ev.target.value) {
+        AutoHaulSystem.setHaulKinds(_target, [...AutoHaulSystem.haulKinds(_target), ev.target.value]);
+        ev.target.blur();
+        _lastHaulSig = null;
+        _render();
+      }
       if (ev.target.id === 'tp-auto-job' && _target) {
         // Changing the job mid-run re-plans immediately rather than waiting
         // out the current leg — picking "Oil" while the truck is halfway to
@@ -815,6 +827,11 @@ const TruckPatrolPanel = (() => {
         <div id="tp-auto-box" style="background:#141b26;border:1px solid #263244;border-radius:4px;padding:5px 6px;display:flex;flex-direction:column;gap:5px">
           <div id="tp-auto-name" style="font-size:11px;font-weight:bold;color:#c3d0de;letter-spacing:0.05em;text-transform:uppercase"></div>
           <select id="tp-auto-job" class="tp-select" tabindex="-1"></select>
+          <div id="tp-haul-kinds" style="display:none;flex-direction:column;gap:3px">
+            <div style="font-size:10px;color:#7a8b9f">Will haul:</div>
+            <div id="tp-haul-list" style="max-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:3px"></div>
+            <select id="tp-haul-add" class="tp-select" tabindex="-1"></select>
+          </div>
           <button id="tp-auto-toggle" style="
             padding:4px 6px; border-radius:4px; border:1px solid #2f3d52;
             cursor:pointer; font:11px 'Courier New',monospace"></button>
@@ -880,6 +897,9 @@ const TruckPatrolPanel = (() => {
     _refs.autoJob     = _el.querySelector('#tp-auto-job');
     _refs.autoToggle  = _el.querySelector('#tp-auto-toggle');
     _refs.autoStatus  = _el.querySelector('#tp-auto-status');
+    _refs.haulKinds   = _el.querySelector('#tp-haul-kinds');
+    _refs.haulList    = _el.querySelector('#tp-haul-list');
+    _refs.haulAdd     = _el.querySelector('#tp-haul-add');
     _refs.sendToSection = _el.querySelector('#tp-sendto');
     _refs.queueSection  = _el.querySelector('#tp-queue');
     // Job options never change, so they're part of the one-time build —
@@ -1187,12 +1207,40 @@ const TruckPatrolPanel = (() => {
   // The Auto Dispatch block: truck name, job picker, on/off switch and a
   // live status line. Text/style only — every node here is built once in
   // _buildStatic, for the same dropped-click reason as the rest of the panel.
+  // The Hauler's Will Haul list: one row per material with a remove button,
+  // and a dropdown below of the rest to add. Rebuilt only when it changes
+  // (a button torn down mid-click drops the click, as elsewhere here).
+  let _lastHaulSig = null;
+  function _refreshHaulKinds() {
+    const C = typeof DroneSystem !== 'undefined' ? DroneSystem.cargo : null;
+    const kinds = C ? C.kinds() : {};
+    const list = AutoHaulSystem.haulKinds(_target).filter(k => kinds[k]);
+    const sig = (_target._id || '') + '|' + list.join(',');
+    if (sig === _lastHaulSig) return;
+    _lastHaulSig = sig;
+    const label = (k) => (kinds[k] && kinds[k].label) || k;
+    _refs.haulList.innerHTML = !list.length
+      ? `<div style="font-size:11px;color:#8ccaff;background:#141b26;border:1px dashed #263244;border-radius:4px;padding:3px 6px">Anything that's needed (Auto)</div>`
+      : list.map(k => `
+      <div style="display:flex;align-items:center;gap:4px;background:#141b26;border:1px solid #263244;border-radius:4px;padding:3px 4px">
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px">${label(k)}</span>
+        <button data-action="removeHaulKind" data-kind="${k}" title="Stop hauling this" style="
+          padding:1px 6px; border-radius:3px; border:1px solid #4a3010;
+          background:#1a1208; color:#c08040; cursor:pointer; font:11px 'Courier New',monospace">✕</button>
+      </div>`).join('');
+    const rest = Object.keys(kinds).filter(k => !list.includes(k)).sort((a, b) => label(a).localeCompare(label(b)));
+    _refs.haulAdd.innerHTML = `<option value="">+ Add a material…</option>` + rest.map(k => `<option value="${k}">${label(k)}</option>`).join('');
+    _refs.haulAdd.value = '';
+  }
+
   function _refreshAutoSection() {
     // A Hauler has no job to pick: it serves whatever storage is asking for
     // Truck Supply, and needs no Auto-Dispatch research to do it.
     const hauler = !!_target._hauler;
     _refs.autoJob.style.display = hauler ? 'none' : '';
+    _refs.haulKinds.style.display = hauler ? 'flex' : 'none';
     if (hauler) {
+      _refreshHaulKinds();
       const on = AutoHaulSystem.isHauling(_target);
       _refs.autoName.textContent = TruckSystem.displayName(_target);
       _refs.autoToggle.textContent = on ? '⏹ Stop Hauling' : '⚡ Start Hauling';
@@ -1201,7 +1249,7 @@ const TruckPatrolPanel = (() => {
       _refs.autoToggle.style.borderColor = on ? '#5c2020' : '#2f3d52';
       _refs.autoBox.style.borderColor    = on ? '#3b9eff' : '#263244';
       _refs.autoStatus.textContent = on ? AutoHaulSystem.statusOf(_target)
-        : 'Parked. Queue stops below to run it by hand, or flag storage for Truck Supply and start hauling.';
+        : 'Parked. Queue stops below to run it by hand, or start hauling: it finds whatever is short of the materials above.';
       _refs.autoStatus.style.color = on ? '#8ccaff' : '#7a8b9f';
       _refs.sendToSection.style.opacity = on ? '0.4' : '1';
       _refs.queueSection.style.opacity  = on ? '0.4' : '1';

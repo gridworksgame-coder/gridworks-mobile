@@ -1117,11 +1117,32 @@ const TutorialSystem = (() => {
       trigger: () => Progression.isReady(T.HAULER) || Progression.isUnlocked(T.HAULER),
       steps: [
         {
-          text: "You can now unlock the Hauler: a cargo truck for resources.\n\nOpen a storage building, click REQUEST TRUCK SUPPLY and pick a material. Haulers do the rest.",
-          more: "You can now unlock the Hauler: a cargo truck.\n\nIt carries ore, coal, fuel rods, crude, fuel oil, water or acid by road, 200 units a trip (750 of a process gas), one kind at a time, never waste.\n\nOpen a Storage Container, Liquid Storage Tank or Gas Holder where you need a material, click REQUEST TRUCK SUPPLY and pick it. Then place a Hauler: it runs itself, moving surplus from producers and unflagged storage and refuelling at Gas Stations.\n\nHaulers are slower and thirstier than Waste Trucks and need roads at both ends, so a belt or pipe is cheaper where it reaches.",
+          text: "You can now unlock the Hauler: a cargo truck for resources.\n\nIt finds buildings running short of a material and brings it from wherever there is a surplus.",
+          more: "You can now unlock the Hauler: a cargo truck.\n\nIt carries ore, coal, fuel rods, crude, fuel oil, water or acid by road, 200 units a trip (750 of a process gas), one kind at a time, never waste.\n\nPlace one and it runs itself: it looks for buildings short of something it carries, loads the surplus from producers and unflagged storage, and drives it over, refuelling at Gas Stations on the way.\n\nHaulers are slower and thirstier than Waste Trucks and need roads at both ends, so a belt or pipe is cheaper where it reaches.",
           subject: [T.HAULER],
           manual: true,
           highlight: T.HAULER,
+        },
+      ],
+    },
+    {
+      // The first Hauler on the map (Pierce, 2026-12-17): how it picks its
+      // work, and the panel's Will Haul list.
+      id: 'haulerplaced',
+      title: 'Your First Hauler',
+      trigger: () => { for (const t of EntityRegistry.getByType(T.TRUCK)) if (t._hauler) return true; return false; },
+      steps: [
+        {
+          text: "Your Hauler is on the road, and it runs itself.\n\nIt looks for buildings running short of a material, picks up a surplus somewhere else and drives it over.",
+          more: "Your Hauler is on the road, and it runs itself.\n\nIt looks for buildings running short of a material, picks up a surplus somewhere else and drives it over. The emptiest building goes first.\n\nIt unloads straight into:\n• Coal Generators (coal)\n• Refineries (crude oil)\n• Fuel Generators and Gas Stations (fuel oil)\n• Nuclear Reactors (fuel rods) and Advanced Reactors (MOX rods)\n• the Fuel Processing Plant (acid and uranium)\n\nA building with no belt or pipe at all can run on Haulers alone. Anything else travels through storage: open a Storage Container, Liquid Storage Tank or Gas Holder, click REQUEST TRUCK SUPPLY and pick the material.",
+          subject: [T.HAULER],
+          manual: true,
+        },
+        {
+          text: "Click the Hauler to choose what it carries.\n\nUnder AUTO DISPATCH, WILL HAUL lists its materials. Add or remove them there. Left empty, it hauls anything that's needed.",
+          more: "Click the Hauler to choose what it carries.\n\nUnder AUTO DISPATCH, WILL HAUL lists its materials: pick one from + ADD A MATERIAL to put it on the list, and ✕ to take it off. Left empty, the Hauler is on Auto and takes whatever is needed most.\n\nGive a Hauler one or two materials to keep it on one supply chain, for example Sulfuric Acid and Uranium for a Fuel Processing Plant. Several Haulers share the work and don't all go to the same building.\n\nIt refuels at Gas Stations by itself. STOP HAULING parks it so you can drive it by hand.",
+          subject: [T.HAULER],
+          manual: true,
         },
       ],
     },
