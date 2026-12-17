@@ -485,15 +485,29 @@ const AutoHaulSystem = (() => {
       for (const v of EntityRegistry.getByType(C.vessels[ph].type()))
         if (v._truckSupply && byRoad(v._truckSupply) && allowed(v._truckSupply)) dests.push({ e: v, k: v._truckSupply, vessel: true });
     // Buildings short of something they take straight off a truck
-    // (HaulerConsumers), less the ones another Hauler is already bringing it to.
-    const coming = new Set();
-    for (const o of EntityRegistry.getByType(T.TRUCK))
-      if (o !== trk && o._hauler && o._autoHaulEnabled && o._haulerLeg && o._haulerLeg.dest) coming.add(o._haulerLeg.dest);
+    // (HaulerConsumers). What other Haulers are already bringing a building
+    // counts against its room, so a second one joins only while there is
+    // room for a worthwhile load on top. Counted per material: a Hauler
+    // bringing acid to a Fuel Plant says nothing about its uranium. (They used
+    // to skip any building another Hauler was headed to, whatever it carried,
+    // so a Fuel Plant waiting on uranium got none while acid was on its way.)
+    const coming = new Map(), cKey = (e, k) => _key(e) + '|' + k;
+    for (const o of EntityRegistry.getByType(T.TRUCK)) {
+      const l = o !== trk && o._hauler && o._autoHaulEnabled && o._haulerLeg;
+      if (!l || !l.dest) continue;
+      const amt = l.mode === 'unload' ? (o._cargoAmount || 0) : (l.want || truckCargoCap(o, l.kind));
+      const ck = cKey(l.dest, l.kind);
+      coming.set(ck, (coming.get(ck) || 0) + amt);
+    }
+    const worth = (k) => Math.max(HAULER_MIN_LOAD, truckCargoCap(trk, k) * 0.25);
     for (const k of HaulerConsumers.kinds()) {
       if (!byRoad(k) || !allowed(k)) continue;
-      for (const c of HaulerConsumers.short(k)) if (!coming.has(c.e)) dests.push({ e: c.e, k, level: c.level, room: c.room });
+      for (const c of HaulerConsumers.short(k)) {
+        const room = c.room - (coming.get(cKey(c.e, k)) || 0);
+        if (room >= worth(k)) dests.push({ e: c.e, k, level: c.level, room });
+      }
     }
-    const roomAt = (d, meta) => d.vessel ? roomOf(d.e, d.k, meta) : HaulerConsumers.room(d.e, d.k);
+    const roomAt = (d, meta) => d.vessel ? roomOf(d.e, d.k, meta) : Math.min(d.room, HaulerConsumers.room(d.e, d.k));
     // A building running dry comes before topping up storage: the emptier it
     // is, the nearer it counts as.
     const urgency = (d) => d.vessel ? 1 : 0.35 + d.level;
