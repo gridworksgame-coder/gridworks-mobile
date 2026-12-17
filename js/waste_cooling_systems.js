@@ -205,6 +205,7 @@ const WasteSystem = (() => {
   // — the old key name, from when tripping this threshold auto-dropped a
   // finished facility somewhere on the map instead of handing the player the
   // build tool.
+  let _processed = 0;   // waste units processed at facilities (getTotalProcessed)
   const _triggered = {
     [T.COALGENERATOR]:  false,
     [T.REFINERY]:       false,
@@ -234,6 +235,35 @@ const WasteSystem = (() => {
       else _triggered[sourceType] = !!val;
     },
     isTriggered(sourceType)       { return !!_triggered[sourceType]; },
+    // Waste units processed away at every facility since the world began
+    // (unlocks the Hauler, progression.js HAULER_WASTE_UNITS). Saved with
+    // the world; the away ledger keeps a contract site's out of it.
+    getTotalProcessed()   { return _processed; },
+    loadTotalProcessed(v) { _processed = +v || 0; },
+    addProcessed(n)       { _processed += n; },
+    // Saves from before the count (2026-12-17, Pierce: an old save's
+    // progress "should just be where it's at"): rebuilt from what the save
+    // does hold. Ash is made in step with coal burned (every throttle mode
+    // scales both by the same factor) and sludge in step with fuel oil
+    // refined, so total coal mined and fuel oil made give the waste made;
+    // what is still in bins, trucks and facilities is not processed yet.
+    // grid: the save's entity records (read before the world is rebuilt).
+    estimateLegacyProcessed(prog, grid) {
+      const day = DayNight.secondsPerGameHour() * 24;
+      const ashPerCoal = (100 / (7 * day)) * WASTE_RATE_MULT / (EntityDefs[T.COALGENERATOR].coalPerSecond || 1);
+      const rd = EntityDefs[T.REFINERY] || {};
+      const sludgePerFuel = (100 / (9 / 1.75 * day)) * 0.6 * WASTE_RATE_MULT / (rd.fuelPerSec || 1);
+      let made = (prog.totalCoalMined || 0) * ashPerCoal + (prog.totalFuelOilProduced || 0) * sludgePerFuel;
+      for (const e of grid || []) {
+        if (!e) continue;
+        if (e.type === T.COALGENERATOR) made -= e._ashWaste || 0;
+        else if (e.type === T.REFINERY) made -= e._sludgeWaste || 0;
+        else if (e.type === T.TRUCK && !e._hauler) made -= e._cargoAmount || 0;
+        else if (e.type === T.COALWASTE || e.type === T.OILWASTE) made -= e._wasteStored || 0;
+      }
+      _processed = Math.max(0, made);
+      return _processed;
+    },
     reset() {
       _triggered[T.COALGENERATOR]  = false;
       _triggered[T.REFINERY]       = false;
@@ -241,6 +271,7 @@ const WasteSystem = (() => {
       _triggered[T.ADVREACTOR]     = false;
       _triggered[T.REPROCESSOR]    = false;
       _triggered[T.LEACHPLANT]     = false;
+      _processed = 0;
     },
   };
 })();
@@ -612,7 +643,9 @@ const HaulSystem = (() => {
     tickFacility(fac, dt) {
       if (!fac.powered || !fac._wasteStored) return;
       const rate = EntityDefs[fac.type].processRate || 0;
-      fac._wasteStored = Math.max(0, fac._wasteStored - rate * dt);
+      const amt = Math.min(fac._wasteStored, rate * dt);
+      fac._wasteStored -= amt;
+      WasteSystem.addProcessed(amt);
     },
 
     // ── Dev/testing helper ──

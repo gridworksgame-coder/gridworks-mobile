@@ -77,6 +77,7 @@ const AwayLedger = (() => {
     add('He3SeparatorSystem', 'getTotalHe3Produced', 'loadTotalHe3Produced');
     add('TritiumBreederSystem', 'getTotalTritiumBred', 'loadTotalTritiumBred');
     add('OilSystem', 'getTotalCrude', 'loadTotalCrude');
+    add('WasteSystem', 'getTotalProcessed', 'loadTotalProcessed');
     add('OilSystem', 'getTotalFuelOil', 'loadTotalFuelOil');
     add('OilSystem', 'getTotalFuelBurned', 'loadTotalFuelBurned');
     add('OilSystem', 'getTotalLpg', 'loadTotalLpg');

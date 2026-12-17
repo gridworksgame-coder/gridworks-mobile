@@ -1498,6 +1498,7 @@ const SaveSystem = (() => {
         oilDepositExhausted:  OilSystem.hasExhaustedDeposit(),
         totalWaterExtracted:  HydroSystem.getTotalWaterExtracted(),
         zones:                ZoneSystem.serialise(),
+        totalWasteProcessed:  WasteSystem.getTotalProcessed(),
         wasteSpawned: {
           coal:    WasteSystem.isTriggered(T.COALGENERATOR),
           oil:     WasteSystem.isTriggered(T.REFINERY),
@@ -1976,6 +1977,8 @@ const SaveSystem = (() => {
       if (typeof TritiumBreederSystem !== 'undefined') TritiumBreederSystem.loadTotalTritiumBred(data.progression.totalTritiumBred || 0);
       if (typeof LightningDamageSystem !== 'undefined') LightningDamageSystem.loadState(data.progression.lightning);
       OilSystem.loadTotalCrude(data.progression.totalCrudeProduced);
+      if (data.progression.totalWasteProcessed != null) WasteSystem.loadTotalProcessed(data.progression.totalWasteProcessed);
+      else WasteSystem.estimateLegacyProcessed(data.progression, data.grid);   // a save from before the count
       OilSystem.loadTotalFuelOil(data.progression.totalFuelOilProduced);
       OilSystem.loadTotalFuelBurned(data.progression.totalFuelBurned);
       OilSystem.loadTotalLpg(data.progression.totalLpgProduced || 0);

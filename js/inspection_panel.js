@@ -1052,10 +1052,10 @@ const InspectionPanel = (() => {
         {
           type: T.HAULER,
           name: 'Hauler',
-          desc: `1×3 cargo truck, $70,000. Carries 200 units of ore, coal, rods, crude, fuel oil, water or acid, or 750 of a process gas in its tube trailer, by road from where it is made to a Storage Container, Liquid Storage Tank or Gas Holder you have flagged for Truck Supply. Runs itself and refuels at Gas Stations; slower and thirstier than a Waste Truck, and never carries waste. Unlocks once you have ${HAULER_BELT_TILES} conveyor belt tiles on the map.`,
+          desc: `1×3 cargo truck, $70,000. Carries 200 units of ore, coal, rods, crude, fuel oil, water or acid, or 750 of a process gas in its tube trailer, by road from where it is made to a Storage Container, Liquid Storage Tank or Gas Holder you have flagged for Truck Supply. Runs itself and refuels at Gas Stations; slower and thirstier than a Waste Truck, and never carries waste. Unlocks once ${HAULER_WASTE_UNITS} waste units have been processed at a waste facility.`,
           cost: 0,
           getProgress() {
-            return { current: Math.min(beltTileCount(), HAULER_BELT_TILES), target: HAULER_BELT_TILES, unit: 'conveyor belt tiles' };
+            return { current: Math.min(Math.floor(wasteProcessed()), HAULER_WASTE_UNITS), target: HAULER_WASTE_UNITS, unit: 'waste units processed' };
           },
         },
         {

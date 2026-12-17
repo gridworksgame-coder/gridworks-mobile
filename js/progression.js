@@ -98,8 +98,11 @@ const solarPanelCount = () => EntityRegistry.getByType(T.SOLAR).size + EntityReg
 // Belt tiles on the map (underground belts and splitters included; a belt
 // under a pipe crossing counts once) that unlock the Conveyor Splitter.
 const SPLITTER_BELT_TILES = 150;
-// Belt tiles on the map (same count) that unlock the Hauler.
-const HAULER_BELT_TILES = 250;
+// Waste units processed at waste facilities (any kind) that unlock the
+// Hauler (2026-12-17, Pierce): 300 = three full ash bins, three Waste Truck
+// loads. It follows the Waste Truck, after a few rounds of hauling.
+const HAULER_WASTE_UNITS = 300;
+const wasteProcessed = () => (typeof WasteSystem !== 'undefined' && WasteSystem.getTotalProcessed?.()) || 0;
 const beltTileCount = () => {
   let n = EntityRegistry.getByType(T.CONVEYOR).size;
   for (const t of [T.PIPE, T.UNDERGNDPIPE]) for (const p of EntityRegistry.getByType(t)) if (p._underConveyor) n++;
@@ -1188,11 +1191,11 @@ const Progression = (() => {
     {
       id:    T.HAULER,
       tier:  2,
-      // Gated on a belt network big enough that hauling by road starts to
-      // pay off over laying yet more conveyor.
+      // Gated on waste hauled and processed: the Hauler follows the Waste
+      // Truck once the player has run it for a while.
       label: 'Hauler',
-      check: () => beltTileCount() >= HAULER_BELT_TILES,
-      hint:  `Have ${HAULER_BELT_TILES} conveyor belt tiles on the map`,
+      check: () => wasteProcessed() >= HAULER_WASTE_UNITS,
+      hint:  `Process ${HAULER_WASTE_UNITS} waste units at a waste facility`,
     },
     {
       id:    T.ROAD,
@@ -2102,7 +2105,7 @@ const Progression = (() => {
       if (type === T.CONVEYOR)       return Math.min(1, CoalSystem.getTotalMined() / 500);
       if (type === T.UNDERGNDCONVEYOR) return Math.min(1, CoalSystem.getTotalMined() / 500);
       if (type === T.CONVEYORSPLITTER) return Math.min(1, beltTileCount() / SPLITTER_BELT_TILES);
-      if (type === T.HAULER)           return Math.min(1, beltTileCount() / HAULER_BELT_TILES);
+      if (type === T.HAULER)           return Math.min(1, wasteProcessed() / HAULER_WASTE_UNITS);
       if (type === T.SOLIDSTORAGE)   return Math.min(1, CoalSystem.getTotalMined() / 500);
       if (type === T.FASTTRAVEL) {
         for (const e of EntityRegistry.getByType(T.COALGENERATOR)) if (e.powered && e._fuelled) return 1;
