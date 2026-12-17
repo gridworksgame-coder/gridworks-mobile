@@ -575,7 +575,7 @@ const AutoHaulSystem = (() => {
       const ok = (o._cargoAmount > 0.01 && o._cargoKind) || (o._haulerLeg && o._haulerLeg.kind);
       if (ok) busy[ok] = (busy[ok] || 0) + 1;
     }
-    let best = null, bestCost = Infinity, anyRoom = false;
+    let best = null, bestCost = Infinity, anyRoom = false, cutOff = null;
     for (const dd of dests) {
       const d = dd.e, k = dd.k, room = roomAt(dd, null), cap = truckCargoCap(trk, k);
       if (room < HAULER_MIN_LOAD) { d._haulWaitSince = undefined; continue; }
@@ -590,7 +590,7 @@ const AutoHaulSystem = (() => {
       for (const s of C.sources(k)) {
         if (s === d || s._lightningDamaged) continue;
         const key = _key(s);
-        if (_isBlacklisted(trk, key, now)) continue;
+        if (_isBlacklisted(trk, key, now)) { if (C.avail(k, s) >= HAULER_MIN_LOAD) cutOff = cutOff || s; continue; }
         const avail = C.avail(k, s);
         if (avail < HAULER_MIN_LOAD || avail < Math.min(cap, room) * 0.3) continue;
         // Another Hauler is already on this source: only join it if there is
@@ -605,6 +605,7 @@ const AutoHaulSystem = (() => {
         if (cost < bestCost) { bestCost = cost; best = { s, k, d, want: Math.min(cap, room) }; }
       }
     }
+    if (!best && cutOff) return { kind: 'idle', status: `Standing by: no route to ${_entLabel(cutOff)}, the only surplus it could use` };
     if (!best) return { kind: 'idle', status: anyRoom ? 'Standing by: nothing in surplus to collect' : 'Standing by: everything asking is full' };
     trk._haulDest = best.d;
     return fuelFirst(best.s) || { kind: 'source', entity: best.s, leg: { mode: 'load', kind: best.k, ent: best.s, dest: best.d, want: best.want }, desc: stop(best.s),
@@ -692,6 +693,15 @@ const AutoHaulSystem = (() => {
       trk._autoHaulClaim = null;
       trk._autoHaulSnapshot = null;
       trk._autoHaulStatus = 'Rerouting…';
+      // A Hauler says so (Pierce, 2026-12-17: one sat still beside a full
+      // bin it had no way out to, and with a second Hauler able to reach it
+      // dispatch's water card stayed quiet, so nothing said why).
+      if (trk._hauler && plan.entity) {
+        const where = _entLabel(plan.entity);
+        trk._autoHaulStatus = `No route to ${where}: trying something else`;
+        _say(trk, `🚛 ${TruckSystem.displayName(trk)} can't make it to ${where}: no route there. Check for water with no bridge, or buildings boxing it in.`,
+             '#ffb040', '#180c00', '#604010', now);
+      }
       trk._autoHaulStatusKey = _statusKey(trk);
       return false;
     }

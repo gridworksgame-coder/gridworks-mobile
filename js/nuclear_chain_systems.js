@@ -311,7 +311,11 @@ const FuelPlantSystem = (() => {
       // Check connections
       const acidResult = hasAcidPipe(e);
       e._hasAcid    = acidResult.found || (e._truckAcid || 0) > 0;
-      e._acidLine   = acidResult.found;   // HaulerConsumers: short of acid with no line
+      e._acidLine   = acidResult.found;
+      // HaulerConsumers: short of acid / uranium. No line at all to start
+      // with; below, also a line that came up short this tick (a belt to an
+      // empty mine or bin is still a line).
+      e._acidShort  = !acidResult.found;
       // The Chemical Plant lights its own line only while it holds acid: with
       // tank stock on the line, light it from here so the pipe shows what it
       // carries, whether or not this plant drew any this tick (as the runs
@@ -320,6 +324,7 @@ const FuelPlantSystem = (() => {
       const uraniumResult = hasUraniumConveyor(e);
       e._hasUranium = uraniumResult.found || (e._truckUranium || 0) > 0;
       e._uraniumLine = uraniumResult.found;
+      e._uraniumShort = !uraniumResult.found;
 
       // Mark rod output conveyor unconditionally — the reactor detects
       // physical connection via BFS regardless of fuel plant power state.
@@ -383,6 +388,7 @@ const FuelPlantSystem = (() => {
       for (const tk of acidResult.tanks || []) acidStock += tk._crude || 0;
       acidStock += e._truckAcid || 0;
       const acidHad  = Math.min(acidNeed, acidStock);
+      if (acidHad < acidNeed * 0.99) e._acidShort = true;
       if (acidHad <= 0) return;   // not enough acid
       const acidK = acidHad / acidNeed;
 
@@ -408,6 +414,7 @@ const FuelPlantSystem = (() => {
         e._truckUranium -= take; uTaken += take;
         if (e._truckUranium < 1e-6) e._truckUranium = 0;
       }
+      if (uTaken < uNeed * 0.99) e._uraniumShort = true;
       const ratio = uFull > 0 ? uTaken / uFull : 0;
       if (ratio > 0) {
         let owe = acidNeed * ratio;

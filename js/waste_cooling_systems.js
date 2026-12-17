@@ -321,9 +321,9 @@ const HaulerConsumers = (() => {
       short: (e) => !e._rodLine || (e._rodBuffer || 0) < rodCap(e) * 0.3,
       off:   (e) => e._lightningDamaged || e._detonated },
     { kind: 'acid', type: () => T.FUELPLANT, ...fp('acid', '_truckAcid', 'acidCapacity'),
-      short: (e) => !e._acidLine, off: (e) => e._lightningDamaged || typeof FuelPlantSystem === 'undefined' },
+      short: (e) => !!e._acidShort, off: (e) => e._lightningDamaged || typeof FuelPlantSystem === 'undefined' },
     { kind: 'uranium', type: () => T.FUELPLANT, ...fp('uranium', '_truckUranium', 'uraniumCapacity'),
-      short: (e) => !e._uraniumLine, off: (e) => e._lightningDamaged || typeof FuelPlantSystem === 'undefined' },
+      short: (e) => !!e._uraniumShort, off: (e) => e._lightningDamaged || typeof FuelPlantSystem === 'undefined' },
   ]);
   const entryFor = (e, kind) => (e && list().find(c => c.kind === kind && c.type() === e.type)) || null;
   const wants = (c, e) => !e._constructing && !c.off(e) && c.level(e) < 0.5 && (c.short(e) || c.level(e) > 0);

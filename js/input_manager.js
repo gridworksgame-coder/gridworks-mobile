@@ -2197,7 +2197,10 @@ const InputManager = (() => {
     Economy.spend(cost);
     // The Hauler tool places a Truck entity flagged as one (truckSpec).
     const entity = new Entity(type === T.HAULER ? T.TRUCK : type, col, row);
-    if (type === T.HAULER) { entity._hauler = true; entity.def = EntityDefs[T.HAULER]; }
+    // A new Hauler starts parked (Pierce, 2026-12-17): START HAULING in its
+    // panel sets it going. Saves from before keep theirs running (_haulerOn
+    // unset means on).
+    if (type === T.HAULER) { entity._hauler = true; entity.def = EntityDefs[T.HAULER]; entity._haulerOn = false; }
     entity.width  = w;
     entity.height = h;
     if (_list < def.cost) entity._paid = cost - _fillCost;   // any discounted build (hookup deal, contract perk) is refunded as paid
