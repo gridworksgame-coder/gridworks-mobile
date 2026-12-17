@@ -520,20 +520,29 @@ const AutoHaulSystem = (() => {
     // would be refused at the dock (one material per trip) and never load.
     if (cargo > 0.01 && trk._cargoKind && kinds[trk._cargoKind]) {
       const k = trk._cargoKind, label = kinds[k].label;
-      let best = null, bestD = Infinity, asking = false;
+      let best = null, bestD = Infinity, asking = false, cutOff = null;
       // Where the planner meant this load to go, if it still has room.
       const meant = trk._haulDest && dests.find(d => d.e === trk._haulDest && d.k === k);
       for (const d of meant ? [meant] : dests) {
         if (d.k !== k) continue;
         asking = true;
-        if (roomAt(d, trk._cargoMeta) < 1 || _isBlacklisted(trk, _key(d.e), now)) continue;
+        if (roomAt(d, trk._cargoMeta) < 1) continue;
+        if (_isBlacklisted(trk, _key(d.e), now)) { cutOff = cutOff || d.e; continue; }
         const dist = _distTiles(trk, d.e) * urgency(d);
         if (dist < bestD) { bestD = dist; best = d.e; }
       }
       if (!best && meant) for (const d of dests) {
-        if (d.k !== k || roomAt(d, trk._cargoMeta) < 1 || _isBlacklisted(trk, _key(d.e), now)) continue;
+        if (d.k !== k || roomAt(d, trk._cargoMeta) < 1) continue;
+        if (_isBlacklisted(trk, _key(d.e), now)) { cutOff = cutOff || d.e; continue; }
         const dist = _distTiles(trk, d.e) * urgency(d);
         if (dist < bestD) { bestD = dist; best = d.e; }
+      }
+      // Somewhere wants it but there is no way there yet (water with no
+      // bridge, say): keep the load and wait, never tip it. Building a road
+      // or bridge sends it straight off (see tick()).
+      if (!best && cutOff) {
+        trk._holdSince = undefined;
+        return { kind: 'idle', status: `Holding ${label}: no route to ${_entLabel(cutOff)} yet. Build a road or bridge there` };
       }
       if (!best) {
         // Nothing can take this: nothing asks for it any more (its request
@@ -711,6 +720,10 @@ const AutoHaulSystem = (() => {
       // bin it had no way out to, and with a second Hauler able to reach it
       // dispatch's water card stayed quiet, so nothing said why).
       if (trk._hauler && plan.entity) {
+        // No route is not something waiting fixes: the stop is left alone
+        // until a road or bridge is built or lost (tick() clears it then),
+        // with no timer (Pierce, 2026-12-17).
+        if (trk._autoHaulTargetKey) { _blacklist(trk)[trk._autoHaulTargetKey] = Infinity; delete _attempts(trk)[trk._autoHaulTargetKey]; }
         const where = _entLabel(plan.entity);
         trk._autoHaulStatus = `No route to ${where}: trying something else`;
         _say(trk, `🚛 ${TruckSystem.displayName(trk)} can't make it to ${where}: no route there. Check for water with no bridge, or buildings boxing it in.`,
@@ -905,6 +918,18 @@ const AutoHaulSystem = (() => {
         if (trk._hauler) {
           delete trk._autoHaulPendingEnable;
           if (trk._haulerOn === false) continue;
+          // A road or bridge built (or lost) since it last looked: forget the
+          // stops it had given up on as unreachable and plan again now,
+          // rather than sitting out the rest of BLACKLIST_SECONDS beside a
+          // bridge the player has just put down (Pierce, 2026-12-17).
+          const dv = EntityRegistry.getDriveVersion ? EntityRegistry.getDriveVersion() : 0;
+          if (trk._haulDriveVer !== dv) {
+            if (trk._haulDriveVer !== undefined && (Object.keys(trk._autoHaulBlacklist || {}).length || Object.keys(trk._autoHaulAttempts || {}).length)) {
+              trk._autoHaulBlacklist = {}; trk._autoHaulAttempts = {};
+              if (!trk._autoDispatch && !trk._haulState) trk._autoHaulNextPlan = 0;
+            }
+            trk._haulDriveVer = dv;
+          }
           if (!trk._autoHaulEnabled) {
             trk._autoHaulEnabled   = true;
             trk._autoHaulBlacklist = {}; trk._autoHaulAttempts = {};
