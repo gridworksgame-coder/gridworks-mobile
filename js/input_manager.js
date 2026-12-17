@@ -3111,6 +3111,15 @@ const InputManager = (() => {
   // Dams and Hydro Turbines snap to a river span / reservoir the same way:
   // the repeat landed on the one just built ("A dam already exists here.",
   // "Turbine footprint is blocked by a building.").
+  const _LINE_TOOLS = new Set([T.POLE, T.POWERTOWER, T.HVPYLON].filter(Boolean));   // overhead-line supports
+  // The support under the cursor itself (not the tool's centred anchor tile,
+  // which for a 3x3 pylon is a tile up and left) that a run of the selected
+  // line tool can start from: one it links to overhead, else null.
+  function _runFromAt(sx, sy) {
+    const w = Camera.screenToWorld(sx, sy), t = GridManager.worldToTile(w.x, w.y);
+    const e = GridManager.getEntity(t.col, t.row);
+    return e && _LINE_TOOLS.has(e.type) && PowerNetwork.lineSpan?.(e.type, state.selectedTool) ? e : null;
+  }
   const NO_DRAG_REPLACE_TOOLS = new Set([T.POLE, T.COALMINE, T.COALMINE2, T.DAM, T.HYDROTURBINE,
     T.PUMPJACK, T.PUMPJACK2, T.GEOWELL, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2,
     T.LITHIUMMINE, T.RAREEARTHMINE, T.HELIUMWELL, T.HELIUMWELL2, T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.MK4RESEARCH, T.MK5RESEARCH, T.REPROCESSOR, T.SPENTFUELPOOL, T.MOXPLANT, T.ADVREACTOR,
@@ -4361,6 +4370,12 @@ const InputManager = (() => {
         state.dragEntity  = null;
         state.dragCanDrop = false;
         isPanning = false;
+      } else if (e.button === 0 && _LINE_TOOLS.has(state.selectedTool) && _runFromAt(sx, sy)) {
+        // Pressing a pole, tower or pylon tool on one already standing starts
+        // a run from it (tryPoleAt / _poleRunFirst). It used to pan the
+        // camera or buzz "blocked", as on any occupied tile.
+        isPanning = false;
+        state._poleDragOrigin = _runFromAt(sx, sy);
       } else if (!state.selectedTool || (toolActive && occupied && !_overOwnDeposit(state.selectedTool, col, row) && !((state.selectedTool === T.COALMINE || state.selectedTool === T.COALMINE2) && entity && entity.type === T.COALDEPOSIT) && !((state.selectedTool === T.PUMPJACK || state.selectedTool === T.PUMPJACK2) && !!_depositOverlap(T.OILDEPOSIT, col, row, EntityDefs[state.selectedTool].width || 3, EntityDefs[state.selectedTool].height || 3)) && !(state.selectedTool === T.URANIUMMINE && entity && entity.type === T.URANIUMDEPOSIT) && !(state.selectedTool === T.SULFURMINE && entity && entity.type === T.SULFURDEPOSIT) && !(state.selectedTool === T.SULFURMINE2 && entity && (entity.type === T.SULFURDEPOSIT || entity.type === T.SULFURMINE)) && !(state.selectedTool === T.LITHIUMMINE && entity && entity.type === T.LITHIUMDEPOSIT) && !(state.selectedTool === T.RAREEARTHMINE && entity && entity.type === T.RAREEARTHDEPOSIT) && !(state.selectedTool === T.HELIUMWELL && entity && entity.type === T.HELIUMDEPOSIT) && !(state.selectedTool === T.HELIUMWELL2 && entity && (entity.type === T.HELIUMDEPOSIT || entity.type === T.HELIUMWELL)) && !(state.selectedTool === T.GEOWELL && entity && entity.type === T.GEODEPOSIT) && !(state.selectedTool === T.WIRE && entity && entity.type === T.PIPE) && !(state.selectedTool === T.CONVEYOR && entity && entity.type === T.WIRE) && !(state.selectedTool === T.CONVEYOR && entity && entity.type === T.PIPE) && !((state.selectedTool === T.CONVEYOR || state.selectedTool === T.CONVEYORSPLITTER) && entity && entity.type === T.CONVEYOR) && !(state.selectedTool === T.PIPE && entity && entity.type === T.WIRE) && !(state.selectedTool === T.PIPE && entity && entity.type === T.CONVEYOR) && !((state.selectedTool === T.PIPE || state.selectedTool === T.WIRE || state.selectedTool === T.CONVEYOR || state.selectedTool === T.BRIDGE || state.selectedTool === T.POLE || state.selectedTool === T.SHAFT || state.selectedTool === T.WATEREXTRACTOR || state.selectedTool === T.DAM || state.selectedTool === T.HYDROTURBINE) && entity && entity.type === T.WATER) && !(state.selectedTool === T.UNDERGNDPIPE && entity && entity.type === T.WIRE) && !(state.selectedTool === T.ROAD && entity && (entity.type === T.WIRE || entity.type === T.PIPE || entity.type === T.UNDERGNDPIPE || entity.type === T.ROAD)))) {
         // TruckPatrolPanel deliberately excluded — it should only close via
         // its own CLOSE button (or an explicit action like deleting the
@@ -4887,6 +4902,7 @@ const InputManager = (() => {
     _pathDeleteHold = false;
     _pressRemoved = null;
     state._poleDragOrigin = null;
+    state._poleRunStart = null;
     state._poleLastPlaced = null;
     state._roadLastPlaced = null;
     state._bridgeDrag = null;
@@ -5954,6 +5970,7 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
     // An HV pylon goes down every full span (hvSpan, 40 tiles): the drag is
     // locked to one axis, so the next one stands exactly in reach.
     const poleInterval = state.selectedTool === T.HVPYLON ? (EntityDefs[T.HVPYLON].hvSpan || 40) : isTower ? 9 : 4;
+    if (state._poleDragOrigin && !state._poleLastPlaced) { _poleRunFirst(col, row); return; }
     if (!state._poleLastPlaced) state._poleLastPlaced = { col, row };
     const lp = state._poleLastPlaced;
     const dist = Math.abs(col - lp.col) + Math.abs(row - lp.row);
@@ -5961,6 +5978,32 @@ if (e.code === 'Space' && !e.target.matches('input, textarea')) {
       tryPlace(col, row);
       state._poleLastPlaced = { col, row };
     }
+  }
+  // A run started on a standing pole, tower or pylon (state._poleDragOrigin,
+  // set on the press; 2026-12-17, Pierce: start a pylon run from a tower):
+  // the first new piece goes at the furthest anchor along the drag axis
+  // whose centre is still within the span between the two types
+  // (PowerNetwork.lineSpan: tower to pylon 10, pole to tower 5.5, ...),
+  // counting the sideways offset the axis lock leaves between their centres.
+  // From there tryPoleAt carries on at the new type's own spacing.
+  function _poleRunFirst(col, row) {
+    const o = state._poleDragOrigin, tool = state.selectedTool, d = EntityDefs[tool] || {};
+    const w = d.width || 1, h = d.height || 1;
+    if (!state._poleRunStart) { state._poleRunStart = { col, row }; return; }
+    const st = state._poleRunStart, dc = col - st.col, dr = row - st.row;
+    if (!dc && !dr) return;
+    const horiz = Math.abs(dc) >= Math.abs(dr), dir = Math.sign(horiz ? dc : dr);
+    const ocx = o.col + (o.width || 1) / 2, ocy = o.row + (o.height || 1) / 2;
+    const span = PowerNetwork.lineSpan(o.type, tool);
+    const perp = horiz ? (row + h / 2) - ocy : (col + w / 2) - ocx;
+    if (!span || Math.abs(perp) >= span) { state._poleDragOrigin = null; state._poleLastPlaced = { col: st.col, row: st.row }; return; }
+    const A = Math.sqrt(span * span - perp * perp) - 1e-6, oc = horiz ? ocx : ocy, half = (horiz ? w : h) / 2;
+    const t = dir > 0 ? Math.floor(oc + A - half) : Math.ceil(oc - A - half);
+    const at = horiz ? col : row;
+    if (dir > 0 ? at < t : at > t) return;   // not that far yet
+    const pc = horiz ? t : col, pr = horiz ? row : t;
+    tryPlace(pc, pr);
+    state._poleLastPlaced = { col: pc, row: pr };
   }
 
   // Wind turbines dragged out in a row: every one lands on a lattice a

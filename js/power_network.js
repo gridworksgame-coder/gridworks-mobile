@@ -1864,6 +1864,12 @@ const PowerNetwork = (() => {
     recomputeWireHops: forceRecomputeWireHops,
     hvLinks,
     lineLinks,
+    // Longest overhead span (tiles, centre to centre) that links a support
+    // of type a to one of type b; 0 = they never link (a pole and a pylon).
+    lineSpan(a, b) {
+      if (a === T.HVPYLON && b === T.HVPYLON) return (EntityDefs[T.HVPYLON] && EntityDefs[T.HVPYLON].hvSpan) || 40;
+      return _plSpan({ type: a }, { type: b });
+    },
     hvPreview,
     linePreview,
     // Escape hatch: drop the cached network components. The cache keys off
