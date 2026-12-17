@@ -130,8 +130,14 @@ const RainSystem = (() => {
     _lastPanX = Camera.x;
     _lastPanY = Camera.y;
 
-    const PARALLAX_BG = 0.12;
-    const PARALLAX_FG = 0.32;
+    // Rain streaks shift a little with a pan. Snow hangs in the air over the
+    // town, so it moves with the ground (the camera is in world units: the
+    // ground slides pan * zoom pixels), the near flakes a touch faster than
+    // the far ones. It used to shift 0.12-0.32 of the pan whatever the zoom,
+    // so the flakes stayed with the screen as the town slid by under them
+    // (Pierce 2026-12-17: "follows the camera too much").
+    const PARALLAX_BG = snow ? 0.85 * zoom : 0.12;
+    const PARALLAX_FG = snow ? 1.1 * zoom : 0.32;
 
     // Camera parallax always runs — even when paused or fast-forwarding
     // Also recycle drops that go off-screen due to panning while paused

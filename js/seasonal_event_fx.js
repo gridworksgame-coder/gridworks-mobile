@@ -981,7 +981,8 @@ const SeasonalEventFx = (() => {
     let n = 0;
     for (const e of list) {
       if (!pred(e) || !onScreen(e, v.c0, v.c1, v.r0, v.r1, 1)) continue;
-      fn(e, hash(e), (e.width || 1) * TILE, (e.height || 1) * TILE);
+      _owner = e;
+      try { fn(e, hash(e), (e.width || 1) * TILE, (e.height || 1) * TILE); } finally { _owner = null; }
       if (++n >= cap) break;
     }
   }
@@ -997,12 +998,28 @@ const SeasonalEventFx = (() => {
   const SHIRTS  = ['#e04848', '#4878e0', '#f0c040', '#40b070', '#c060d0', '#f08030', '#f0f0f0', '#38404a'];
 
   // A person from above-and-in-front: a shirt and a head. `s` is their height.
+  // Not on another building's lot (onOtherLot), for whichever building is
+  // being dressed (_owner, set by each()).
+  let _owner = null;
   function person(ctx, x, y, s, shirt, bob = 0) {
+    if (_owner && onOtherLot(_owner, x, y)) return;
     _stood.push(x - s * 0.35, y - s * 1.2 + bob, s * 0.7, s * 1.25);
     ctx.fillStyle = shirt;
     ctx.fillRect(x - s * 0.3, y - s * 0.75 + bob, s * 0.6, s * 0.62);
     ctx.fillStyle = '#e6c29c';
     ctx.beginPath(); ctx.arc(x, y - s * 0.92 + bob, s * 0.24, 0, 6.283); ctx.fill();
+  }
+  // Whether (x, y) (world px) is on another building's lot. The queues and
+  // crowds stand out in front of a building, and where another one sits
+  // right in front of it they stood on that one's lot: under its car park
+  // and walls, redrawn over them (EventsBehind), and in plain sight once it
+  // was faded with C (Pierce 2026-12-17, a crowd under the Coil Dog). They
+  // stand only where there is ground to stand on.
+  function onOtherLot(e, x, y) {
+    if (typeof GridManager === 'undefined') return false;
+    const o = GridManager.getEntity(Math.floor(x / TILE), Math.floor(y / TILE));
+    if (!o || o === e || o.type === T.ROAD || (GridManager.isVegetation && GridManager.isVegetation(o))) return false;
+    return o.type === T.HOUSE || o.type === T.COMMERCIAL || o.type === T.INDUSTRIAL || (o.width || 1) > 1 || (o.height || 1) > 1;
   }
   // A queue along the front of a building, from its door out to the right.
   function queue(ctx, e, h, w, hh, t, n, bags) {
@@ -1602,6 +1619,7 @@ const SeasonalEventFx = (() => {
     tourists(ctx, t, v) {
       each(v, SUB([...HOTELS, ...EATS]), 24, (e, h, w, hh) => {
         const px = e.col * TILE + w * (0.15 + 0.2 * rnd(h, 2)), py = e.row * TILE + hh + TILE * 0.55;
+        if (onOtherLot(e, px, py)) return;                     // no pavement out front: no parasol, no crowd
         ctx.fillStyle = h & 1 ? '#ff6050' : '#40a0ff';
         ctx.beginPath(); ctx.arc(px, py, TILE * 0.32, 0, 6.283); ctx.fill();
         ctx.fillStyle = '#ffffff';

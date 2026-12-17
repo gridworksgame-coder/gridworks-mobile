@@ -793,7 +793,8 @@ const HouseArt = (() => {
       if (!HOUSE_ART_LAYOUT || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return null;
       const Ls = HOUSE_ART_LAYOUT[style]; if (!Ls || !Ls.length) return null;
       const k = ((v % Ls.length) + Ls.length) % Ls.length, im = get(`house_${style}_${k}`);
-      return im ? { im, L: Ls[k] } : null;
+      const name = `house_${style}_${k}`;
+      return im ? { im, L: Ls[k], name } : null;
     },
   };
 })();
@@ -1173,7 +1174,10 @@ function _renderFamilyHouse(e, px, py, t, tier) {
       // tree at a back corner spreads over the lot's edge, and was sheared off
       // flat there (Pierce). The front yard, its hedges and path, stays inside.
       ctx.beginPath(); ctx.rect(X(1), Y(-10), 38*s, 49*s); ctx.rect(X(-5), Y(-10), 50*s, 30*s); ctx.clip();
-      _cwFrame(HOUSE_ART_LAYOUT._frame, X(20), Y(20), 1/3, 1/3).draw(im);
+      const hf = _cwFrame(HOUSE_ART_LAYOUT._frame, X(20), Y(20), 1/3, 1/3);
+      hf.draw(im);
+      // the garden tree turns with the seasons (property_trees.js)
+      if (typeof PropertyTrees !== 'undefined') PropertyTrees.over(ctx, e, art.name, im, hf.fx, hf.fy, hf.fw, hf.fh, e.col | 0, e.row | 0);
       // windows: lit from inside by the household's evening (rendered glass otherwise)
       (L.win || []).forEach(([u0, v0, u1, v1], k) => {
         const hv = rnd(100 + k), w = u1 - u0, h = v1 - v0;
@@ -1771,7 +1775,8 @@ RenderSplit.register(T.HOUSE, {
       + (e._hsSwing | 0)
       + (rel < 100 || sat < 80 ? (rel < 50 ? 2 : rel < 80 ? 1 : 0) + '' + (sat < 50 ? 2 : sat < 75 ? 1 : 0) : '-')
       + (e.houseWealthTier || '') + (e.commercialSubtype || '')
-      + (e._haArt ? 'A' : 'P' + HouseArt.gen);                 // painted until its rendered sprite loads
+      + (e._haArt ? 'A' : 'P' + HouseArt.gen)                  // painted until its rendered sprite loads
+      + (typeof Seasons !== 'undefined' ? Seasons.foliageStep() : '');   // its garden tree turns (property_trees.js)
   },
 });
 
@@ -9045,6 +9050,9 @@ function _indTreesOver(e, px, py, key, L) {
   ctx.beginPath(); ctx.rect(px - 1e5, py - 1e5, F.W + 2e5, F.H + 1e5); ctx.clip();
   if (e.powered === false && !_offGridPark(e)) ctx.filter = 'brightness(0.58)';
   F.draw(im, L.rect);
+  // its trees turn with the seasons (property_trees.js); the canopies are
+  // read from the layer as rendered, before any cut-outs
+  if (typeof PropertyTrees !== 'undefined') { const [rx, ry, rw, rh] = F.rectPx(L.rect); PropertyTrees.over(ctx, e, 'ind_' + key + '_tr', im0, rx, ry, rw, rh, e.col | 0, e.row | 0); }
   ctx.restore();
 }
 // Lays the still model back over live items that pass behind a part of it

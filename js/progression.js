@@ -519,13 +519,12 @@ const Progression = (() => {
       tier:  3,
       label: 'Cooling Tower',
       // Before the reactor, not after it (Pierce, 2026-12-17): half the
-      // reactor's 800 rods, and water flowing in pipes, which is what the
-      // tower runs on. An uncooled reactor goes critical in about a minute,
+      // reactor's 800 rods. (It also asked for 5000 water pumped; rods only
+      // now, Pierce the same day.) An uncooled reactor goes critical in about a minute,
       // so the tower must never come after one can run.
       requires: { label: 'Research MK3', met: () => Progression.isUnlocked(T.RESEARCH3) },
       goals: [
         { verb: 'Produce', what: 'uranium fuel rods', target: 400, get: () => (typeof FuelPlantSystem !== 'undefined') ? FuelPlantSystem.getTotalRods() : 0 },
-        { verb: 'Pump', what: 'units of water through pipes', target: 5000, get: () => (typeof HydroSystem !== 'undefined' && HydroSystem.getWaterSinceMk3) ? HydroSystem.getWaterSinceMk3() : 0 },
       ],
     },
     {
