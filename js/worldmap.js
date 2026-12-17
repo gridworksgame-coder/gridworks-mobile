@@ -275,6 +275,8 @@ const WorldMapSystem = (() => {
     [T.TOWNHALL,       '#d0a840'],
     [T.CIVICCENTER,    '#b890e0'],
     [T.COURTHOUSE,     '#8090d0'],
+    [T.JAIL,           '#e0a040'],
+    [T.PRISON,         '#ff6040'],
     [T.EMS,            '#ff4040'],
     [T.HOSPITAL,       '#40e0b0'],
     [T.UNIVERSITY,     '#60c0ff'],

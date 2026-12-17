@@ -20,6 +20,9 @@ const EntityDefs = {
   [T.TOWNHALL]:     { label: 'Town Hall',          color: '#12121e', glowColor: '#d0a840', powerOutput: 0, powerInput:  8, throughput: 0, cost:  18000, upkeep:  -6.0, income:  6.0, width: 9, height: 9 },
   [T.CIVICCENTER]:  { label: 'Civic Center',        color: '#12121e', glowColor: '#b890e0', powerOutput: 0, powerInput: 15, throughput: 0, cost:  25000, upkeep:  -8.5, income:  8.5, width: 6, height: 5 },
   [T.COURTHOUSE]:   { label: 'Courthouse',           color: '#12121e', glowColor: '#8090d0', powerOutput: 0, powerInput: 20, throughput: 0, cost:  32500, upkeep: -12.5, income: 12.5, width: 6, height: 6 },
+  // County Jail and High-Security Prison: steady round-the-clock loads that must never go dark (PrisonSystem: backup window, breakouts).
+  [T.JAIL]:         { label: 'County Jail',          color: '#14141a', glowColor: '#e0a040', powerOutput: 0, powerInput: 60, throughput: 0, cost:  45000, upkeep: -22.0, income: 22.0, width: 10, height: 8 },
+  [T.PRISON]:       { label: 'Blackrock Penitentiary', color: '#121416', glowColor: '#ff6040', powerOutput: 0, powerInput: 520, minDraw: 460, throughput: 0, cost: 220000, upkeep: -140.0, income: 140.0, width: 30, height: 22 },
   [T.EMS]:          { label: 'Emergency Services',   color: '#12121e', glowColor: '#ff4040', powerOutput: 0, powerInput: 30, throughput: 0, cost:  40000, upkeep: -18.5, income: 18.5, width: 6, height: 4 },
   [T.HOSPITAL]:     { label: 'Hospital',             color: '#12121e', glowColor: '#40e0b0', powerOutput: 0, powerInput: 50, throughput: 0, cost:  52500, upkeep: -25.0, income: 25.0, width: 14, height: 12 },
   [T.UNIVERSITY]:   { label: 'University',           color: '#12121e', glowColor: '#60c0ff', powerOutput: 0, powerInput: 110, minDraw: 45, throughput: 0, cost:  60000, upkeep: -32.5, income: 32.5, width: 23, height: 17 },   // 45–110 kW daily curve (DemandCurves)

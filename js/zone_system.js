@@ -432,7 +432,7 @@ const ZoneSystem = (() => {
     }
     if (!_govFound) console.warn('Gov zone NOT set; no GOVBUILDING found on grid');
     // Re-expand gov zone for any civic buildings already on the grid
-    const _CIVIC = new Set([T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]);
+    const _CIVIC = new Set([T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]);
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       const e = GridManager.getEntity(c, r);
       if (e && _CIVIC.has(e.type) && e.col === c && e.row === r) {
@@ -442,7 +442,7 @@ const ZoneSystem = (() => {
     // The National Government Zone: round the national buildings standing
     // now. The spots its plan holds for the rest are kept clear without
     // being drawn (see _heldNational).
-    for (const t of [T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ])
+    for (const t of [T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ])
       for (const e of EntityRegistry.getByType(t)) joinGovZone(e, NATIONAL_ZONE_LABEL);
     _heldAt = -Infinity;
     _version++;

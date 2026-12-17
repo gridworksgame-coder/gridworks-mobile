@@ -165,8 +165,8 @@ const Advisor = (() => {
                                 T.NUCLEARREACTOR, T.ADVREACTOR, T.COOLINGTOWER, T.COOLINGTOWER2]);
   const NO_POWER_CHECK = new Set([T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON].filter(Boolean));
   const CUSTOMER_TYPES = new Set([T.HOUSE, T.CABIN, T.COMMERCIAL, T.INDUSTRIAL, T.GOVBUILDING, T.CELLTOWER, T.FIBERHUB, T.TOWNHALL,
-    T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT,
-    T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ].filter(Boolean));
+    T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT,
+    T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ].filter(Boolean));
 
   const pipeAt = (c, r) => GridManager.inBounds(c, r) ? getPipe(GridManager.getEntity(c, r)) : null;
   const fluidAt = (c, r) => { const p = pipeAt(c, r); return p ? pipeCurrentFluid(p) : null; };

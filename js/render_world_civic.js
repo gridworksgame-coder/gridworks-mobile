@@ -1485,6 +1485,7 @@ function renderGovCivic(e, px, py, t) {
     if (e.type === T.TOWNHALL)     { renderTownHall(e, px, py, t);    return; }
     if (e.type === T.CIVICCENTER)  { renderCivicCenter(e, px, py, t); return; }
     if (e.type === T.COURTHOUSE)   { renderCourthouse(e, px, py, t);  return; }
+    if ((e.type === T.JAIL || e.type === T.PRISON) && typeof PrisonSystem !== 'undefined') { PrisonSystem.renderBuilding(e, px, py, t); return; }   // prison_system.js
     if (e.type === T.EMS)          { renderEMS(e, px, py, t);         return; }
     if (e.type === T.UNIVERSITY)   { renderUniversity(e, px, py, t);  return; }
     if (e.type === T.TRANSPORTHUB) { renderTransportHub(e, px, py, t); return; }

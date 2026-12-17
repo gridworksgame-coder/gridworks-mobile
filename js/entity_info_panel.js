@@ -2396,7 +2396,7 @@ const EntityInfoPanel = (() => {
       const incomeNow = starved ? def.income * 0.5 : def.income;
       section(row('Income', `+$${incomeNow}/s`, starved ? 'bad' : 'good'), row('Built For', formatMoney(def.upfrontPaid), 'dim'));
     }
-    else if (e.type === T.TOWNHALL || e.type === T.CIVICCENTER || e.type === T.COURTHOUSE ||
+    else if (e.type === T.TOWNHALL || e.type === T.CIVICCENTER || e.type === T.COURTHOUSE || e.type === T.JAIL || e.type === T.PRISON ||
              e.type === T.EMS || e.type === T.HOSPITAL || e.type === T.UNIVERSITY || e.type === T.TRANSPORTHUB || e.type === T.NATIONALGOV || e.type === T.FUSIONLAB || e.type === T.AIRPORT || e.type === T.MILITARYBASE || e.type === T.LAUNCHCOMPLEX || e.type === T.NATIONALGRID || e.type === T.COMPANYHQ) {
       const def = EntityDefs[e.type];
       titleEl.textContent = def.label;
@@ -2424,6 +2424,9 @@ const EntityInfoPanel = (() => {
           ? [row('Power Draw', e.powered ? `${formatPower(Math.round(e._liveDemand ?? def.powerInput))} now` : '0 kW', e.powered ? 'good' : 'dim'),
              row('Draw Range', `${def.minDraw}–${formatPower(def.powerInput)} daily`, 'dim')]
           : [row('Power Draw', `${formatPower(def.powerInput)} constant`)]),
+        // Jail / prison: backup, inmates at large, probation (PrisonSystem).
+        ...((e.type === T.JAIL || e.type === T.PRISON) && typeof PrisonSystem !== 'undefined'
+          ? PrisonSystem.infoRows(e).map(r => row(r[0], r[1], r[2])) : []),
         ...(e.type === T.FUSIONLAB && typeof FusionResearch !== 'undefined'
           ? (() => {
               const v = FusionResearch.visual(e);

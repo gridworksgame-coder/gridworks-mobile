@@ -298,7 +298,10 @@ const SatisfactionSystem = (() => {
             const viewBonus = e.type === T.HOUSE ? TerrainSystem.viewFor(e).pts : 0;
             const onSite = falloutLvl ? LDS.contaminationAt(e.col, e.row, e.width || 1, e.height || 1).level : 0;
             const falloutPenalty = falloutFear + FALLOUT_ONSITE[onSite];
-            const target = Math.max(0, Math.min(100, BASE_SATISFACTION + boost + viewBonus - pollutionPenalty - grudgeCeiling - radioPenalty - falloutPenalty));
+            // An escaped inmate loose nearby (PrisonSystem): residents afraid to go out.
+            const fear = typeof PrisonSystem !== 'undefined' ? PrisonSystem.fearFor(e) : 0;
+            const target = Math.max(0, Math.min(100, BASE_SATISFACTION + boost + viewBonus - pollutionPenalty - grudgeCeiling - radioPenalty - falloutPenalty - fear));
+            if (fear >= 1) causes.push({ label: 'Escaped inmate nearby', pts: Math.round(fear), w: fear });
             if (falloutPenalty) causes.push({ label: onSite ? 'Living on contaminated ground' : 'Nuclear fallout fears', pts: falloutPenalty, w: falloutPenalty });
             const smog = Math.round(typeof PollutionSystem !== 'undefined' ? PollutionSystem.localExposureFor(e) : 0);
             const cityAir = Math.round(pollutionPenalty) - smog;

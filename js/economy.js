@@ -139,7 +139,7 @@ const Economy = (() => {
 
       // Hoisted once per tick (was previously rebuilt inside the loop, but
       // that code was also unreachable — see below).
-      const _GOV_BLDGS = new Set([T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ]);
+      const _GOV_BLDGS = new Set([T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ]);
 
       // Water, trees and bushes are ~80% of the registry and have no upkeep
       // and no income, so none of the branches below can touch them: visit
@@ -186,7 +186,8 @@ const Economy = (() => {
             // Reads the def rather than a literal — the Cell Tower's rate was
             // hardcoded here as 5 while its def said 5 and the info panel said
             // "+$5/s", three copies that could drift apart independently.
-            const _civicFee = e.def.income || 0;
+            // A jail or prison whose contract the state has pulled after a second breakout pays nothing (PrisonSystem).
+            const _civicFee = (e.def.income || 0) * (typeof PrisonSystem !== 'undefined' ? PrisonSystem.payMult(e) : 1);
             const _civicPaid = e.powered ? _civicFee : _civicFee * (outagePayPct(e.blackoutSeconds + dt) / 100);
             if (e.powered) {
               e.blackoutSeconds = Math.max(0, e.blackoutSeconds - dt);
@@ -374,8 +375,9 @@ const Economy = (() => {
           // (the other half of what it pays), so while it is dark that half
           // slides on the same outage curve as the income half above, where
           // it used to carry on in full.
-          if (e.def.upkeep) upkeep += (_GOV_BLDGS.has(e.type) && e.def.upkeep < 0 && !e.powered)
-            ? e.def.upkeep * (outagePayPct(e.blackoutSeconds) / 100) : e.def.upkeep;
+          if (e.def.upkeep) upkeep += ((_GOV_BLDGS.has(e.type) && e.def.upkeep < 0 && !e.powered)
+            ? e.def.upkeep * (outagePayPct(e.blackoutSeconds) / 100) : e.def.upkeep)
+            * (e.def.upkeep < 0 && typeof PrisonSystem !== 'undefined' ? PrisonSystem.payMult(e) : 1);
           // A Throttle Governor fitted to a generator (GovernorSystem) runs on
           // the generator's bill, like the cabinet it replaced did on its own.
           if (e._governor) upkeep += EntityDefs[T.GOVERNOR].upkeep;

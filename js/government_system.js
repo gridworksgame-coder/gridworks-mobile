@@ -181,6 +181,13 @@ const GovernmentSystem = (() => {
     { id: 'civiccenter', label: 'Civic Center',       desc: 'A Civic Center for a growing town.',
       reward: 20000, govBuilding: T.CIVICCENTER, phase: 2,
       goals: () => [_goal('Population', _getPopulation(), 350), _pct('Average satisfaction', _avg('satisfaction', 80), 75), ..._civicGap()] },
+    // County Jail: around MK2, once coal power is researched (Pierce,
+    // 2026-12-17). It must never go dark: PrisonSystem runs its backup
+    // window and the breakout if the power stays off past it.
+    { id: 'jail',        label: 'County Jail',        desc: 'A County Jail. Its locks and cameras must never lose power.',
+      reward: 22500, govBuilding: T.JAIL, phase: 2,
+      goals: () => [_goal('Population', _getPopulation(), 450), _unlocked('Research MK2 unlocked', T.RESEARCH2),
+                    _unlocked('Coal power researched', T.COALGENERATOR), ..._civicGap()] },
     { id: 'courthouse',  label: 'Courthouse',         desc: 'A Courthouse for the county seat.',
       reward: 25000, govBuilding: T.COURTHOUSE, phase: 3,
       goals: () => [_goal('Population', _getPopulation(), 600), _pct('Average reliability', _avg('reliability', 100), 85),
@@ -429,6 +436,20 @@ const GovernmentSystem = (() => {
       online: '◈ Hyperion Station is connected',
       noRoom: '◈ Hyperion Station is ready to break ground, but there is no clear land in or beside the National Government Zone; clear some space',
     },
+    // Blackrock Penitentiary (PrisonSystem): late game, once Drone Ports are
+    // unlocked, so the search drones that hunt escapees exist by the time a
+    // breakout can happen. Waits for the zone (the Government Center) and a
+    // grid of 8 MW, enough to carry its half-megawatt without a wobble.
+    [T.PRISON]: {
+      reward: 90000, icon: '⛓️', color: '#ff8060', border: '#602818',
+      due: () => _hasGovBuilding(T.NATIONALGOV) && Progression.isUnlocked(T.DRONEPORT) &&
+        PowerNetwork.stats.totalGenerated >= 8000,
+      title: 'Blackrock Penitentiary built',
+      built: 'Blackrock Penitentiary, a high-security prison, has been built in the National Government Zone',
+      card: 'Blackrock Penitentiary has opened in the National Government Zone. It must NEVER lose power: its backup batteries only hold the doors for a short while. Run a reliable feed out to it. Click to jump there',
+      online: '⛓ Blackrock Penitentiary is connected and locked down',
+      noRoom: '⛓ A high-security prison is ready to be built, but there is no clear land beside the National Government Zone; clear some space around it',
+    },
   };
   // The company's own headquarters (CompanyHQ): raised under wraps the moment
   // an Advanced Fusion Reactor is running, and unveiled by CompanyHQ's scene,
@@ -439,7 +460,7 @@ const GovernmentSystem = (() => {
     online: '🏢 Headquarters connected: the lights are on and the money is coming in',
     noRoom: '🎁 The government has something planned for you beside the National Government Zone, but there is no clear land there; clear some space around it',
   };
-  const NATIONAL_TYPES = [T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ];
+  const NATIONAL_TYPES = [T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ];
   // The block is founded around these five; Hyperion Station's spot is
   // reserved later, when Operation Hyperion opens (reserveNationalSlot).
   const FOUNDING_TYPES = [T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX];
@@ -569,7 +590,7 @@ const GovernmentSystem = (() => {
     const clash = (col, row) => avoid.some(p =>
       col < p.col + p.w + SIDE_GAP && p.col < col + W + SIDE_GAP && row < p.row + p.h + SIDE_GAP && p.row < row + H + SIDE_GAP);
     const anchors = [];
-    for (const t of [T.AIRPORT, T.NATIONALGOV, T.FUSIONLAB, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ]) for (const e of EntityRegistry.getByType(t)) anchors.push(e);
+    for (const t of [T.AIRPORT, T.NATIONALGOV, T.FUSIONLAB, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ]) for (const e of EntityRegistry.getByType(t)) anchors.push(e);
     for (const a of anchors) {
       const sides = [
         { fixed: 'col', v: a.col + a.width + SIDE_GAP, from: a.row + a.height / 2 - H / 2, span: a.height },
@@ -603,7 +624,7 @@ const GovernmentSystem = (() => {
     // (Starhaven, in a save from before it was a national building): claim
     // one now, clear of the spots still held for buildings yet to arrive.
     // (So does the company's headquarters, which no zone was founded with.)
-    const slot = nationalPlan?.slots?.[type] || (nationalPlan && (type === T.LAUNCHCOMPLEX || type === T.COMPANYHQ) ? _reserveNationalSlot(type) : null);
+    const slot = nationalPlan?.slots?.[type] || (nationalPlan && (type === T.LAUNCHCOMPLEX || type === T.COMPANYHQ || type === T.PRISON) ? _reserveNationalSlot(type) : null);
     // The plot is closed to the player, not to the station built on it.
     GridManager.ignoreReserved = type === T.NATIONALGRID;
     try {
@@ -612,7 +633,13 @@ const GovernmentSystem = (() => {
     if (!site && NATIONAL_TYPES.some(t => _hasGovBuilding(t))) site = _findBesideNational(W, H);
     if (!site && !nationalPlan && !NATIONAL_TYPES.some(t => _hasGovBuilding(t))) {
       const plan = _findNationalSite();
-      if (plan) { nationalPlan = plan; site = { col: plan.slots[type][0], row: plan.slots[type][1] }; }
+      if (plan) {
+        nationalPlan = plan;
+        // Only the founding buildings are scattered into a new plan; a later
+        // arrival (the prison) claims its own spot in it.
+        const sl = plan.slots[type] || _reserveNationalSlot(type);
+        if (sl) site = { col: sl[0], row: sl[1] };
+      }
     }
     } finally { GridManager.ignoreReserved = false; }
     if (!site) {
@@ -877,6 +904,9 @@ const GovernmentSystem = (() => {
         bad(-expo * k, 'Smog is reaching homes and businesses. Move plants further from town and downwind of it.');
       }
       bad(pt.fallout || 0, 'A nuclear meltdown has left the city under fallout. Nothing wins people back while the blast zone is contaminated; the anger eases as it decays and lifts once it recovers.');
+      if (pt.manhunt < -0.5) { const n = typeof PrisonSystem !== 'undefined' ? PrisonSystem.atLarge() : 0;
+        bad(pt.manhunt, n ? `${n} escaped inmate${n === 1 ? ' is' : 's are'} still at large. Every hour they stay loose costs trust; send search drones from a Drone Port, and cameras and lit streets help spot them.`
+                          : 'The government inquiry into the breakout is still weighing on the city.'); }
       const govNames = m.darkGovNames && m.darkGovNames.length ? ` (${m.darkGovNames.join(', ')})` : '';
       bad(pt.unconnected, `${m.unconnectedGov} government building${m.unconnectedGov === 1 ? '' : 's'}${govNames} ${m.unconnectedGov === 1 ? 'has' : 'have'} no power. Reconnect ${m.unconnectedGov === 1 ? 'it' : 'them'}; goodwill from parks and services is paused until you do.`);
       bad(pt.blackout, `${m.darkCustomers} customer${m.darkCustomers === 1 ? ' who had power is' : 's who had power are'} in a blackout. Check for overloaded lines or missing generation.`);
@@ -960,13 +990,13 @@ const GovernmentSystem = (() => {
     // A building that has never had power gets a short grace period first,
     // so one that has only just been placed isn't punished before the player
     // can wire it up. One that HAD power and lost it counts immediately.
-    const CIVIC_BUILDING_TYPES = [T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ];
+    const CIVIC_BUILDING_TYPES = [T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ];
     const CIVIC_IMPORTANCE = { [T.GOVBUILDING]: 1.5, [T.EMS]: 1.5, [T.HOSPITAL]: 1.5 }; // others default to 1
     const UNCONNECTED_PENALTY   = 0.05;  // approval per tick, per building, × importance
     const NEVER_CONNECTED_GRACE = 300;   // ticks (~30s) before a never-powered building counts
     // The airport stands well outside the city, so running a line out to it
     // takes real time — give it ~5 minutes rather than 30 seconds.
-    const GRACE_BY_TYPE = { [T.NATIONALGOV]: 3000, [T.FUSIONLAB]: 3000, [T.AIRPORT]: 3000, [T.MILITARYBASE]: 3000, [T.LAUNCHCOMPLEX]: 3000, [T.NATIONALGRID]: 3000, [T.COMPANYHQ]: 3000 };
+    const GRACE_BY_TYPE = { [T.NATIONALGOV]: 3000, [T.FUSIONLAB]: 3000, [T.AIRPORT]: 3000, [T.MILITARYBASE]: 3000, [T.PRISON]: 3000, [T.LAUNCHCOMPLEX]: 3000, [T.NATIONALGRID]: 3000, [T.COMPANYHQ]: 3000 };
     let civicBonus = 0, civicPenalty = 0, unconnectedGov = 0;
     const darkGov = [];   // the buildings counted in unconnectedGov, so the card can name them
     const govBuildings = [govEntity];
@@ -1035,6 +1065,8 @@ const GovernmentSystem = (() => {
       fallout: -_falloutPenalty(),
       blackout: -Math.min(40, blackoutPenalty * 60),
       unconnected: -Math.min(40, civicPenalty * 200),
+      // Escaped inmates at large (PrisonSystem): a steady drag per escapee.
+      manhunt: -(typeof PrisonSystem !== 'undefined' ? PrisonSystem.approvalPenalty() : 0),
     };
     if (unconnectedGov > 0) { parts.parks = 0; parts.service = 0; parts.civic = 0; }   // goodwill withheld while any civic building is dark
     let target = 0;
@@ -1368,6 +1400,7 @@ const GovernmentSystem = (() => {
     forceSpawnFusionLab()    { return _hasGovBuilding(T.FUSIONLAB)    ? null : spawnNational(T.FUSIONLAB); },
     forceSpawnAirport()      { return _hasGovBuilding(T.AIRPORT)      ? null : spawnNational(T.AIRPORT); },
     forceSpawnMilitaryBase() { return _hasGovBuilding(T.MILITARYBASE) ? null : spawnNational(T.MILITARYBASE); },
+    forceSpawnPrison() { return _hasGovBuilding(T.PRISON) ? null : spawnNational(T.PRISON); },
     forceSpawnLaunchComplex() { return _hasGovBuilding(T.LAUNCHCOMPLEX) ? null : spawnNational(T.LAUNCHCOMPLEX); },
     getNationalPlan, reserveNationalSlot, isMeridianReserved,
     adjustApproval(d) { approvalRating = Math.max(0, Math.min(100, approvalRating + d)); },

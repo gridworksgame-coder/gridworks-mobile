@@ -666,6 +666,7 @@ function padRadiusPx() {
 function droneAccent(d) {
   const j = d.job;
   if (!j) return '#5ad8ff';
+  if (j.kind === 'search') return '#ff6a5a';   // search drones on a manhunt (PrisonSystem)
   return j.kind === 'repair' ? '#ffc24a' : j.kind === 'wire' ? '#8fdcff'
        : j.kind === 'waste' ? (j.hot ? '#ffe04a' : '#6ff0a8')
        : j.kind === 'cargo' ? '#c890ff' : j.kind === 'core' ? '#9fd8ff' : '#5ad8ff';

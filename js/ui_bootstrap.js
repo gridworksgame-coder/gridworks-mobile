@@ -449,8 +449,8 @@ for (const id of GRID_LISTS) {
     // upkeep perks were left out, so its rows never added up to the totals.
     Economy.wantLedger();
     const L = Economy.ledger();
-    const CIVIC_TYPES = new Set([T.CELLTOWER, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB,
-      T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ].filter(Boolean));
+    const CIVIC_TYPES = new Set([T.CELLTOWER, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB,
+      T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ].filter(Boolean));
     if (!L) {
       const wait = document.createElement('div');
       wait.className = 'ibd-row';
@@ -989,7 +989,7 @@ function updateLoanList() {
 
     // Established civic buildings
     const GT = {};
-    GT[T.TOWNHALL]='Town Hall'; GT[T.CIVICCENTER]='Civic Center'; GT[T.COURTHOUSE]='Courthouse';
+    GT[T.TOWNHALL]='Town Hall'; GT[T.CIVICCENTER]='Civic Center'; GT[T.COURTHOUSE]='Courthouse'; GT[T.JAIL]='County Jail'; GT[T.PRISON]='Blackrock Penitentiary';
     GT[T.EMS]='Emergency Services'; GT[T.HOSPITAL]='Hospital'; GT[T.UNIVERSITY]='University'; GT[T.TRANSPORTHUB]='Transportation Hub'; GT[T.NATIONALGOV]='National Government Center'; GT[T.FUSIONLAB]='Fusion Research Facility'; GT[T.AIRPORT]='International Airport'; GT[T.MILITARYBASE]='Military Base'; GT[T.LAUNCHCOMPLEX]='Starhaven Launch Complex'; GT[T.NATIONALGRID]='Hyperion Station'; GT[T.COMPANYHQ]=EntityDefs[T.COMPANYHQ].label;
     const built = [];
     for (let _r=0;_r<ROWS;_r++) for (let _c=0;_c<COLS;_c++) {

@@ -32,8 +32,8 @@ const SaveSystem = (() => {
   // City Hall and every civic and national building: the buildings
   // GovernmentSystem holds against approval while they're unpowered, whose
   // power record is saved (see the serialiser).
-  const _GOV_POWER_TYPES = new Set([T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB,
-    T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ]);
+  const _GOV_POWER_TYPES = new Set([T.GOVBUILDING, T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB,
+    T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ]);
   let   currentSlot = null; // slot id the active session saves/loads against
   let   currentWorld = null; // worldId shared by every save branched from this playthrough
   // Every automatic write (the interval, the exit hooks, F2 quick-save)
@@ -1521,6 +1521,7 @@ const SaveSystem = (() => {
         seasons: Seasons.serialise(),
         reservoirs: (typeof ReservoirSystem !== 'undefined') ? ReservoirSystem.save() : null,
         government: GovernmentSystem.save(),
+        prison: typeof PrisonSystem !== 'undefined' ? PrisonSystem.save() : undefined,
         playTime: PlayTime.save(),
         weather: {
           cloudCover: CloudState.cover,
@@ -2001,6 +2002,7 @@ const SaveSystem = (() => {
       TerrainSystem.load(data.terrain, data._oldRect ? { cols: data._oldRect.c1 - data._oldRect.c0, rows: data._oldRect.r1 - data._oldRect.r0 } : null);
       if (data.reservoirs && typeof ReservoirSystem !== 'undefined') ReservoirSystem.load(data.reservoirs);
       if (data.government) GovernmentSystem.load(data.government);
+      if (typeof PrisonSystem !== 'undefined') PrisonSystem.load(data.prison);   // escapees, search drones, probation (absent: a clean slate)
       else GovernmentSystem.spawnGovBuilding(); // older save predates Government System — spawn City Hall now
       if (data.playTime) PlayTime.load(data.playTime);
       // else: older save predates Play Time tracking — leave it at 0 (the
@@ -2910,14 +2912,14 @@ const SaveSystem = (() => {
       // Migration: spawn any gov buildings whose contract was completed but
       // whose building never made it onto the grid (e.g. completed on a prior
       // session before the spawn bug was fixed, or _resolveGovEntity failed).
-      const _GOV_BUILDING_TYPES = new Set([T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]);
+      const _GOV_BUILDING_TYPES = new Set([T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]);
       const _govBuildingsOnGrid = new Set();
       for (let _gr2 = 0; _gr2 < ROWS; _gr2++) for (let _gc2 = 0; _gc2 < COLS; _gc2++) {
         const _ge3 = GridManager.getEntity(_gc2, _gr2);
         if (_ge3 && _ge3.col === _gc2 && _ge3.row === _gr2 && _GOV_BUILDING_TYPES.has(_ge3.type))
           _govBuildingsOnGrid.add(_ge3.type);
       }
-      const _CONTRACT_TYPE_MAP = { townhall: T.TOWNHALL, civiccenter: T.CIVICCENTER, courthouse: T.COURTHOUSE, ems: T.EMS, hospital: T.HOSPITAL, university: T.UNIVERSITY, transporthub: T.TRANSPORTHUB };
+      const _CONTRACT_TYPE_MAP = { townhall: T.TOWNHALL, civiccenter: T.CIVICCENTER, courthouse: T.COURTHOUSE, jail: T.JAIL, ems: T.EMS, hospital: T.HOSPITAL, university: T.UNIVERSITY, transporthub: T.TRANSPORTHUB };
       for (const _c of GovernmentSystem.getContracts()) {
         if (!_c._completed) continue;
         const _btype = _CONTRACT_TYPE_MAP[_c.id];

@@ -515,6 +515,15 @@ const DemandCurves = (() => {
       if (entityType === T.COMPANYHQ) {
         return fromSegments([[0,6,600],[6,8,950],[8,18,1400],[18,21,1050],[21,24,700]], hour);
       }
+      // County Jail and the prison: steady round the clock (cells, locks,
+      // cameras), a little more after dark when the yard and perimeter
+      // floodlights come on. Never a quiet hour to lean on.
+      if (entityType === T.JAIL) {
+        return fromSegments([[0,6,60],[6,19,52],[19,24,60]], hour);
+      }
+      if (entityType === T.PRISON) {
+        return fromSegments([[0,6,520],[6,8,480],[8,18,460],[18,20,490],[20,24,520]], hour);
+      }
       if (entityType === T.MILITARYBASE) {
         return fromSegments([[0,6,220],[6,8,260],[8,18,300],[18,22,260],[22,24,220]], hour);
       }

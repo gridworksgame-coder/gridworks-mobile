@@ -191,6 +191,8 @@ const GameLoop = (() => {
       if (typeof ZoneRequestSystem !== 'undefined') ZoneRequestSystem.tick(simDt);
       _sys('PollutionSystem', () => PollutionSystem.tick(simDt));
       SatisfactionSystem.tick(simDt);
+      // Jails and the prison: backup power, breakouts, the manhunt (prison_system.js).
+      if (typeof PrisonSystem !== 'undefined') _sys('PrisonSystem', () => PrisonSystem.tick(simDt));
     }
     // Tick all survey stations and coal mines — registry iteration instead
     // of a full grid scan (Step 2); each entity ticked exactly once, same

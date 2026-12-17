@@ -1150,7 +1150,7 @@ const TutorialSystem = (() => {
       id: 'government',
       title: 'City Services',
       trigger: () => {
-        for (const t of [T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]) {
+        for (const t of [T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]) {
           if (EntityRegistry.getByType(t).size > 0) return true;
         }
         return false;
@@ -1161,7 +1161,7 @@ const TutorialSystem = (() => {
           more: "A new civic building is going up!\n\nThe council builds these as population and reliability grow, faster if you power the site. Once finished it needs power like City Hall; leaving it dark hurts government approval.",
           manual: true,
           onEnter: () => {
-            for (const t of [T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]) {
+            for (const t of [T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]) {
               const set = EntityRegistry.getByType(t);
               if (set.size > 0) {
                 const e = set.values().next().value;
@@ -1172,6 +1172,52 @@ const TutorialSystem = (() => {
               }
             }
           },
+        },
+      ],
+    },
+    {
+      // The County Jail arrives (PrisonSystem, prison_system.js): it must
+      // never go dark, and what happens when it does.
+      id: 'jail',
+      title: 'The County Jail',
+      trigger: () => EntityRegistry.getByType(T.JAIL).size > 0,
+      steps: [
+        {
+          text: "The county has built a jail in your town. It must never lose power.\n\nBackup batteries hold the doors for a while, but the longer it stays dark, the more likely they fail and inmates escape.",
+          more: "The county has built a jail in your town. It must never lose power.\n\nWhen its feed drops, backup batteries keep the doors locked, usually for about a minute. A card and the building show the charge falling. The batteries recharge slowly once power is back, so a second outage soon after won't last as long.\n\nNobody knows exactly when the doors will give. Once the charge runs low a lock can fail early, and once the batteries are flat it gets more likely every second, especially at night. After the first breakout, more inmates slip out now and then while it stays dark.\n\nGive it a feed that can't fail: two separate lines, or a battery or generator close by.",
+          subject: [T.JAIL],
+          manual: true,
+          highlightWorld: () => { for (const e of EntityRegistry.getByType(T.JAIL)) return e; return null; },
+          onEnter: () => { for (const e of EntityRegistry.getByType(T.JAIL)) { _jumpTo(e); break; } },
+        },
+        {
+          text: "Escaped inmates hide among homes and shops. While they're at large, approval falls and residents near them are afraid.\n\nPowered cameras and lit streetlamps help the police spot and catch them.",
+          more: "Escaped inmates hide among homes and shops. The MANHUNT panel at the top lists them: click a name to look.\n\nWhile they're at large, approval falls, residents near them are afraid to go out, and there are break-ins and muggings.\n\nPowered Monitoring Cameras spot an inmate who passes, and so do lit streetlamps after dark. Once spotted, the police close in, faster with a Monitoring Station MK2. The police find them on their own too, but slowly.\n\nWhen the last one is caught there's an inquiry: a fine, and 10 days' probation. Another breakout on probation and the county pulls the contract for a while.",
+          subject: [T.JAIL],
+          manual: true,
+        },
+      ],
+    },
+    {
+      // Blackrock Penitentiary in the national zone: higher stakes, and the
+      // search drones.
+      id: 'prison',
+      title: 'Blackrock Penitentiary',
+      trigger: () => EntityRegistry.getByType(T.PRISON).size > 0,
+      steps: [
+        {
+          text: "The state has built a high-security prison in the national zone. It draws about half a megawatt round the clock and must never go dark.\n\nIts backup batteries run down faster than the jail's, and a breakout can free up to six inmates.",
+          more: "The state has built Blackrock Penitentiary in the national zone. It draws about half a megawatt round the clock and must never go dark.\n\nIts backup batteries run down faster than the jail's, usually in well under a minute. When the doors give, two or three inmates break out at once, and more follow while it stays dark, up to six. Each one drags approval down harder than a jail escapee, and the fine after the inquiry is much bigger.\n\nGive it at least two independent feeds.",
+          subject: [T.PRISON],
+          manual: true,
+          highlightWorld: () => { for (const e of EntityRegistry.getByType(T.PRISON)) return e; return null; },
+          onEnter: () => { for (const e of EntityRegistry.getByType(T.PRISON)) { _jumpTo(e); break; } },
+        },
+        {
+          text: "In a manhunt you can send search drones: press Send search drones in the MANHUNT panel, then click where to search.\n\nEach powered Drone Port sends two.",
+          more: "In a manhunt you can send search drones from your Drone Ports.\n\nPress Send search drones in the MANHUNT panel, then click the map where you want them to search. Each powered Drone Port within range sends two. They sweep the area for about a minute, slower in storms.\n\nA drone that finds an inmate holds over them until the police arrive, which takes only a few seconds. Aim for where an inmate was last seen.\n\nThis works for jail escapees too.",
+          subject: [T.DRONEPORT],
+          manual: true,
         },
       ],
     },

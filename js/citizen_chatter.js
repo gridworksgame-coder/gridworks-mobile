@@ -1426,6 +1426,8 @@ const CitizenChatter = (() => {
     if (smog > 25) add(4 + Math.min(4, smog / 25), L.smog);
     // "Love the street lamps" only where there is one to love.
     if (!sombre && e.powered && !dark && (e.satisfaction ?? 0) >= 85) add(2, _lampNear(e) ? L.happy : L.happy.filter(s => !/street lamp/i.test(s)));
+    // A breakout (PrisonSystem): the manhunt is all anyone talks about.
+    try { if (typeof PrisonSystem !== 'undefined') { const pl = PrisonSystem.chatter(e); if (pl && pl.lines.length) add(pl.w, pl.lines); } } catch (_e) {}
     // The world around them.
     let ev = null;
     try { ev = typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getActiveEvent() : null; } catch (_e) {}

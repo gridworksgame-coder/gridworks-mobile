@@ -651,7 +651,7 @@ const BuildingSpriteCache = (() => {
   function eligible(type) {
     if (!_types) {
       _types = new Set([T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.GOVBUILDING,
-        T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ,
+        T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB, T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX, T.NATIONALGRID, T.COMPANYHQ,
         ...(typeof PARK_TYPES !== 'undefined' ? PARK_TYPES : []),
         // Everything else that stands still and costs real time to draw:
         // plants, mines, research labs and resource deposits. Measured
@@ -2097,6 +2097,8 @@ function _renderEntitySprite(e, x, y, t) {
     case T.TOWNHALL:
     case T.CIVICCENTER:
     case T.COURTHOUSE:
+    case T.JAIL:
+    case T.PRISON:
     case T.EMS:
     case T.HOSPITAL:
     case T.UNIVERSITY:
@@ -3426,6 +3428,8 @@ RenderSystem.render = function (t, inputState) {
         if (typeof ApocalypseSystem === 'undefined' || ApocalypseSystem.clipLiving(ctx)) renderDroneFleets(t);
         ctx.restore();
       }
+      // A manhunt (PrisonSystem): escapees, last-seen areas, search drones.
+      if (typeof PrisonSystem !== 'undefined') { ctx.save(); PrisonSystem.render(t); ctx.restore(); }
       if (typeof renderMeridianLines === 'function') renderMeridianLines(t);     // Hyperion's national lines, off past the station's edge
       if (typeof renderAirportFlights === 'function') renderAirportFlights(t);   // airliner climb-out over the city
       if (typeof renderSpaceLaunches === 'function') renderSpaceLaunches(t);     // a rocket climbing out from the launch complex

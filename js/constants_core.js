@@ -146,6 +146,7 @@ const T = {
   TOWNHALL:     'townhall',      // Government: Town Hall — 4×4
   CIVICCENTER:  'civiccenter',   // Government: Civic Center — 5×4
   COURTHOUSE:   'courthouse',    // Government: Courthouse — 5×5
+  JAIL:         'jail',          // Government: County Jail — 10×8, must never go dark: an outage past its backup is a breakout (PrisonSystem)
   EMS:          'ems',           // Government: Emergency Services — 6×4
   HOSPITAL:     'hospital',      // Government: Hospital — 6×5
   UNIVERSITY:   'university',    // Government: University — 11×8
@@ -154,6 +155,7 @@ const T = {
   FUSIONLAB:    'fusionlab',     // Government: Fusion Research Facility — 20×16, National Government Zone
   AIRPORT:      'airport',       // Government: International Airport — 28×16, National Government Zone
   MILITARYBASE: 'militarybase',  // Government: Military Base — 28×20, joins the airport's zone at 15 MW generated
+  PRISON:       'prison',        // Government: Blackrock High-Security Prison — 30×22, National Government Zone once Drone Ports are unlocked (PrisonSystem)
   LAUNCHCOMPLEX: 'launchcomplex',  // Government: Starhaven Launch Complex — 27×18, joins the national zone after the Military Base, at 20 MW (LaunchSystem)
   NATIONALGRID: 'nationalgrid',  // Government: Hyperion Station — 28×18, Operation Hyperion's national interconnector (NationalProject)
   COMPANYHQ:    'companyhq',     // The player's own headquarters — 40×32, the city's gift in the national zone once an Advanced Fusion Reactor runs (CompanyHQ)
