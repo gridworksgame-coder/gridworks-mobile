@@ -2314,12 +2314,16 @@ const PowerNetwork = (() => {
             const _base = _drawRange
               ? _drawRange[0] + (_drawRange[1] - _drawRange[0]) * (e._demandNoise - 0.75) / 0.5
               : scaledDemand * (ty === T.HOUSE ? DemandCurves.houseScale(e.demandScale, e._population) : 1) * e._demandNoise;
+            // Era load growth (DemandCurves.eraMult): curve-driven homes and
+            // businesses already carry it from DemandCurves.get(); the spike
+            // and industrial-pool paths get it here.
+            const _eraBase = dynDemand === null && DemandCurves.appliesEra(ty) ? _base * DemandCurves.eraMult() : _base;
             // A building whose output buffer is full has nothing to do, so it
             // drops to a standby draw (controls, lighting, keeping warm) until
             // something takes from it (see _outputFull). Its production code
             // checks _idleFull too, so it makes nothing while on standby.
             e._idleFull = _outputFull(e);
-            const _fullDemand   = Math.max(_idleFloor, _base * _wMult);
+            const _fullDemand   = Math.max(_idleFloor, _eraBase * _wMult);
             const _entityDemand = e._idleFull ? _fullDemand * IDLE_STANDBY_FRAC : _fullDemand;
             e._liveDemand = _entityDemand; // cached so info panels show the exact value actually fed into the grid, instead of recomputing (and potentially disagreeing)
             // Shed by an open Circuit Switch: the whole point is that the

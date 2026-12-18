@@ -493,6 +493,7 @@ const GameLoop = (() => {
       _sys('EventSystem', () => EventSystem.tick(simDt, Progression.totalWs, PowerNetwork.stats.totalGenerated));
       if (typeof SeasonalEvents !== 'undefined') _sys('SeasonalEvents', () => SeasonalEvents.tick(simDt));
       if (typeof LaunchSystem !== 'undefined') _sys('LaunchSystem', () => LaunchSystem.tick(simDt));
+      if (typeof DemandCurves !== 'undefined' && DemandCurves.tickEra) _sys('DemandEra', () => DemandCurves.tickEra(simDt));   // era load growth
     }
     FrostSystem.tick(simDt);
     HeatSystem.tick(simDt);

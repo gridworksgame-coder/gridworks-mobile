@@ -1534,6 +1534,7 @@ const SaveSystem = (() => {
           schedule: EventSystem.serialise(),
           calendar: typeof SeasonalEvents !== 'undefined' ? SeasonalEvents.serialise() : null,
           launch: typeof LaunchSystem !== 'undefined' ? LaunchSystem.serialise() : null,
+          demandEra: typeof DemandCurves !== 'undefined' && DemandCurves.serialiseEra ? DemandCurves.serialiseEra() : null,   // era load growth
           frost: FrostSystem.serialise(),
           dust: DustSystem.serialise(),   // a dust storm's dust settled over the city
         },
@@ -2022,6 +2023,7 @@ const SaveSystem = (() => {
       EventSystem.loadState(data.weather && data.weather.schedule);
       if (typeof SeasonalEvents !== 'undefined') SeasonalEvents.loadState(data.weather && data.weather.calendar);
       if (typeof LaunchSystem !== 'undefined') LaunchSystem.loadState(data.weather && data.weather.launch);
+      if (typeof DemandCurves !== 'undefined' && DemandCurves.loadEra) DemandCurves.loadEra(data.weather && data.weather.demandEra);
       if (data.progression.zones) {
         ZoneSystem.loadState(data.progression.zones);
       } else {

@@ -136,14 +136,16 @@ const DemandCurves = (() => {
     foundry:   h => fromSegments([[0,7,9],[7,17,14],[17,23,20],[23,24,12]], h),
     // Willowbank: families — busy before school, home early, lights out early.
     willowbank: h => fromSegments([[0,6,9],[6,9,16],[9,15,8],[15,21,21],[21,24,9]], h),
-    condo:     h => fromSegments([[0,6,4],[6,17,3],[17,22,9],[22,24,4]], h),
-    // The Harrington's siblings — same scale, different owners.
+    condo:     h => fromSegments([[0,6,10],[6,17,8],[17,22,23],[22,24,10]], h),
+    // The Harrington's siblings — same scale, different owners. All four were
+    // raised x2.5 on 2026-12-18 (Pierce: the game got too easy from MK3; at
+    // 9-10 kW one Hydroelectric Generator ran 25 of them).
     // The Lumière: pool pumps and dinner parties — a late evening peak.
-    lumiere:   h => fromSegments([[0,1,7],[1,6,5],[6,9,6],[9,17,3],[17,19,7],[19,24,10]], h),
+    lumiere:   h => fromSegments([[0,1,18],[1,6,12],[6,9,15],[9,17,8],[17,19,18],[19,24,25]], h),
     // Ashford Place: mostly retired — home all day, early to bed.
-    ashford:   h => fromSegments([[0,6,3],[6,10,7],[10,17,6],[17,21,9],[21,24,4]], h),
+    ashford:   h => fromSegments([[0,6,8],[6,10,18],[10,17,15],[17,21,23],[21,24,10]], h),
     // Cedar Point: terrace lighting and the penthouse hot tub keep evenings high.
-    cedarpoint: h => fromSegments([[0,6,5],[6,17,4],[17,23,9],[23,24,5]], h),
+    cedarpoint: h => fromSegments([[0,6,12],[6,17,10],[17,23,23],[23,24,12]], h),
 
     // ── MK3-era properties ───────────────────────────────────────────
     // Everything here unlocks after Research Station MK3, and is pitched
@@ -420,7 +422,47 @@ const DemandCurves = (() => {
   // reasonable alone; stacked, a 6 kW evening peak could pass 30 kW.
   const HOUSE_SCALE_CAP = 2.5;
 
+  // ── Load growth by era (2026-12-18) ─────────────────────────────────
+  // Pierce: from Research MK3 on the game got too easy; a grid built for the
+  // MK2 town coasted. As the city modernises, every property (homes,
+  // businesses, industry) draws more: x1.25 once MK3 is researched, x1.45
+  // with MK4, x1.65 once a Fusion Reactor stands. It eases in at 0.25 a game
+  // day so a world never blacks out the moment research lands (or an old
+  // save loads); it drops at once if the target falls (a new world). Saved
+  // with the world (save.js, weather.demandEra).
+  const ERA_RAMP_PER_DAY = 0.25;
+  let _era = 1, _eraNoted = 1;
+  function eraTarget() {
+    if (typeof Progression === 'undefined' || typeof EntityRegistry === 'undefined') return 1;
+    if (EntityRegistry.getByType(T.HULKINGFUSIONREACTOR).size > 0 && Progression.isUnlocked(T.MK4RESEARCH)) return 1.65;
+    if (Progression.isUnlocked(T.MK4RESEARCH)) return 1.45;
+    if (Progression.isUnlocked(T.RESEARCH3)) return 1.25;
+    return 1;
+  }
+  const _eraTypes = new Set([T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL]);
+
   return {
+    // Era load growth (see above): the multiplier on every property's draw now.
+    eraMult() { return _era; },
+    eraTarget,
+    appliesEra(entityType) { return _eraTypes.has(entityType); },
+    tickEra(simDt) {
+      const tgt = eraTarget();
+      if (tgt < _era) { _era = tgt; _eraNoted = tgt; return; }
+      if (tgt > _era) {
+        const day = DayNight.secondsPerGameHour() * 24;
+        _era = Math.min(tgt, _era + ERA_RAMP_PER_DAY * simDt / day);
+      }
+      if (tgt > _eraNoted + 0.01) {
+        _eraNoted = tgt;
+        const pct = Math.round((tgt - 1) * 100);
+        if (typeof NotificationStack !== 'undefined') NotificationStack.push({ tag: 'demand-era', icon: '📈', title: 'Demand is growing', border: '#8a5a10',
+          message: `The city is modernising: homes, shops and industry will draw ${pct}% more than their base figures, rising over the next day or so. Build generation ahead of it.`, color: '#e0a040' });
+        if (typeof MessageLog !== 'undefined') MessageLog.add(`Demand growth: properties now heading for +${pct}% draw.`);
+      }
+    },
+    serialiseEra() { return { era: _era, noted: _eraNoted }; },
+    loadEra(d) { _era = d && d.era > 0 ? d.era : 1; _eraNoted = d && d.noted > 0 ? d.noted : _era; },
     fusionShot,
     rinkHeat,
     growLight,
@@ -536,14 +578,15 @@ const DemandCurves = (() => {
       }
       if (entityType === T.HOUSE) {
         const fn = CURVES[subtype] || CURVES[T.HOUSE];
-        return fn(hour, steady);
+        return fn(hour, steady) * _era;
       }
       if (entityType === T.COMMERCIAL) {
         const fn = CURVES[subtype] || CURVES.commercial_default;
-        return fn(hour, steady);
+        const v = fn(hour, steady);
+        return v === null ? null : v * _era;
       }
       // The Saltwind Cannery is industrial now but keeps its canning-day curve.
-      if (entityType === T.INDUSTRIAL && subtype === 'cannery') return CURVES.cannery(hour, steady);
+      if (entityType === T.INDUSTRIAL && subtype === 'cannery') return CURVES.cannery(hour, steady) * _era;
       // All other entities: use their static def value
       return null;
     },
@@ -557,7 +600,7 @@ const DemandCurves = (() => {
       const v = DemandCurves.get(entityType, subtype, hour);
       if (v !== null) return v;
       const sp = (typeof COMMERCIAL_SPIKES !== 'undefined') ? COMMERCIAL_SPIKES[subtype] : null;
-      return sp ? sp.base : null;
+      return sp ? sp.base * (_eraTypes.has(entityType) ? _era : 1) : null;
     },
     // Peak demand for an entity (for display purposes)
     peak(entityType, subtype) {
@@ -566,7 +609,7 @@ const DemandCurves = (() => {
       for (let h = 0; h < 24; h++) {
         // A spike subtype's true peak happens during its open (null) hours.
         const raw = DemandCurves.get(entityType, subtype, h, true);
-        const v = raw === null ? (sp ? sp.peak : null) : raw;
+        const v = raw === null ? (sp ? sp.peak * (_eraTypes.has(entityType) ? _era : 1) : null) : raw;
         if (v !== null && v > max) max = v;
       }
       return max;
