@@ -1182,23 +1182,14 @@ function _renderFamilyHouse(e, px, py, t, tier) {
       (L.win || []).forEach(([u0, v0, u1, v1], k) => {
         const hv = rnd(100 + k), w = u1 - u0, h = v1 - v0;
         const lit = on && ((evening && hv > 0.3) || (night && hv > 0.86));
-        if (!lit) return;
+        // Nobody in by day: the sky in the glass and the curtains behind it.
+        if (!lit) { if (day && detail) _houseArtWin(X, Y, e, u0, v0, w, h, 'rgba(170,190,205,0.35)', k); return; }
         const tv = evening && hv > 0.84;
         if (tv && Sp) { tvLive.push(u0, v0, w, h, hv); return; }
-        // The light is screened onto the rendered glass rather than painted
-        // over it, so the model's frame, glazing bars and sill still read and
-        // it looks like a lit window, not a coloured card (Pierce). Warmer and
-        // brighter low in the pane, where the lamp is.
-        ctx.save(); ctx.globalCompositeOperation = 'screen';
-        const lg = ctx.createLinearGradient(0, Y(v0), 0, Y(v0 + h));
-        if (tv) { const k = 0.55 + 0.25*Math.sin(t*9 + hv*20)*Math.sin(t*3.1); lg.addColorStop(0, `rgba(90,130,220,${k * 0.8})`); lg.addColorStop(1, `rgba(130,175,255,${k})`); }
-        else { const k = 0.82 + 0.08*Math.sin(t*1.3 + hv*9); lg.addColorStop(0, `rgba(200,140,70,${k * 0.75})`); lg.addColorStop(1, `rgba(255,200,120,${k})`); }
-        ctx.fillStyle = lg; ctx.fillRect(X(u0), Y(v0), w*s, h*s); ctx.restore();
-        if (Camera.zoom > 0.5) {
-          const g = ctx.createRadialGradient(X(u0 + w/2), Y(v0 + h/2), 0, X(u0 + w/2), Y(v0 + h/2), (w + h)*s);
-          g.addColorStop(0, tv ? 'rgba(130,175,255,0.16)' : 'rgba(255,200,120,0.16)'); g.addColorStop(1, 'rgba(255,200,120,0)');
-          ctx.fillStyle = g; ctx.fillRect(X(u0 - w), Y(v0 - h), w*3*s, h*3*s);
-        }
+        // A room seen through the glass (_indWin's 2026-12-18 look): back
+        // wall, lamp pool, curtains or a blind, the lintel's shadow, smudges.
+        _houseArtWin(X, Y, e, u0, v0, w, h, tv ? `rgba(130,175,255,${(0.6 + 0.25*Math.sin(t*9 + hv*20)*Math.sin(t*3.1)).toFixed(3)})`
+                                              : `rgba(255,206,132,${(0.9 + 0.06*Math.sin(t*1.3 + hv*9)).toFixed(3)})`, k);
       });
       // the front door: homeDoor swings it open and walks the household from it
       if (L.door) { const [u0, v0, u1, v1] = L.door; frontDoor(u0, v0, u1, v1, door, { path: [[(u0 + u1) / 2, v1], [(u0 + u1) / 2, 38.6]] }); }
@@ -1734,11 +1725,8 @@ function _familyHouseOver(e, px, py, t, s) {
   for (let i = 0; tv && i < tv.length; i += 5) {
     const x = tv[i], y = tv[i + 1], w = tv[i + 2], h = tv[i + 3], hv = tv[i + 4];
     const k = 0.6 + 0.25*Math.sin(t*9 + hv*20)*Math.sin(t*3.1);
-    if (e._haArt) {   // a rendered house: screened onto its glass, as its lamplit windows are
-      ctx.save(); ctx.globalCompositeOperation = 'screen';
-      const lg = ctx.createLinearGradient(0, Y(y), 0, Y(y + h));
-      lg.addColorStop(0, `rgba(90,130,220,${k * 0.8})`); lg.addColorStop(1, `rgba(130,175,255,${k})`);
-      ctx.fillStyle = lg; ctx.fillRect(X(x), Y(y), w*s, h*s); ctx.restore();
+    if (e._haArt) {   // a rendered house: a TV flickering in a dark room, as _houseArtWin draws its other windows
+      _houseArtWin(X, Y, e, x, y, w, h, `rgba(130,175,255,${k.toFixed(3)})`, i / 5 + 50);
       continue;
     }
     ctx.fillStyle = `rgba(130,175,255,${k})`;
@@ -1772,6 +1760,7 @@ RenderSplit.register(T.HOUSE, {
     const rel = e.reliability ?? 100, sat = e.satisfaction ?? 80;
     return (hr >= 17 && hr < 23 ? 'e' : hr >= 23 || hr < 6 ? 'n' : 'd')
       + (DayNight.darkness() > 0.25 ? 'D' : '')               // the hall behind an open door is lit
+      + (DayNight.darkness() > 0.3 ? 'N' : '')                // _indWin's windows switch to their night look
       + (e._hsSwing | 0)
       + (rel < 100 || sat < 80 ? (rel < 50 ? 2 : rel < 80 ? 1 : 0) + '' + (sat < 50 ? 2 : sat < 75 ? 1 : 0) : '-')
       + (e.houseWealthTier || '') + (e.commercialSubtype || '')
@@ -9314,9 +9303,186 @@ function _indSmoke(F, x, y, z, t, rgb, alpha, size = 1) {
   _smokeColumn(sx, sy, F.M / 20 * size, t, rgb, alpha, 1, (x * 7.3 + y * 3.1).toFixed(1));
 }
 // A lit rectangle on a south-facing wall: [x0, x1, y, z0, z1].
-function _indWin(P, [x0, x1, y, z0, z1], col) {
-  const [ax, ay] = P(x0, y, z1), [bx, by] = P(x1, y, z0);
-  ctx.fillStyle = col; ctx.fillRect(ax, ay, bx - ax, by - ay);
+// A window's light, laid INTO the rendered window rather than over it
+// (2026-11-28, Pierce: lit windows looked "plastered everywhere, untextured"
+// on Whitmore Hall, Harrington, the Mid-rise...). The old version filled the
+// anchor rect solid, hiding the modelled frame and glass, day and night.
+// Now: inset inside the frame; light colours shade top to bottom with the
+// pane bars showing and a soft bloom after dark, but only tint the glass by
+// day; dark colours (shut / unpowered) just dim the glass.
+// _winParse (colour parse) is defined in render_world_civic.js, which loads first.
+// 2026-12-18 overhaul (Pierce: the yellow and blue windows should be "more
+// textured and blend with the buildings they're on"). A lit window is now a
+// room seen through glass rather than a pane of colour: the back wall dimmer
+// than the lamp, a lamp hotspot placed per window, a darker floor band, the
+// lintel's shadow across the top, the glass smudged (Poly Haven grain
+// `smudge`) and a round glow instead of a box. Lamp colours vary window to
+// window. A TV is a blue flicker in a dark room, not a blue pane. By day the
+// glass carries a sky reflection and a sheen. Home units (_homeBlock sets
+// _winRoom = 'home') also get curtains, a roller blind or venetians in the
+// `linen` grain; everything else (factory glazing, shopfronts, oven doors,
+// signs drawn with this) keeps a plain room so nothing odd hangs in it.
+let _winRoom = null;
+const _WIN_DRAPES = [[150, 52, 48], [52, 104, 112], [196, 150, 64], [226, 214, 188], [110, 132, 96], [52, 64, 104], [168, 112, 132], [236, 232, 220]];
+function _winGrain(kind, x, y, w, h, a) {
+  if (typeof _imageFillsOff !== 'undefined' && _imageFillsOff) return;
+  const pat = typeof GroundTextures !== 'undefined' && GroundTextures.bldGrain ? GroundTextures.bldGrain[kind] : null;
+  if (!pat) return;
+  const ga = ctx.globalAlpha; ctx.globalAlpha = ga * a; ctx.fillStyle = pat; ctx.fillRect(x, y, w, h); ctx.globalAlpha = ga;
+}
+function _indWin(P, wa, col) {
+  if (!wa || wa.length < 5) return;                      // a window the layout doesn't have: draw nothing, never throw
+  const [x0, x1, y, z0, z1] = wa;
+  const [ax0, ay0] = P(x0, y, z1), [bx0, by0] = P(x1, y, z0);
+  const iw = (bx0 - ax0) * 0.12, ih = (by0 - ay0) * 0.1;
+  const ax = ax0 + iw, ay = ay0 + ih, w = bx0 - ax0 - 2 * iw, h = by0 - ay0 - 2 * ih;
+  if (w <= 0.5 || h <= 0.5) { ctx.fillStyle = col; ctx.fillRect(ax0, ay0, bx0 - ax0, by0 - ay0); return; }
+  let r = 200, gg = 200, b = 200, a = 1;
+  try { [r, gg, b, a] = _winParse(col); } catch (_) {}
+  const lum = (r * 0.3 + gg * 0.59 + b * 0.11) / 255, dark = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
+  const big = w * h > 48;                                  // big enough on screen for the room detail
+  const sd = _cmFrac(Math.round(x0 * 31.7) + Math.round(y * 17.3) * 3.7 + Math.round(z0 * 23.1) * 1.9);
+  const sd2 = _cmFrac(sd * 97.3 + 4.1);
+  // The lintel's shadow and a little side reveal: the glass sits back in the wall.
+  const reveal = (k) => {
+    const g = ctx.createLinearGradient(0, ay, 0, ay + h * 0.32);
+    g.addColorStop(0, `rgba(10,8,6,${(0.5 * k).toFixed(3)})`); g.addColorStop(1, 'rgba(10,8,6,0)');
+    ctx.fillStyle = g; ctx.fillRect(ax, ay, w, h * 0.32);
+    ctx.fillStyle = `rgba(10,8,6,${(0.28 * k).toFixed(3)})`; ctx.fillRect(ax, ay, Math.max(0.6, w * 0.06), h);
+  };
+  const sheen = (k) => {                                   // a diagonal reflection across the pane
+    ctx.save(); ctx.beginPath(); ctx.rect(ax, ay, w, h); ctx.clip();
+    ctx.fillStyle = `rgba(255,255,255,${k.toFixed(3)})`; ctx.beginPath();
+    const o = w * (0.15 + sd * 0.35);
+    ctx.moveTo(ax + o, ay + h); ctx.lineTo(ax + o + h * 0.7, ay); ctx.lineTo(ax + o + h * 0.7 + w * 0.22, ay); ctx.lineTo(ax + o + w * 0.22, ay + h); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  };
+  ctx.save();
+  if (lum < 0.3) {                                       // shut / dark: dim the glass, keep its texture
+    ctx.globalAlpha = 0.45 * a; ctx.fillStyle = col; ctx.fillRect(ax, ay, w, h);
+    ctx.globalAlpha = 1;
+    if (big) { reveal(0.6); if (dark < 0.5) sheen(0.06 * (1 - dark)); _winGrain('smudge', ax, ay, w, h, 0.35); }
+    ctx.restore(); return;
+  }
+  const night = dark > 0.3;
+  const tv = night && b - r > 60;                        // a television's blue
+  const homeLamp = night && !tv && r > 200 && gg > 165;  // a household lamp (not an oven, a sign or a forge)
+  if (night) {
+    // Vary the lamp from window to window (tungsten, warm white, a cooler LED)
+    // and take the edge off its saturation so it sits in the facade.
+    if (homeLamp) {
+      const t = sd2;
+      if (t < 0.4) { gg = Math.min(255, gg * 0.94); b = b * 0.78; }
+      else if (t > 0.86) { gg = Math.min(255, gg * 1.03 + 6); b = Math.min(255, b * 1.28 + 30); }
+      const m = (r + gg + b) / 3; r = Math.round(r * 0.88 + m * 0.12); gg = Math.round(gg * 0.88 + m * 0.12); b = Math.round(b * 0.88 + m * 0.12);
+    }
+    if (big && (homeLamp || tv)) {
+      // The room: back wall dimmer than the lamp, then the lamp's pool of light.
+      const wr = tv ? 40 : Math.round(r * 0.5), wg = tv ? 36 : Math.round(gg * 0.42), wb = tv ? 44 : Math.round(b * 0.34);
+      ctx.fillStyle = `rgba(${wr},${wg},${wb},${(0.85 * Math.max(a, 0.7)).toFixed(3)})`; ctx.fillRect(ax, ay, w, h);
+      const lx = ax + w * (0.2 + sd * 0.6), ly = ay + h * (tv ? 0.72 : 0.3 + sd2 * 0.25), R = Math.max(w, h) * (tv ? 0.75 : 0.85);
+      const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, R);
+      const hk = tv ? 0.6 : 0.95;                          // a TV is a dimmer, bluer flicker than a lamp
+      lg.addColorStop(0, `rgba(${r},${gg},${b},${(a * hk).toFixed(3)})`);
+      lg.addColorStop(0.55, `rgba(${r},${gg},${b},${(a * hk * 0.45).toFixed(3)})`);
+      lg.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+      ctx.fillStyle = lg; ctx.fillRect(ax, ay, w, h);
+      // Floor and furniture: the bottom of the view darker.
+      const fg = ctx.createLinearGradient(0, ay + h * 0.62, 0, ay + h);
+      fg.addColorStop(0, 'rgba(20,14,10,0)'); fg.addColorStop(1, 'rgba(20,14,10,0.5)');
+      ctx.fillStyle = fg; ctx.fillRect(ax, ay + h * 0.62, w, h * 0.38);
+      if (_winRoom === 'home' && !tv) _winDrapes(ax, ay, w, h, sd, sd2, true, r, gg, b);
+    } else {
+      const k = 0.9;
+      const gr = ctx.createLinearGradient(0, ay, 0, ay + h);
+      gr.addColorStop(0, `rgba(${r},${gg},${b},${(a * k).toFixed(3)})`);
+      gr.addColorStop(1, `rgba(${Math.round(r * 0.72)},${Math.round(gg * 0.62)},${Math.round(b * 0.52)},${(a * k * 0.85).toFixed(3)})`);
+      ctx.fillStyle = gr; ctx.fillRect(ax, ay, w, h);
+    }
+  } else {
+    // Day: the sky in the glass, the window's own colour a light tint under
+    // it, a sheen across. The modelled glass shows through.
+    const gr = ctx.createLinearGradient(0, ay, 0, ay + h);
+    gr.addColorStop(0, `rgba(${Math.round(r * 0.6 + 70)},${Math.round(gg * 0.6 + 84)},${Math.round(b * 0.6 + 96)},${(a * 0.3).toFixed(3)})`);
+    gr.addColorStop(1, `rgba(${Math.round(r * 0.5)},${Math.round(gg * 0.52)},${Math.round(b * 0.56)},${(a * 0.18).toFixed(3)})`);
+    ctx.fillStyle = gr; ctx.fillRect(ax, ay, w, h);
+    if (big && _winRoom === 'home') _winDrapes(ax, ay, w, h, sd, sd2, false);
+  }
+  if (w > 3 && h > 3) {
+    // Glazing bars. Every window used to get the same cross (four square
+    // panes), which made every building look alike (Pierce). The pattern
+    // now follows the window's shape: wide ones are shopfront / curtain-wall
+    // bays, tall ones sashes or top lights, square ones plain, split, a
+    // transom or (sometimes) the cross. Picked from the facade (y) and the
+    // window's size, not its position, so windows alike on one face match.
+    ctx.fillStyle = `rgba(30,24,20,${(night ? 0.42 : 0.2).toFixed(3)})`;
+    const bw = Math.max(0.6, Math.min(w, h) * 0.06);
+    const q = _cmFrac(Math.round(y * 7.3) * 3.1 + Math.round((x1 - x0) * 13.1) * 1.7 + Math.round((z1 - z0) * 17.7) * 2.3);
+    const vbar = f => ctx.fillRect(ax + w * f - bw / 2, ay, bw, h), hbar = f => ctx.fillRect(ax, ay + h * f - bw / 2, w, bw);
+    if (w > h * 1.5) {                                   // wide: bays, sometimes a transom over them
+      const n = Math.max(2, Math.min(6, Math.round(w / h * (1.2 + q * 0.8))));
+      for (let i = 1; i < n; i++) vbar(i / n);
+      if (q > 0.55) hbar(0.24);
+    } else if (h > w * 1.4) {                            // tall: a sash, a top light, or a pair of casements
+      if (q < 0.4) hbar(0.5); else if (q < 0.7) hbar(0.22); else vbar(0.5);
+    } else {                                             // squarish
+      if (q < 0.3) { /* one sheet of glass */ }
+      else if (q < 0.52) vbar(0.5);
+      else if (q < 0.76) hbar(0.3);
+      else { vbar(0.5); hbar(0.45); }
+    }
+  }
+  if (big) {
+    reveal(night ? 0.8 : 0.55);
+    if (!night) sheen(0.1);
+    _winGrain('smudge', ax, ay, w, h, night ? 0.45 : 0.6);
+  }
+  if (night) {                                           // a soft round glow spilling out of the glass
+    const cx = ax + w / 2, cy = ay + h / 2, R = Math.max(w, h) * 0.95;
+    const bg = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.3, cx, cy, R);
+    bg.addColorStop(0, `rgba(${r},${gg},${b},${(0.16 * a).toFixed(3)})`); bg.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = bg; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  }
+  ctx.restore();
+}
+// A rendered family house's window (HOUSE_ART_LAYOUT `win`, lot units) drawn
+// with _indWin: the rect is widened by _indWin's frame inset so the room
+// fills the modelled glass, and the house's tile seeds the curtains and lamp
+// so neighbours with the same house model don't match.
+function _houseArtWin(X, Y, e, u0, v0, w, h, col, k) {
+  const ex = w * 0.12 / 0.76, ey = h * 0.1 / 0.8;
+  const P = (x, _y, z) => [X(x), Y(-z)];
+  _winRoom = 'home';
+  try { _indWin(P, [u0 - ex, u0 + w + ex, ((e.col | 0) * 7 + (e.row | 0) * 13 + k * 5) % 97 + 0.37, -(v0 + h + ey), -(v0 - ey)], col); }
+  finally { _winRoom = null; }
+}
+// Curtains, a roller blind or venetians in a home window (linen grain). Lit:
+// the light comes through them; by day they are just cloth behind the glass.
+function _winDrapes(ax, ay, w, h, sd, sd2, lit, lr, lg, lb) {
+  const [cr, cg, cb] = _WIN_DRAPES[Math.floor(sd2 * _WIN_DRAPES.length) % _WIN_DRAPES.length];
+  const tone = (k) => lit ? `rgba(${Math.round(cr * 0.55 + lr * 0.3)},${Math.round(cg * 0.55 + lg * 0.25)},${Math.round(cb * 0.55 + lb * 0.15)},${k.toFixed(3)})`
+                          : `rgba(${Math.round(cr * 0.72 + 30)},${Math.round(cg * 0.72 + 34)},${Math.round(cb * 0.72 + 38)},${(k * 0.8).toFixed(3)})`;   // by day, seen through the glass: softer
+  const kind = sd < 0.42 ? 'curtains' : sd < 0.62 ? 'blind' : sd < 0.78 ? 'venetian' : null;
+  if (!kind) return;
+  if (kind === 'curtains') {
+    const cw = w * (0.16 + sd2 * 0.14);
+    for (const left of [true, false]) {
+      const x = left ? ax : ax + w - cw;
+      const g = ctx.createLinearGradient(x, 0, x + cw, 0);           // folds: light and shade across the drape
+      g.addColorStop(0, tone(lit ? 0.85 : 0.75)); g.addColorStop(0.35, tone(lit ? 0.6 : 0.55)); g.addColorStop(0.7, tone(lit ? 0.9 : 0.8)); g.addColorStop(1, tone(lit ? 0.55 : 0.5));
+      ctx.fillStyle = g; ctx.fillRect(x, ay, cw, h);
+      _winGrain('linen', x, ay, cw, h, 0.9);
+    }
+  } else if (kind === 'blind') {
+    const bh = h * (0.22 + sd2 * 0.4);
+    ctx.fillStyle = tone(lit ? 0.7 : 0.65); ctx.fillRect(ax, ay, w, bh);
+    _winGrain('linen', ax, ay, w, bh, 0.9);
+    ctx.fillStyle = 'rgba(20,16,12,0.45)'; ctx.fillRect(ax, ay + bh - Math.max(0.6, h * 0.03), w, Math.max(0.6, h * 0.03));   // the hem bar
+  } else {
+    const n = Math.max(4, Math.min(14, Math.round(h / 2.2)));
+    ctx.fillStyle = lit ? 'rgba(30,22,14,0.32)' : `rgba(${cr},${cg},${cb},0.28)`;
+    for (let i = 0; i < n; i++) ctx.fillRect(ax, ay + (i + 0.5) * h / n, w, Math.max(0.5, h / n * 0.32));
+  }
 }
 // Textile Mill: the day shift (07:00-19:00) lights the looms, roof glazing
 // and engine house, smokes the chimney and steams the vats; the van waits
@@ -12549,7 +12715,12 @@ function _homeBlock(kind, extra) {
   return function (e, px, py, t, L, base) {
     const F = _indStripBegin(e, px, py, base, L); if (!F) return;
     const { P, M } = F, on = !!e.powered, hr = DayNight.hour(), night = DayNight.darkness() > 0.3;
-    L.units.forEach((w, i) => { const c = _homeUnit(e, i, t, hr, on, kind); if (c) (w[4] - w[3] > 1.45 && kind === 'wfh' ? _indArchWin(P, w, c, M) : _indWin(P, w, c)); });
+    _winRoom = 'home';
+    try { L.units.forEach((w, i) => { let c = _homeUnit(e, i, t, hr, on, kind);
+      // Nobody in by day: still the sky in the glass and the curtains behind it.
+      if (!c && !(DayNight.darkness() > 0.3)) c = 'rgba(170,190,205,0.35)';
+      if (c) (w[4] - w[3] > 1.45 && kind === 'wfh' ? _indArchWin(P, w, c, M) : _indWin(P, w, c)); }); }
+    finally { _winRoom = null; }
     extra(F, e, t, L, on, hr, night);
     ctx.restore();
   };

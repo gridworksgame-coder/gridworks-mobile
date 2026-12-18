@@ -462,8 +462,8 @@ const GroundTextures = (() => {
   // BLD_GRAIN_TILES: scans laid in n x n smaller copies inside the 256 px
   // tile, so their features come out finer (mottle at 1x read as big marble
   // splotches on the stone buildings; Pierce wants a fine grain).
-  const BLD_GRAIN_TILES = { mottle: 4, stain: 2 };
-  api.bldGrain = { grit: null, mottle: null, stain: null, metal: null, rust: null, brushed: null, corrugated: null };   // rust is coloured, the rest light/shadow
+  const BLD_GRAIN_TILES = { mottle: 4, stain: 2, linen: 2, smudge: 2 };
+  api.bldGrain = { grit: null, mottle: null, stain: null, metal: null, rust: null, brushed: null, corrugated: null, linen: null, smudge: null };   // rust is coloured, the rest light/shadow
   for (const name of Object.keys(api.bldGrain)) {
     const img = new Image();
     img.onload = () => {
