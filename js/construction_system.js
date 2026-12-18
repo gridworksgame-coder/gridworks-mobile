@@ -1233,6 +1233,25 @@ const ConstructionSystem = (() => {
       for (const e of [...EntityRegistry.getByType(t)]) if (e._constructing) { e._buildDone = e._buildTotal; _finish(e); }
   }
 
+  // The site's pieces on their own, for drawing a building site somewhere
+  // other than on a plot: the crew-job site cam in the contract card
+  // (contract_system.js). Each uses the rendered kit where it is in and
+  // the painted one where it is not, as the plots do. craneAt stands a
+  // crane of a given height (world px) on (mx, base).
+  function _craneKit(ctx, mx, base, height, w, t, seed, dark, aim) {
+    _dark = dark;
+    if (typeof ConstructionArt !== 'undefined' && ConstructionArt.ready('crane')) return ConstructionArt.crane(ctx, mx, base - TILE * 0.35, height, Math.max(w, 3) * TILE * 0.9, t, seed, dark, aim);
+    _craneAt(ctx, mx, base, base - height, height, w, t, seed, dark, aim);
+  }
+  const kit = {
+    pad: _pad, stakes: _stakes, scaffold: _scaffold, toppingOut: _toppingOut, courses: _courses, blockwork: _blockwork,
+    slab: _slab, frame: _frame, pit: _pit, tape: _tape, cone: _cone, materials: _materials, mixer: _mixer,
+    office: (ctx, px, py, dark) => { _dark = dark; _office(ctx, px, py, dark); },
+    excavator: (ctx, px, py, t, seed, dark = 0) => { _dark = dark; _excavator(ctx, px, py, t, seed); },
+    genset: _genset, lightTower: _lightTower, vehicle: _vehicle, craneAt: _craneKit, drawLoad: _drawLoad,
+    skip: _skip, rebar: _rebar, pipes: _pipes, spoil: _spoil, potty: _potty, barrow: _barrow, ease: _ease, COLS,
+  };
+
   return { start, tick, render, renderFinishFx, siteTypes, progress, secondsLeft, durationFor, drawFor, drawW, siteKWFor, formatSecs,
-           tierFor, finishAll, LOT_STAGGER, UNPOWERED_SPEED };
+           tierFor, finishAll, kit, LOT_STAGGER, UNPOWERED_SPEED };
 })();

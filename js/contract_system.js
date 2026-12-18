@@ -2941,6 +2941,461 @@ const ContractSystem = (() => {
     });
   }
 
+  // ── The crew's site cam ──────────────────────────────────────────
+  //
+  // A crew job used to be one line of text in the card while the player
+  // was away. The card now shows the site as a live camera picture, drawn
+  // with the same kit as a building going up in the player's own city
+  // (ConstructionSystem.kit, construction_art.js): the plant the crew is
+  // putting up stands in a row, one plot per kind of piece; the piece in
+  // hand rises from the ground behind its scaffold while the tower crane
+  // swings over to it, the next one has its slab poured and its steel up,
+  // the rest are pegged out; the crew walks between the work and the
+  // materials; the wires, pipes and belts go down along the front last.
+  // Once built, the kit is packed away and power runs along the line while
+  // the hold is served; a stopped crew stands about by the site office. A
+  // bar along the bottom has one segment per step, and the list under the
+  // picture says how far each step has got.
+  // Drawing only: nothing here is saved or changes the job.
+  const SiteCam = (() => {
+    const TW = 8, TH = 2.8;                // the plot, in tiles
+    const VIEW_TOP = -1.0;                 // tiles of ground shown behind it
+    const CRANE_K = 0.55;                  // the crane, scaled down to fit the picture
+    const CW = CHECKLIST_W - 2;            // css px
+    const SLOTS = 6;                       // plots for kinds of piece in the build row
+    const SC = 0.5;                        // scale pieces are baked at
+    const SCALE = CW / (TW * TILE);
+    const CH = Math.round((TH - VIEW_TOP) * TILE * SCALE);
+    let cv = null, g = null, raf = 0, job = null, lastT = 0;
+    const bakes = new Map();               // type -> { cv, ml, mt, w, h, k } or a retry record
+    const bgs = new Map();                 // job seed -> ground canvas
+    let crewSt = null;                     // where the crew stand: { key, t, pos }
+
+    const hsh = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    const seedOf = j => { let s = 7; for (const ch of String(j.contract.id || j.site.client)) s = (s * 31 + ch.charCodeAt(0)) | 0; return Math.abs(s) % 100000; };
+    const label = type => (EntityDefs[type] && EntityDefs[type].label) || 'Piece';
+
+    // The build as steps: every kind of piece is one, in the order the crew
+    // first gets to it, the wires, pipes and belts last.
+    function steps(cr) {
+      const out = [], by = new Map();
+      const n = cr.pieces.length, cur = cr.placed;
+      const curNeed = cur < n ? pieceWork(cr.pieces[cur]) * cr.unit : 1;
+      const curFrac = cur < n ? Math.max(0, Math.min(1, cr.t / Math.max(1e-6, curNeed))) : 0;
+      cr.pieces.forEach((p, i) => {
+        if (p.again) return;               // a second try at a piece already counted
+        let s = by.get(p.type);
+        if (!s) { s = { type: p.type, line: isLine(p), label: label(p.type), n: 0, done: 0, work: 0, doneWork: 0, failed: 0, current: false }; by.set(p.type, s); out.push(s); }
+        const w = pieceWork(p);
+        s.n++; s.work += w;
+        if (i < cur) { s.done++; s.doneWork += w; }
+        else if (i === cur) { s.doneWork += w * curFrac; s.current = true; }
+        if (p.failed) s.failed++;
+      });
+      for (const s of out) s.prog = s.work > 0 ? Math.min(1, s.doneWork / s.work) : 1;
+      out.sort((a, b) => a.line - b.line);
+      return out;
+    }
+
+    // ── a piece's own sprite, baked once ──
+    // Drawn by the world renderer with its ctx pointed at a canvas of its
+    // own (as the snow and burn bakes and the City Hall preview do):
+    // unpowered while it goes up, so it stands shut, and powered (`on`)
+    // once the finished plant is running. Tried again a few times while
+    // its art is still loading.
+    function bake(type, on) {
+      const bk = type + (on ? '|on' : '');
+      let b = bakes.get(bk);
+      const now = performance.now();
+      if (b && (b.cv || b.tries >= 5 || now < b.next)) return b.cv ? b : null;
+      b = b || { tries: 0 };
+      b.tries++; b.next = now + 1200;
+      bakes.set(bk, b);
+      if (typeof renderEntityAt !== 'function' || !EntityDefs[type]) return null;
+      const saved = ctx, oh = DayNight.hour, od = DayNight.darkness, oz = Camera.zoom;
+      let out = null;
+      try {
+        const e = new Entity(type, 2, 2);
+        e.def = { ...EntityDefs[type] };
+        e.powered = !!on;
+        const w = e.width || 1, h = e.height || 1;
+        const ext = typeof BuildingSpriteCache !== 'undefined' && BuildingSpriteCache.extent ? BuildingSpriteCache.extent(e) : { l: 1, r: 1, t: 2, b: 1 };
+        const ml = Math.min(4, ext.l | 0), mr = Math.min(4, ext.r | 0), mt = Math.min(7, ext.t | 0), mb = Math.min(2, ext.b | 0);
+        const k = SC * Math.min(1, 6 / Math.max(w, h));         // a big plant is baked smaller
+        const W = Math.ceil((w + ml + mr) * TILE * k), H = Math.ceil((h + mt + mb) * TILE * k);
+        const c = document.createElement('canvas'); c.width = W; c.height = H;
+        const sg = c.getContext('2d', { willReadFrequently: true });
+        ctx = sg; DayNight.hour = () => 13; DayNight.darkness = () => 0; Camera.zoom = 1;
+        sg.setTransform(k, 0, 0, k, -(e.col - ml) * TILE * k, -(e.row - mt) * TILE * k);
+        renderEntityAt(e, e.col * TILE, e.row * TILE, 12.3);
+        sg.setTransform(1, 0, 0, 1, 0, 0);
+        const px = sg.getImageData(0, 0, W, H).data;
+        let lit = 0;
+        for (let i = 3; i < px.length; i += 16) if (px[i] > 8) lit++;
+        if (lit > 20) out = { cv: c, ml, mt, w, h, k };
+      } catch (_e) { out = null; }
+      finally { ctx = saved; DayNight.hour = oh; DayNight.darkness = od; Camera.zoom = oz; }
+      if (out) { Object.assign(b, out); return b; }
+      return null;
+    }
+
+    // ── the ground: the plot's churned soil inside grass (snow in winter) ──
+    function ground(j) {
+      const seed = seedOf(j), winter = ((j.contract.arrival || j.site.arrival || {}).season) === 'winter';
+      const key = seed + (winter ? 'w' : '');
+      let c = bgs.get(key);
+      if (c) return c;
+      c = document.createElement('canvas');
+      c.width = TW * TILE; c.height = Math.ceil((TH - VIEW_TOP) * TILE);
+      const b = c.getContext('2d');
+      b.translate(0, -VIEW_TOP * TILE);
+      b.fillStyle = winter ? '#dfe6ec' : '#5f7d45';
+      b.fillRect(0, VIEW_TOP * TILE, c.width, c.height);
+      for (let i = 0; i < 2600; i++) {   // fine grass (or snow) grain
+        const s = hsh(seed, i);
+        b.fillStyle = winter ? (s < 0.5 ? 'rgba(255,255,255,0.5)' : 'rgba(150,170,190,0.25)')
+                             : (s < 0.4 ? 'rgba(130,160,80,0.45)' : s < 0.8 ? 'rgba(40,62,28,0.35)' : 'rgba(170,190,110,0.35)');
+        b.fillRect(hsh(seed, i + 5000) * c.width, VIEW_TOP * TILE + hsh(seed, i + 9000) * c.height, 0.8 + s, 0.8);
+      }
+      ConstructionSystem.kit.pad(b, 0, 0, TW, TH, seed, false);
+      if (winter) { b.fillStyle = 'rgba(235,240,246,0.28)'; b.fillRect(0, 0, TW * TILE, TH * TILE); }
+      // A haul road along the back of the plot.
+      b.fillStyle = 'rgba(70,52,34,0.55)'; b.fillRect(0, -TILE * 0.55, TW * TILE, TILE * 0.42);
+      b.fillStyle = 'rgba(30,20,10,0.3)';
+      for (let x = 0; x < TW * TILE; x += 3) { b.fillRect(x, -TILE * 0.47, 1.6, 0.6); b.fillRect(x + 1, -TILE * 0.24, 1.6, 0.6); }
+      bgs.set(key, c);
+      return c;
+    }
+
+    // Where the build row's plots stand: x of each one's middle, and its width.
+    function slotsFor(n) {
+      const x0 = 0.45 * TILE, x1 = (TW - 1.25) * TILE, w = (x1 - x0) / Math.max(1, n);
+      return Array.from({ length: n }, (_, i) => ({ x: x0 + w * (i + 0.5), w }));
+    }
+
+    // A piece's sprite standing on its plot, its footprint shrunk to fit;
+    // `rev` (0..1) shows only what has gone up so far, from the ground.
+    // Returns the top of what is showing.
+    function piece(type, sx, sw, rev, on) {
+      const b = (on && bake(type, true)) || bake(type, false);
+      const baseY = 2.05 * TILE;
+      if (!b) {   // art not in: a block in the piece's colour
+        const def = EntityDefs[type] || {}, hgt = TILE * 0.9 * rev;
+        g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(sx - sw * 0.36 + 2, baseY - 2, sw * 0.72, 4);
+        g.fillStyle = def.color || '#456'; g.fillRect(sx - sw * 0.36, baseY - hgt, sw * 0.72, hgt);
+        g.fillStyle = def.glowColor || '#8ac'; g.fillRect(sx - sw * 0.36, baseY - hgt, sw * 0.72, Math.min(2, hgt));
+        return baseY - hgt;
+      }
+      const fw = b.w * TILE, fh = b.h * TILE;
+      const s = Math.min(sw * 0.86 / fw, 1.15 * TILE / fh, 2.3 * TILE / (b.cv.height / b.k));
+      const left = sx - fw * s / 2, top = baseY - fh * s;            // the footprint's corner
+      const dx = left - b.ml * TILE * s, dy = top - b.mt * TILE * s;
+      const dw = b.cv.width / b.k * s, dh = b.cv.height / b.k * s;
+      if (rev >= 1) { g.drawImage(b.cv, dx, dy, dw, dh); return dy; }
+      const cut = baseY + 4 - (baseY + 4 - dy) * rev;
+      g.save(); g.beginPath(); g.rect(dx - 4, cut, dw + 8, baseY + 8 - cut); g.clip();
+      g.drawImage(b.cv, dx, dy, dw, dh);
+      g.restore();
+      return cut;
+    }
+
+    // ── the crew: walking to their spots, as a town site's crew does ──
+    function crew(targets, t, dark, key) {
+      if (typeof ZoneLife === 'undefined' || !ZoneLife.drawPerson) return;
+      if (!crewSt || crewSt.key !== key || crewSt.pos.length !== targets.length || t - crewSt.t > 2 || t < crewSt.t)
+        crewSt = { key, t, pos: targets.map((p, k) => ({ x: p.x, y: p.y, dir: k % 2 ? -1 : 1 })) };
+      const step = 26 * Math.min(0.1, t - crewSt.t);
+      crewSt.t = t;
+      crewSt.pos.forEach((p, k) => {
+        const tg = targets[k], dx = tg.x - p.x, dy = tg.y - p.y, d = Math.hypot(dx, dy);
+        p.walking = d > 0.5; p.horiz = !p.walking || Math.abs(dx) >= Math.abs(dy);
+        if (p.walking) { const f = Math.min(1, step / d); p.x += dx * f; p.y += dy * f; if (Math.abs(dx) > 0.3) p.dir = dx > 0 ? 1 : -1; }
+        else if (tg.face) p.dir = tg.face;
+        p.k = k; p.tg = tg;
+      });
+      for (const p of [...crewSt.pos].sort((a, b) => a.y - b.y)) {
+        const tg = p.tg, welder = tg.kind === 'welder';
+        ZoneLife.drawPerson(g, p.x, p.y, welder ? 'welder' : 'worker', p.dir, p.horiz, t, 77 + p.k * 131, 1, dark, true,
+                            p.walking ? 0 : tg.still);
+        if (tg.carry != null && p.walking && tg.back) ConstructionSystem.kit.drawLoad(g, p, tg.carry);
+        if (!welder && !p.walking && tg.still === 2 && Math.sin(t * 9 + p.k * 2.1) > 0.9) { g.fillStyle = '#fff4c0'; g.fillRect(p.x + p.dir * 3.2 - 0.5, p.y - 5.6, 1, 1); }
+        if (welder && !p.walking && Math.sin(t * 9 + p.k * 5) > -0.2) {
+          const ax = p.x + p.dir * 3.5, ay = p.y - 6;
+          g.fillStyle = `rgba(200,225,255,${(0.35 + 0.3 * Math.random()).toFixed(2)})`;
+          g.beginPath(); g.arc(ax, ay, 2.6, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#ffd860';
+          for (let s = 0; s < 5; s++) { const ph = (t * 3 + s / 5 + p.k * 0.37) % 1; g.fillRect(ax + (s - 2) * 3 * ph, ay + ph * 6 + ph * ph * 3, 0.7, 0.7); }
+        }
+        if (tg.ask) {   // a stopped crew: a question over a head
+          const by = p.y - 15 - Math.abs(Math.sin(t * 2 + p.k)) * 1.5;
+          g.fillStyle = 'rgba(255,255,255,0.92)'; g.beginPath(); g.arc(p.x, by, 3.2, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#c05020'; g.font = 'bold 5px sans-serif'; g.textAlign = 'center'; g.fillText('?', p.x, by + 1.8); g.textAlign = 'left';
+        }
+      }
+    }
+
+    // ── one frame ──
+    function draw(t) {
+      if (!g || !job || !job.crew) return;
+      const K = ConstructionSystem.kit, cr = job.crew, seed = seedOf(job);
+      const dpr = cv.width / CW;
+      const dark = typeof DayNight !== 'undefined' && DayNight.darkness ? DayNight.darkness() : 0;
+      const all = steps(cr), builds = all.filter(s => !s.line), lines = all.filter(s => s.line);
+      const built = crewBuilt(job), stalled = !!(cr.stalled || cr.broken);
+      const holding = built && job.reqs.holdOwed() > 0, short = holding && job.awayStatus && !job.awayStatus.supplied;
+      const starter = built && cr.starterRan && !cr.starterDone;
+
+      g.setTransform(dpr * SCALE, 0, 0, dpr * SCALE, 0, -VIEW_TOP * TILE * dpr * SCALE);
+      g.drawImage(ground(job), 0, VIEW_TOP * TILE, TW * TILE, (TH - VIEW_TOP) * TILE);
+
+      // Which build steps get a plot: all of them up to SLOTS, otherwise a
+      // window round the one in hand.
+      let first = 0;
+      if (builds.length > SLOTS) {
+        const ci = builds.findIndex(s => s.prog < 1);
+        first = Math.max(0, Math.min(builds.length - SLOTS, (ci < 0 ? builds.length : ci) - 2));
+      }
+      const shown = builds.slice(first, first + SLOTS), slots = slotsFor(shown.length);
+      const curI = built ? -1 : shown.findIndex(s => s.prog < 1);
+      let work = null;                     // where the work is: the crane and the crew go there
+
+      shown.forEach((s, i) => {
+        const { x, w } = slots[i], tx = x - TILE / 2, ty = TILE * 1.05;
+        if (s.prog >= 1) {
+          piece(s.type, x, w, 1, built && !short && !stalled);
+          if (s.failed) { g.fillStyle = '#ff7040'; g.font = 'bold 7px sans-serif'; g.textAlign = 'center'; g.fillText('!', x, ty - 2); g.textAlign = 'left'; }
+        } else if (i === curI) {
+          // The piece in hand, rising behind its scaffold.
+          K.slab(g, tx, ty, false);
+          const top = piece(s.type, x, w, Math.max(0.04, s.prog));
+          K.blockwork(g, tx, ty, K.courses(i, Math.max(0.05, s.prog), seed).map(c => Math.min(c, TILE * 0.35)));
+          K.scaffold(g, tx, ty, Math.max(0.2, s.prog), t, 2);
+          if (s.prog > 0.85) K.toppingOut(g, tx, ty, s.prog, t, seed);
+          work = { x, y: ty + TILE * 0.5, top };
+          for (let k = 0; k < 3; k++) {   // dust at the foot of the work
+            const ph = (t * 0.5 + k / 3 + hsh(seed, k + 20)) % 1;
+            g.fillStyle = `rgba(190,165,130,${(0.28 * (1 - ph)).toFixed(3)})`;
+            g.beginPath(); g.ellipse(tx + TILE * (0.2 + 0.6 * hsh(seed + Math.floor(t * 0.5 + k / 3), k)), ty + TILE - 2 - ph * 9, 2 + ph * 4, 1.2 + ph * 2.4, 0, 0, Math.PI * 2); g.fill();
+          }
+        } else if (curI >= 0 && i === curI + 1) {
+          // The next one: slab poured, the steel going up.
+          K.slab(g, tx, ty, true);
+          K.frame(g, tx, ty, 0.35 + 0.5 * cr.placed / Math.max(1, cr.pieces.length), (seed + i) % 3 === 0);
+        } else {
+          K.slab(g, tx, ty, false);
+          K.stakes(g, tx + 2, ty + 2, 1, 1);
+        }
+      });
+
+      // Wires, pipes and belts along the front: down as far as they've got,
+      // a string line pegged out ahead of that.
+      const lineWork = lines.reduce((a, s) => a + s.work, 0);
+      const lineProg = lines.length ? lines.reduce((a, s) => a + s.doneWork, 0) / Math.max(1e-6, lineWork) : (built ? 1 : 0);
+      const lx0 = 0.3 * TILE, lx1 = (TW - 0.3) * TILE, ly = 2.32 * TILE, head = lx0 + (lx1 - lx0) * lineProg;
+      const hasWire = !lines.length || lines.some(s => [T.WIRE, T.POLE, T.POWERTOWER].includes(s.type));
+      const hasPipe = lines.some(s => s.type === T.PIPE || s.type === T.UNDERGNDPIPE);
+      const hasBelt = lines.some(s => [T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, T.SHAFT].includes(s.type));
+      g.strokeStyle = 'rgba(255,240,200,0.5)'; g.lineWidth = 0.4; g.setLineDash([2, 2]);
+      g.beginPath(); g.moveTo(head, ly); g.lineTo(lx1, ly); g.stroke(); g.setLineDash([]);
+      if (head > lx0 + 1) {
+        if (hasBelt) { g.fillStyle = '#2a2c30'; g.fillRect(lx0, ly + 3, head - lx0, 2.4); g.fillStyle = '#55585e'; for (let x = lx0 + ((t * 6) % 3); x < head; x += 3) g.fillRect(x, ly + 3.2, 0.8, 2); }
+        if (hasPipe) { g.fillStyle = '#7d868e'; g.fillRect(lx0, ly - 1.2, head - lx0, 2.4); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(lx0, ly - 1.2, head - lx0, 0.6); }
+        if (hasWire) {
+          const poles = [];
+          for (let x = lx0; x <= head + 0.1; x += TILE * 1.3) poles.push(x);
+          for (const x of poles) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 0.5, ly + 0.5, 2.5, 0.8); g.fillStyle = '#6a4a2a'; g.fillRect(x - 0.6, ly - 13, 1.2, 13); g.fillStyle = '#4a3a2a'; g.fillRect(x - 3, ly - 12.5, 6, 0.9); }
+          g.strokeStyle = '#1c1c1c'; g.lineWidth = 0.4;
+          for (let i = 1; i < poles.length; i++) for (const o of [-2.5, 2.5]) {
+            g.beginPath(); g.moveTo(poles[i - 1] + o, ly - 12.5); g.quadraticCurveTo((poles[i - 1] + poles[i]) / 2 + o, ly - 9.5, poles[i] + o, ly - 12.5); g.stroke();
+          }
+          // Power running along it while the plant is up and serving.
+          if (built && !short && !stalled) {
+            for (let i = 1; i < poles.length; i++) for (let q = 0; q < 2; q++) {
+              const u = (t * 0.9 + q / 2 + i * 0.13) % 1, a = poles[i - 1], b = poles[i];
+              const x = a + (b - a) * u - 2.5, y = ly - 12.5 + 3 * u * (1 - u) * 2;
+              g.fillStyle = 'rgba(255,230,120,0.25)'; g.beginPath(); g.arc(x, y, 2.4, 0, Math.PI * 2); g.fill();
+              g.fillStyle = '#ffe060'; g.beginPath(); g.arc(x, y, 0.9, 0, Math.PI * 2); g.fill();
+            }
+          }
+        }
+      }
+      if (!built && lines.length && lineProg > 0 && lineProg < 1) {   // the cable drum at the head of the run
+        g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(head + 1, ly + 3.4, 9, 1.2);
+        g.fillStyle = '#8a5a2a'; g.beginPath(); g.ellipse(head + 5, ly, 4, 4, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#2a2a2a'; g.beginPath(); g.ellipse(head + 5, ly, 2.6, 2.6, 0, 0, Math.PI * 2); g.fill();
+        const a = t * 2; g.strokeStyle = '#b07a40'; g.lineWidth = 0.6;
+        g.beginPath(); g.moveTo(head + 5 + Math.cos(a) * 3.8, ly + Math.sin(a) * 3.8); g.lineTo(head + 5 - Math.cos(a) * 3.8, ly - Math.sin(a) * 3.8); g.stroke();
+        if (!work) work = { x: head + 4, y: ly - 2, top: ly - 10 };
+      }
+
+      // Plant and kit along the back: the site office, the materials, a
+      // mixer or an excavator; packed away once the crew is done.
+      const backY = 0.82 * TILE, big = cr.pieces.length > 8;
+      K.office(g, 1.25 * TILE, backY, dark);
+      if (!built) {
+        K.materials(g, 3.05 * TILE, backY + 1, seed);
+        if (big) K.excavator(g, 4.45 * TILE, backY, t, seed % 11, dark); else K.mixer(g, 4.45 * TILE, backY, t);
+        K.skip(g, 5.7 * TILE, backY - 1, seed);
+        K.barrow(g, 3.8 * TILE, backY + 4, seed);
+      } else { K.cone(g, 2.9 * TILE, backY); K.cone(g, 3.2 * TILE, backY + 1.5); }
+      if (starter) K.genset(g, (TW - 1.0) * TILE, 2.75 * TILE, t, seed);
+      K.tape(g, 0, 0, TW, TH);
+      // A delivery now and then along the haul road at the back.
+      if (!built && typeof ZoneLife !== 'undefined' && ZoneLife.drawVehicle) {
+        const P = 26, ph = (t + hsh(seed, 3) * P) % P;
+        if (ph < 12) {
+          const stop = 3.05 * TILE, x0 = -1.2 * TILE, x1 = (TW + 1.2) * TILE;
+          const px = ph < 3 ? x0 + (stop - x0) * (1 - (1 - ph / 3) ** 2) : ph < 8 ? stop : stop + (x1 - stop) * ((ph - 8) / 4) ** 2;
+          g.save(); g.beginPath(); g.rect(0, VIEW_TOP * TILE, TW * TILE, -VIEW_TOP * TILE); g.clip();
+          try { K.vehicle(g, big ? 'flatbed' : 'pickup', px, -TILE * 0.36, seed, t, dark, true, ph < 6); }
+          finally { g.restore(); }
+        }
+      }
+
+      // The tower crane on the right, swung over the work; once built a
+      // lighting tower stays for the hold.
+      // Drawn smaller than a town site's, about the foot of its mast.
+      if (!built) {
+        const mx = (TW - 0.55) * TILE, my = 0.95 * TILE;
+        const aim = work && !stalled ? { x: (work.x - mx) / CRANE_K, y: (work.y - my) / CRANE_K } : null;
+        g.save(); g.translate(mx, my); g.scale(CRANE_K, CRANE_K);
+        try { K.craneAt(g, 0, 0, 4.2 * TILE, 6, t, seed % 7, dark, aim); } finally { g.restore(); }
+      } else if (holding || starter) K.lightTower(g, (TW - 0.7) * TILE, 1.0 * TILE, 1, dark, shown.length ? slots[shown.length - 1].x : TILE * 4, 1.6 * TILE);
+
+      // The crew.
+      const nCrew = Math.min(6, Math.max(3, Math.ceil(cr.pieces.length / 6)));
+      const targets = [];
+      for (let k = 0; k < nCrew; k++) {
+        const key = seed + k * 131, beat = Math.floor((t + hsh(key, 4) * 5) / 5);
+        if (stalled) {
+          // Stood about by the office, waiting for the player.
+          targets.push({ x: (0.6 + 0.36 * k) * TILE, y: TILE * (1.32 + 0.12 * (k % 2)), still: 1, ask: k === 1, face: k % 2 ? -1 : 1 });
+        } else if (built) {
+          // Two walking the plant with the client, the rest knocking off.
+          if (k < 2) {
+            const sl = slots.length ? slots[(beat + k * 2) % slots.length] : { x: TILE * 4, w: TILE };
+            targets.push({ x: sl.x + (hsh(key, beat) - 0.5) * sl.w * 0.5, y: TILE * (2.15 + 0.12 * k), still: 1 });
+          } else targets.push({ x: (0.5 + 0.38 * k) * TILE, y: TILE * (1.32 + 0.1 * (k % 2)), still: k % 2 ? 2 : 1, face: k % 2 ? 1 : -1 });
+        } else if (work) {
+          const fetch = k % 3 === 2, cyc = 9 + hsh(key, 1) * 4, ph = ((t + hsh(key, 2) * cyc) % cyc) / cyc;
+          if (fetch && ph >= 0.5) targets.push({ x: 3.05 * TILE + (hsh(key, 5) - 0.5) * 8, y: backY + 3, still: 2 });
+          else targets.push({
+            x: work.x + (hsh(key, beat) - 0.5) * TILE * 1.1, y: Math.min(TILE * 2.45, Math.max(work.y + TILE * 0.35, TILE * 1.95) + TILE * 0.3 * hsh(key + 7, beat)),
+            still: 2, kind: k % 4 === 3 ? 'welder' : 'worker', carry: fetch ? Math.floor(t / cyc + hsh(key, 6) * 3) % 3 : null, back: fetch && ph < 0.5,
+          });
+        } else targets.push({ x: (1 + k) * TILE, y: TILE * 1.4, still: 1 });
+      }
+      crew(targets, t, dark, job.contract.id);
+
+      // Night over the site, with a wash of lamplight on the work.
+      if (dark > 0.05) {
+        g.fillStyle = `rgba(8,16,36,${(0.42 * dark).toFixed(3)})`;
+        g.fillRect(0, VIEW_TOP * TILE, TW * TILE, (TH - VIEW_TOP) * TILE);
+        if (work && !built) {
+          g.fillStyle = `rgba(255,236,180,${(0.16 * dark).toFixed(3)})`;
+          g.beginPath(); g.ellipse(work.x, work.y + TILE * 0.4, TILE * 0.9, TILE * 0.45, 0, 0, Math.PI * 2); g.fill();
+        }
+      }
+
+      // ── the picture's own overlay, in css px ──
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.font = '600 8px sans-serif'; g.textBaseline = 'middle';
+      const tag = stalled ? 'CREW STOPPED' : built ? (short ? 'SHORT OF POWER' : holding ? 'HOLDING POWER' : starter ? 'STARTING THE PLANT' : 'SIGN-OFF CHECKS') : 'CREW AT WORK';
+      const live = `LIVE · ${String(job.site.place || job.site.client || '').toUpperCase()}`;
+      g.fillStyle = 'rgba(4,9,16,0.72)'; g.fillRect(6, 6, g.measureText(live).width + 20, 13);
+      g.fillStyle = Math.floor(t * 1.6) % 2 ? '#ff3a30' : '#7a1a14'; g.beginPath(); g.arc(13, 12.5, 2.6, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#d8e8f4'; g.fillText(live, 19, 12.8);
+      const tw = g.measureText(tag).width + 12;
+      g.fillStyle = stalled || short ? 'rgba(90,30,12,0.85)' : built ? 'rgba(10,50,34,0.85)' : 'rgba(70,46,8,0.85)';
+      g.fillRect(CW - tw - 6, 6, tw, 13);
+      g.fillStyle = stalled || short ? '#ffb090' : built ? '#7fe8b8' : '#ffd070';
+      g.fillText(tag, CW - tw, 12.8);
+      if (stalled) {   // hazard stripes across the foot of the picture
+        g.save(); g.beginPath(); g.rect(0, CH - 22, CW, 9); g.clip();
+        for (let x = -20 + ((t * 12) % 16); x < CW + 20; x += 16) { g.fillStyle = '#e0a818'; g.beginPath(); g.moveTo(x, CH - 13); g.lineTo(x + 8, CH - 22); g.lineTo(x + 16, CH - 22); g.lineTo(x + 8, CH - 13); g.fill(); }
+        g.restore();
+        g.fillStyle = 'rgba(4,9,16,0.85)'; g.fillRect(CW / 2 - 60, CH - 24, 120, 13);
+        g.fillStyle = '#ffb090'; g.textAlign = 'center'; g.fillText('NEEDS YOU ON SITE', CW / 2, CH - 17.3); g.textAlign = 'left';
+      }
+      // One segment per step along the bottom, as long as its share of the
+      // work, filled as far as it has got; the one in hand pulses.
+      const total = all.reduce((a, s) => a + Math.max(0.5, s.work), 0) || 1, gap = 2, y0 = CH - 6;
+      const span = CW - 12 - gap * Math.max(0, all.length - 1);
+      g.fillStyle = 'rgba(4,9,16,0.7)'; g.fillRect(3, y0 - 3, CW - 6, 7);
+      let x = 6;
+      for (const s of all) {
+        const w = span * Math.max(0.5, s.work) / total;
+        g.fillStyle = 'rgba(60,80,100,0.6)'; g.fillRect(x, y0 - 1, w, 3);
+        const pulse = s.prog < 1 && s.prog > 0 ? 0.75 + 0.25 * Math.sin(t * 5) : 1;
+        g.fillStyle = s.prog >= 1 ? (s.failed ? '#ff9060' : '#40d090') : `rgba(255,192,80,${pulse.toFixed(3)})`;
+        g.fillRect(x, y0 - 1, w * s.prog, 3);
+        x += w + gap;
+      }
+      g.textBaseline = 'alphabetic';
+    }
+
+    function loop(now) {
+      raf = 0;
+      if (!cv || !cv.isConnected || !job || !job.crew || cv.offsetParent === null) return;
+      raf = requestAnimationFrame(loop);
+      if (now - lastT < 33) return;        // about 30 frames a second is plenty for a card
+      lastT = now;
+      try { draw(now / 1000); } catch (err) { console.warn('[site cam]', err); cancelAnimationFrame(raf); raf = 0; }
+    }
+
+    // The step list under the picture.
+    function listHtml(j) {
+      const all = steps(j.crew), MAX = 7;
+      const rows = all.slice(0, MAX).map(s => {
+        const done = s.prog >= 1, on = !done && s.prog > 0;
+        const col = done ? (s.failed ? '#ff9060' : '#7fd8b0') : on ? '#ffd070' : '#6f8598';
+        const right = done ? (s.failed ? `${s.failed} left for you` : 'built') : on ? `${Math.floor(s.prog * 100)}%` : 'queued';
+        return `<div style="display:flex;align-items:center;gap:7px;padding:2px 0;font-size:10px;line-height:1.35">
+          <span style="width:10px;flex:none;color:${col}">${done ? (s.failed ? '!' : '✔') : on ? '▸' : '○'}</span>
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${done ? '#8fb4c8' : on ? '#e8d8b0' : '#5f7588'}">${s.label}${s.n > 1 ? ` <span style="color:#5f7588">×${s.n}</span>` : ''}</span>
+          <span style="flex:none;width:54px;height:3px;background:#0e1e2c;border-radius:2px"><span style="display:block;height:3px;border-radius:2px;width:${Math.round(s.prog * 100)}%;background:${done ? (s.failed ? '#ff9060' : '#40d090') : '#e0a030'}"></span></span>
+          <span style="flex:none;width:58px;text-align:right;font-size:9px;color:${col}">${right}</span>
+        </div>`;
+      });
+      if (all.length > MAX) rows.push(`<div style="font-size:9px;color:#5f7588;padding:2px 0 0 17px">+ ${all.length - MAX} more step${all.length - MAX > 1 ? 's' : ''}</div>`);
+      return `<div style="padding:6px 14px;border-bottom:1px solid #12283a">${rows.join('')}</div>`;
+    }
+
+    // Puts the picture and its list into `box` for job `j`, or empties it
+    // when there is none. The canvas lives on across the card's redraws.
+    function mount(box, j) {
+      if (!box) return;
+      if (!j || !j.crew || j._wreck) {
+        if (box._html !== '') { box.innerHTML = ''; box._html = ''; }
+        box.style.display = 'none';
+        job = null;
+        return;
+      }
+      box.style.display = '';
+      job = j;
+      if (!cv) {
+        cv = document.createElement('canvas');
+        cv.style.cssText = `display:block;width:${CW}px;height:${CH}px;border-bottom:1px solid #12283a;background:#26301e`;
+        g = cv.getContext('2d');
+      }
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (cv.width !== Math.round(CW * dpr)) { cv.width = Math.round(CW * dpr); cv.height = Math.round(CH * dpr); }
+      let pic = box.querySelector('[data-cam-pic]'), list = box.querySelector('[data-cam-list]');
+      if (!pic || !list) {
+        box.innerHTML = '<div data-cam-pic></div><div data-cam-list></div>'; box._html = null;
+        pic = box.querySelector('[data-cam-pic]'); list = box.querySelector('[data-cam-list]');
+      }
+      if (cv.parentNode !== pic) pic.appendChild(cv);
+      const html = listHtml(j);
+      if (list._html !== html) { list.innerHTML = html; list._html = html; }
+      if (!raf) raf = requestAnimationFrame(loop);
+    }
+    // What the list shows, for the card's redraw signature.
+    const sig = j => !j || !j.crew ? '' : steps(j.crew).map(s => `${s.type}:${Math.floor(s.prog * 100)}:${s.failed}`).join(',');
+
+    return { mount, sig, draw: () => draw(performance.now() / 1000) };
+  })();
+
   // Only rebuild the DOM when something actually changed — otherwise the
   // panel is torn down and replaced several times a second for no reason,
   // which both wastes work and makes it feel unresponsive to click.
@@ -3005,7 +3460,7 @@ const ContractSystem = (() => {
     // running down still repaints its tab while the player watches a first.
     const sig = collapsed + '|' + atSite + '|' + panelJob + '|' + timeText + '|' + !!active._wreck + '|' +
                 jobs.map(j => Math.round(j.remaining)).join(',') + '|' +
-                (active.crew ? crewStatus(active, atSite) + '|' : '') +
+                (active.crew ? crewStatus(active, atSite) + '|' + (atSite ? '' : SiteCam.sig(active)) + '|' : '') +
                 results.map(r => `${r.pass}:${r.progress.toFixed(3)}:${r.detail}` +
                   (r.items && r.spec && _openReqs.has(r.spec) ? ':' + r.items.map(it => it.name + (it.on ? '+' : '-')).join(',') : '')).join('|');
     if (sig === _lastSig) return;
@@ -3148,6 +3603,11 @@ const ContractSystem = (() => {
         <div data-bottom style="flex:none"></div>`;
       top = el.querySelector('[data-top]'); sc = el.querySelector('[data-scroll]'); bot = el.querySelector('[data-bottom]');
     }
+    // The crew's site cam, between the header and the list, while a crew
+    // job is shown from home (on site the player sees the site itself).
+    let cam = el.querySelector('[data-cam]');
+    if (!cam) { cam = document.createElement('div'); cam.setAttribute('data-cam', ''); cam.style.flex = 'none'; top.after(cam); }
+    SiteCam.mount(cam, !atSite && active.crew && !active._wreck ? active : null);
     const setHtml = (node, html) => {
       if (node._html === html) return false;
       node.innerHTML = html; node._html = html;
