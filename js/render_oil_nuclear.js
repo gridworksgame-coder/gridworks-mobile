@@ -541,7 +541,7 @@ function renderFuelGenerator(e, px, py, t) {
     const outW = Math.round((e.def && e.def.powerOutput) || 0);
     let label, labelCol;
     if (state === 'wrecked')      { label = 'WRECKED'; labelCol = '#8a6a30'; }
-    else if (critical)            { label = `MELTDOWN ${Math.ceil(MeltdownSystem.timeLeft(e) || 0)}s`; labelCol = blink ? '#ff4630' : '#ffbe3c'; }
+    else if (critical)            { label = `MELTDOWN ${MeltdownSystem.fmtGame(MeltdownSystem.timeLeft(e) || 0)}`; labelCol = blink ? '#ff4630' : '#ffbe3c'; }
     else if (tripped)             { label = `OVERHEAT ${Math.ceil(e._fgTrip || 0)}s`; labelCol = blink ? '#ff4630' : '#ffbe3c'; }
     else if (cranking)            { label = 'CRANKING' + '.'.repeat(1 + Math.floor(t * 3) % 3); labelCol = '#ffbe3c'; }
     else if (on)                  { label = `DIESEL GEN  ${formatPower(outW)}`; labelCol = accent; }
@@ -9163,7 +9163,7 @@ function _fgArt(e, px, py, t) {
     const outW = Math.round((e.def && e.def.powerOutput) || 0);
     let label, labelCol;
     if (state === 'wrecked') { label = 'WRECKED'; labelCol = '#8a6a30'; }
-    else if (critical) { label = `MELTDOWN ${Math.ceil(MeltdownSystem.timeLeft(e) || 0)}s`; labelCol = blink ? '#ff4630' : '#ffbe3c'; }
+    else if (critical) { label = `MELTDOWN ${MeltdownSystem.fmtGame(MeltdownSystem.timeLeft(e) || 0)}`; labelCol = blink ? '#ff4630' : '#ffbe3c'; }
     else if (tripped) { label = `OVERHEAT ${Math.ceil(e._fgTrip || 0)}s`; labelCol = blink ? '#ff4630' : '#ffbe3c'; }
     else if (cranking) { label = 'CRANKING' + '.'.repeat(1 + Math.floor(t * 3) % 3); labelCol = '#ffbe3c'; }
     else if (on) { label = `DIESEL GEN  ${formatPower(outW)}`; labelCol = accent; }

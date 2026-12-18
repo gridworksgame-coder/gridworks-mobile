@@ -1748,31 +1748,96 @@ const ApocalypseSystem = (() => {
     // is the ordinary reactor plate and card, nothing full-screen.
     const left = timeLeft();
     if (left == null || left > DRAMA_SECONDS) return;
+    const r = typeof MeltdownSystem !== 'undefined' && MeltdownSystem.rescue ? MeltdownSystem.rescue(_core) : null;
+    const lost = !r || r.state === 'lost';
+    const cooling = !!(r && r.cooling && !lost);
     const urgent = left < 12;
     const pulse  = 0.5 + 0.5 * Math.sin(t * (urgent ? 9 : 4));
+    const flash  = typeof GfxQuality !== 'undefined' && GfxQuality.flashScale ? GfxQuality.flashScale() : 1;
+    const k = 1 - left / DRAMA_SECONDS;
+    const acc = cooling ? '#5fd0ff' : lost ? '#ff3a28' : '#ffd040';
+    const fmt = (s, clock) => typeof MeltdownSystem !== 'undefined' && MeltdownSystem.fmtGame ? MeltdownSystem.fmtGame(s, clock) : `${Math.ceil(s)}s`;
 
+    // The edges close in: a red (or, cooling, icy) vignette that tightens
+    // as the clock runs out.
     ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = `rgba(255,${(180 - 90 * pulse) | 0},${(160 - 110 * pulse) | 0},${(0.10 + 0.16 * (1 - left / DRAMA_SECONDS)).toFixed(3)})`;
-    ctx.fillRect(0, 0, W, H);
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * (0.45 - 0.15 * k), W / 2, H / 2, Math.max(W, H) * 0.75);
+    const vc = cooling ? '20,90,140' : '150,10,0';
+    vg.addColorStop(0, `rgba(${vc},0)`);
+    vg.addColorStop(1, `rgba(${vc},${((0.25 + 0.35 * k) * (0.75 + 0.25 * pulse * flash)).toFixed(3)})`);
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
-    const fs = Math.max(28, Math.min(64, W * 0.05));
+    // The card, top centre.
+    const s  = Math.max(0.75, Math.min(1.35, W / 1400));
+    const cw = 470 * s, ch = 196 * s, x0 = (W - cw) / 2, y0 = Math.max(14, H * 0.06);
     ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `bold ${fs * 0.42}px Courier New`;
-    ctx.fillStyle = urgent && pulse > 0.5 ? '#ff5030' : '#ffd040';
-    ctx.fillText('☢  MOX CORE CRITICAL  ☢', W / 2, H * 0.14);
-    ctx.font = `bold ${fs}px Courier New`;
-    ctx.fillStyle = urgent && pulse > 0.5 ? '#ff3020' : '#b0ff60';
-    ctx.fillText(`${Math.ceil(left)}`, W / 2, H * 0.14 + fs * 0.85);
-    ctx.font = `${fs * 0.3}px Courier New`;
-    ctx.fillStyle = 'rgba(255,220,180,0.85)';
+    ctx.shadowColor = acc; ctx.shadowBlur = (18 + 14 * pulse * flash) * s;
+    const g = ctx.createLinearGradient(0, y0, 0, y0 + ch);
+    g.addColorStop(0, 'rgba(30,8,5,0.94)'); g.addColorStop(1, 'rgba(8,3,3,0.94)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, 12 * s); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 2 * s; ctx.strokeStyle = acc; ctx.globalAlpha = 0.6 + 0.4 * (lost ? pulse : 1);
+    ctx.stroke(); ctx.globalAlpha = 1;
+    // hazard tape along the top and bottom
+    const tape = (yy) => {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0 + 12 * s, yy, cw - 24 * s, 7 * s); ctx.clip();
+      ctx.fillStyle = acc; ctx.fillRect(x0, yy, cw, 7 * s);
+      ctx.fillStyle = '#140604';
+      const off = (t * 30 * s) % (16 * s);
+      for (let sx = x0 - 16 * s + off; sx < x0 + cw; sx += 16 * s) { ctx.beginPath(); ctx.moveTo(sx, yy + 7 * s); ctx.lineTo(sx + 7 * s, yy); ctx.lineTo(sx + 14 * s, yy); ctx.lineTo(sx + 7 * s, yy + 7 * s); ctx.closePath(); ctx.fill(); }
+      ctx.restore();
+    };
+    tape(y0 + 6 * s); tape(y0 + ch - 13 * s);
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${15 * s}px Orbitron, 'JetBrains Mono', monospace`;
+    ctx.fillStyle = acc;
+    ctx.fillText(lost ? '☢  POINT OF NO RETURN  ☢' : cooling ? '☢  COOLING · STILL CRITICAL  ☢' : '☢  MOX CORE CRITICAL  ☢', W / 2, y0 + 30 * s);
+    // the clock
+    ctx.font = `800 ${60 * s}px Orbitron, 'JetBrains Mono', monospace`;
+    ctx.fillStyle = lost && pulse > 0.5 ? '#ff5030' : '#fff4e8';
+    ctx.shadowColor = acc; ctx.shadowBlur = 16 * s;
+    ctx.fillText(fmt(left), W / 2, y0 + 76 * s);
+    ctx.shadowBlur = 0;
+    ctx.font = `600 ${9.5 * s}px 'JetBrains Mono', monospace`;
+    ctx.fillStyle = 'rgba(255,220,190,0.6)';
+    ctx.fillText('GAME TIME TO DETONATION', W / 2, y0 + 108 * s);
+
+    // heat past 100%, and the most the cooling could still pull back
+    if (r) {
+      const bx = x0 + 36 * s, bw = cw - 72 * s, by = y0 + 122 * s, bh = 11 * s;
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.fill();
+      const OM = MeltdownSystem.OVER_MAX || 0.5;
+      const f = Math.min(1, (r.heat - 1) / OM);
+      const hg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+      hg.addColorStop(0, '#ffc040'); hg.addColorStop(0.6, '#ff6a20'); hg.addColorStop(1, '#ff2010');
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.roundRect(bx, by, Math.max(bh, bw * f), bh, 5 * s); ctx.fill();
+      const reach = r.cooling ? r.left / Math.max(1e-6, r.need) * (r.heat - 1) : r.left * (r.heat - 1) / Math.max(1e-6, r.need);
+      const mx = bx + bw * Math.min(1, Math.max(0, reach / OM));
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * s;
+      ctx.beginPath(); ctx.moveTo(mx, by - 4 * s); ctx.lineTo(mx, by + bh + 4 * s); ctx.stroke();
+      ctx.font = `700 ${10 * s}px 'JetBrains Mono', monospace`;
+      ctx.textAlign = 'left'; ctx.fillStyle = '#ffd8b0';
+      ctx.fillText(`CORE ${Math.round(r.heat * 100)}%`, bx, by + bh + 14 * s);
+      ctx.textAlign = 'right'; ctx.fillStyle = acc;
+      ctx.fillText(lost ? 'TOO HOT TO PULL BACK' : r.cooling ? `UNDER 100% IN ${fmt(r.need)}` : `COOL WITHIN ${fmt(r.window)}`, bx + bw, by + bh + 14 * s);
+    }
+    ctx.restore();
+
     // Their city, by name — "the map" is abstract; the name is the thing
     // they spent the save building.
     const city = ((typeof CityInfo !== 'undefined' && CityInfo.getCityName?.()) || 'the city').toUpperCase();
-    ctx.fillText(`COOL IT OR ${city} GOES WITH IT`, W / 2, H * 0.14 + fs * 1.5);
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${12 * s}px 'JetBrains Mono', monospace`;
+    ctx.fillStyle = 'rgba(255,225,200,0.9)';
+    ctx.shadowColor = '#000'; ctx.shadowBlur = 6;
+    ctx.fillText(lost ? `${city} IS GOING WITH IT` : `COOL IT OR ${city} GOES WITH IT`, W / 2, y0 + ch + 18 * s);
     ctx.restore();
   }
 

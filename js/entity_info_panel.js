@@ -4197,12 +4197,13 @@ const EntityInfoPanel = (() => {
       const rodPct   = Math.round((rods / rodCap) * 100);
       const gen      = !!e._generating;
       const hasRods  = !!e._hasRods;
-      const critical = !!e._meltdownHot;
+      // Past critical it stays critical while it cools back under 100%.
+      const critical = !!e._meltdownHot || (MeltdownSystem.isCritical?.(e) ?? false);
       // _coolStarved = piped to a tower whose cooled water is already
       // committed to an older reactor, which reads very differently from
       // "you never plumbed it" and wants saying so.
       const starved  = !!e._coolStarved;
-      const status   = critical ? 'MELTDOWN' : (gen && !e._cooled) ? 'OVERHEATING' : (!e._cooled && (e._heatRate || 0) > 0) ? 'DECAY HEAT' : e._detonated ? 'DESTROYED' : !e.powered ? 'UNPOWERED' : !hasRods ? 'NO FUEL RODS' : spent >= spentCap ? 'CASKS FULL' : gen ? 'GENERATING' : 'STANDBY';
+      const status   = critical ? (e._meltdownHot ? 'MELTDOWN' : 'CRITICAL: COOLING') : (gen && !e._cooled) ? 'OVERHEATING' : (!e._cooled && (e._heatRate || 0) > 0) ? 'DECAY HEAT' : e._detonated ? 'DESTROYED' : !e.powered ? 'UNPOWERED' : !hasRods ? 'NO FUEL RODS' : spent >= spentCap ? 'CASKS FULL' : gen ? 'GENERATING' : 'STANDBY';
       const stClass  = critical || (gen && !e._cooled) ? 'bad' : gen ? 'good' : e.powered ? 'neutral' : 'bad';
       titleEl.textContent  = isMox ? 'Advanced Nuclear Reactor' : 'Nuclear Reactor';
       titleEl.style.color  = isMox ? '#40ffd0' : '#60ff80';
@@ -4228,9 +4229,20 @@ const EntityInfoPanel = (() => {
                                return `${got} / ${need} u/s ${fluid}${tail}`;
                              })(),
                              e._cooled ? 'good' : 'bad'),
-        row('Core Temp',     `${Math.round((e._coreHeat || 0) * 100)}%`
-                             + (MeltdownSystem.timeLeft(e) != null && e._meltdownHot ? `: DETONATION IN ${Math.ceil(MeltdownSystem.timeLeft(e))}s` : ''),
-                             (e._coreHeat || 0) >= 1 ? 'bad' : (e._coreHeat || 0) > 0.4 ? 'neutral' : 'good'),
+        // Past critical the heat climbs over 100% (MeltdownSystem.rescue).
+        ...(() => {
+          const r = MeltdownSystem.rescue ? MeltdownSystem.rescue(e) : null;
+          const heat = r && e._meltdownCause !== 'pressure' ? r.heat : (e._coreHeat || 0);
+          const out = [row('Core Temp', `${Math.round(heat * 100)}%`
+                             + (r ? `: DETONATION IN ${MeltdownSystem.fmtGame(r.left)} (game time)` : ''),
+                             heat >= 1 ? 'bad' : heat > 0.4 ? 'neutral' : 'good')];
+          if (r) out.push(row('Point of No Return',
+                             r.state === 'lost' ? (r.cooling ? `PASSED: needs ${MeltdownSystem.fmtGame(r.need)} of cooling, has ${MeltdownSystem.fmtGame(r.left)}` : 'PASSED: too hot to pull back')
+                             : r.cooling ? `Cooling: under 100% in ${MeltdownSystem.fmtGame(r.need)}, ${MeltdownSystem.fmtGame(r.spare)} to spare`
+                             : `Start cooling within ${MeltdownSystem.fmtGame(r.window)}`,
+                             r.state === 'safe' ? 'neutral' : 'bad'));
+          return out;
+        })(),
         row('Steam Pressure', `${Math.round((e._steamPressure || 0) * 100)}%`
                              + (e._pressureRising ? ': NO TURBINE DRAWING' : ''),
                              (e._steamPressure || 0) >= 1 || e._pressureRising ? 'bad' : (e._steamPressure || 0) > 0 ? 'neutral' : 'good'),

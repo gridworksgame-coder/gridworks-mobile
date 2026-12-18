@@ -925,6 +925,7 @@ const SaveSystem = (() => {
     if ((v = _isReactor(e) ? (e._heatRate || 0) : undefined) !== undefined) o._heatRate = v;
     if ((v = _isReactor(e) ? (e._steamPressure || 0) : undefined) !== undefined) o._steamPressure = v;
     if ((v = _isReactor(e) ? (e._meltdown || 0) : undefined) !== undefined) o._reactorMeltdown = v;
+    if (_isReactor(e) && e._meltdown > 0 && e._over != null) { o._reactorOver = e._over; if (e._mdCause) o._reactorMdCause = e._mdCause; }
     return o;
   }
 
@@ -2827,7 +2828,7 @@ const SaveSystem = (() => {
         }
         if (isHeliumWell(entity)) { EntityRegistry.add(entity); entity.def = { ...EntityDefs[entity.type] }; if (s._helium !== undefined) entity._helium = s._helium; }
         if (entity.type === T.CRYOPLANT)  { EntityRegistry.add(entity); entity.def = { ...EntityDefs[T.CRYOPLANT] }; entity._liquidHe = s._liquidHe || 0; entity._tripped = !!s._tripped; entity._restart = s._restart || 0; }
-        if (entity.type === T.NUCLEARREACTOR || entity.type === T.ADVREACTOR) { EntityRegistry.add(entity); entity.def = { ...EntityDefs[entity.type] }; if (s._rodBuffer !== undefined) entity._rodBuffer = s._rodBuffer; entity._spentFuel = s._spentFuel !== undefined ? s._spentFuel : (s._nuclearWastePct || 0); if (s._coreHeat !== undefined) entity._coreHeat = s._coreHeat; if (s._heatRate !== undefined) entity._heatRate = s._heatRate; if (s._steamPressure !== undefined) entity._steamPressure = s._steamPressure; if (s._reactorMeltdown) entity._meltdown = s._reactorMeltdown; }
+        if (entity.type === T.NUCLEARREACTOR || entity.type === T.ADVREACTOR) { EntityRegistry.add(entity); entity.def = { ...EntityDefs[entity.type] }; if (s._rodBuffer !== undefined) entity._rodBuffer = s._rodBuffer; entity._spentFuel = s._spentFuel !== undefined ? s._spentFuel : (s._nuclearWastePct || 0); if (s._coreHeat !== undefined) entity._coreHeat = s._coreHeat; if (s._heatRate !== undefined) entity._heatRate = s._heatRate; if (s._steamPressure !== undefined) entity._steamPressure = s._steamPressure; if (s._reactorMeltdown) entity._meltdown = s._reactorMeltdown; if (s._reactorOver != null) entity._over = s._reactorOver; if (s._reactorMdCause) entity._mdCause = s._reactorMdCause; }
         if (entity.type === T.REFINERY && s._sludgeWaste !== undefined) entity._sludgeWaste = s._sludgeWaste;
         if (s._scrubber) entity._scrubber = true;
         if (s._governor) entity._governor = true;

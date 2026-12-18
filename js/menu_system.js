@@ -1719,10 +1719,11 @@ const MenuSystem = (() => {
     }
     const nkDesc = document.getElementById('cn-nuke-timer-desc');
     if (nkDesc) {
-      const mk1 = Math.round((EntityDefs[T.NUCLEARREACTOR]?.meltdownSeconds || 30) * cnNuke);
+      const mk1 = (EntityDefs[T.NUCLEARREACTOR]?.meltdownSeconds || 30) * cnNuke;
       const floor = typeof ApocalypseSystem !== 'undefined' ? ApocalypseSystem.DETONATE_AT : 48;
-      const adv = Math.round(Math.max(floor, (EntityDefs[T.ADVREACTOR]?.meltdownSeconds || 90) * cnNuke));
-      nkDesc.textContent = `Seconds from core critical to detonation; Reactor ${mk1}s · Advanced Reactor ${adv}s (never under ${floor}s, the length of its countdown song)`;
+      const adv = Math.max(floor, (EntityDefs[T.ADVREACTOR]?.meltdownSeconds || 90) * cnNuke);
+      const g = (x) => typeof MeltdownSystem !== 'undefined' && MeltdownSystem.fmtGame ? MeltdownSystem.fmtGame(x) : `${Math.round(x)}s`;
+      nkDesc.textContent = `Game time from core critical to detonation; Reactor ${g(mk1)} · Advanced Reactor ${g(adv)} (never under ${g(floor)}, the length of its countdown song)`;
     }
     // One-line summary under the World Settings button on the naming card.
     const sum = document.getElementById('cn-world-summary');

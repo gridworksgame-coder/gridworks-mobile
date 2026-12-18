@@ -635,14 +635,14 @@ const NuclearSystem = (() => {
     if (heating && h < 1 && (e._heatWarnFor >= WARN_GRACE || NotificationStack.hasTag(tag))) {
       let msg;
       if (onGrid) {
-        const secs = Math.ceil((1 - h) / rise + MeltdownSystem.limitFor(e));
+        const secs = MeltdownSystem.fmtGame((1 - h) / rise + MeltdownSystem.limitFor(e));
         const why = _coolDiagnosis(e);
         const coolHint = why
           ? why + ' Or cut its fuel rods.'
           : e.type === T.ADVREACTOR
           ? 'Pipe Cryogenic Coolant from a Cryogenic Cooling Tower into CRYO IN, or cut its fuel rods.'
           : 'Pipe a Cooling Tower into COOL IN, or cut its fuel rods.';
-        msg = `${name} has NO COOLING; core ${Math.round(h * 100)}%, nuclear detonation in ~${secs}s. `
+        msg = `${name} has NO COOLING; core ${Math.round(h * 100)}%, nuclear detonation in ~${secs} (game time). `
             + coolHint;
       } else {
         const peak = _projectedPeak(h, rate, rise);
@@ -759,8 +759,8 @@ const NuclearSystem = (() => {
     const tag = `reactorpressure-${e.col},${e.row}`;
     e._pressureWarnFor = (building && p < 1) ? (e._pressureWarnFor || 0) + dt : 0;
     if (building && p < 1 && (e._pressureWarnFor >= WARN_GRACE || NotificationStack.hasTag(tag))) {
-      const secs = Math.ceil((1 - p) / rise + MeltdownSystem.limitFor(e));
-      const msg = `${name} is making steam but NO turbine is drawing it; pressure ${Math.round(p * 100)}%, detonation in ~${secs}s. `
+      const secs = MeltdownSystem.fmtGame((1 - p) / rise + MeltdownSystem.limitFor(e));
+      const msg = `${name} is making steam but NO turbine is drawing it; pressure ${Math.round(p * 100)}%, detonation in ~${secs} (game time). `
                 + 'Pipe a powered Steam Turbine to its STEAM OUT, or cut its fuel rods.';
       if (!NotificationStack.updateTag(tag, { message: msg })) {
         NotificationStack.push({
@@ -856,6 +856,7 @@ const NuclearSystem = (() => {
       reactor._coolStarved = false;
       reactor._coolSupplied = 0;
       reactor._coolAvailable = 0;
+      reactor._coolStrength = 0;
     }
     for (const tower of EntityRegistry.getByType(T.COOLINGTOWER2)) {
       tower._hasCoolWater = false;
@@ -888,7 +889,7 @@ const NuclearSystem = (() => {
           short -= give;
           if (give > 0) { tw._coolServed++; consumer._coolTower = consumer._coolTower || tw; }
         }
-        onFed(consumer, need);
+        onFed(consumer, need, pooled);
       }
     }
 
@@ -976,7 +977,7 @@ const NuclearSystem = (() => {
         c._coolAvailable = pooled;
         if (c.type === T.COOLINGTOWER2) c._coolShort = true; else c._coolStarved = true;
       },
-      (c, need) => {
+      (c, need, pooled) => {
         if (c.type === T.COOLINGTOWER2) {
           c._hasCoolWater = true;
           c._coolShort    = false;
@@ -984,6 +985,9 @@ const NuclearSystem = (() => {
           c._coolSupplied = need;
           c._cooled       = true;
           c._coolStarved  = false;
+          // Spare towers on the line pull a critical core down faster
+          // (MeltdownSystem.coolStrength): 1 = just enough, 2 = twice that.
+          c._coolStrength = pooled / need;
         }
       });
     stampLines(EntityRegistry.getByType(T.COOLINGTOWER), coolInlets, 'cool',
@@ -1007,10 +1011,11 @@ const NuclearSystem = (() => {
       cryoReachable,
       (c) => EntityDefs[c.type].coolWaterPerSec || 44,
       (c, pooled) => { c._coolAvailable = pooled; c._coolStarved = true; },
-      (c, need) => {
+      (c, need, pooled) => {
         c._coolSupplied = need;
         c._cooled       = true;
         c._coolStarved  = false;
+        c._coolStrength = pooled / need;
       });
     stampLines(EntityRegistry.getByType(T.COOLINGTOWER2), cryoInlets, 'cryocool', (c) => !!c._cooled);
 

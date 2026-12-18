@@ -208,8 +208,8 @@ const FuelGenPanel = (() => {
     const heatCol  = heat > 0.9 ? '#ff3020' : heat > 0.7 ? '#e0a020' : '#40c040';
     const mdLeft   = MeltdownSystem.timeLeft(target);
     const heatNote = state === 'wrecked' ? (target._rebuildFrac > 0 ? 'Engine destroyed: rebuild to restart' : 'Engine wrecked: repair to restart')
-      : state === 'critical' ? `<span style="color:#ff4020;font-weight:bold">CRITICAL: EXPLODES IN ${Math.ceil(mdLeft || 0)}s! Ease off now</span>`
-      : mdLeft !== null ? `<span style="color:#ffa040">Cooling from critical: ${Math.ceil(MeltdownSystem.coolingLeft(target))}s</span>`
+      : state === 'critical' ? `<span style="color:#ff4020;font-weight:bold">CRITICAL: EXPLODES IN ${MeltdownSystem.fmtGame(mdLeft || 0)}! Ease off now</span>`
+      : mdLeft !== null ? `<span style="color:#ffa040">Cooling from critical: ${MeltdownSystem.fmtGame(MeltdownSystem.coolingLeft(target))}</span>`
       : state === 'overheat' ? `Tripped: cooling ${Math.ceil(target._fgTrip || 0)}s`
       : state === 'cranking' ? 'Starter motor engaged'
       : mode.heat >= 1 && heat > 0.5 ? (target._governor ? 'Governor will ease off before it goes critical' : 'Heading for meltdown: ease off!')
@@ -342,8 +342,8 @@ const CoalGenPanel = (() => {
     const pCol  = pressure > 0.9 ? '#ff3020' : pressure > 0.7 ? '#e0a020' : '#40c040';
     const mdLeft = MeltdownSystem.timeLeft(target);
     const pNote = state === 'wrecked' ? (target._rebuildFrac > 0 ? 'Boiler destroyed: rebuild to relight' : 'Boiler wrecked: repair to relight')
-      : state === 'critical' ? `<span style="color:#ff4020;font-weight:bold">CRITICAL: BOILER BURSTS IN ${Math.ceil(mdLeft || 0)}s! Ease off now</span>`
-      : mdLeft !== null ? `<span style="color:#ffa040">Bleeding off from critical: ${Math.ceil(MeltdownSystem.coolingLeft(target))}s</span>`
+      : state === 'critical' ? `<span style="color:#ff4020;font-weight:bold">CRITICAL: BOILER BURSTS IN ${MeltdownSystem.fmtGame(mdLeft || 0)}! Ease off now</span>`
+      : mdLeft !== null ? `<span style="color:#ffa040">Bleeding off from critical: ${MeltdownSystem.fmtGame(MeltdownSystem.coolingLeft(target))}</span>`
       : state === 'tripped' ? `Safety valve lifted: venting ${Math.ceil(target._cgTrip || 0)}s`
       : mode.pressure >= 1 && pressure > 0.5 ? (target._governor ? 'Governor will ease off before it goes critical' : 'Heading for a boiler burst; ease off!')
       : state === 'warming' ? 'Raising steam (reduced output)'
