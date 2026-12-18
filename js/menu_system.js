@@ -397,7 +397,7 @@ const MenuSystem = (() => {
       if (!arcCanvas || !titleEl) return;
       const logo = arcCanvas.parentElement;
       arcCanvas.style.top  = (titleEl.offsetTop + titleEl.offsetHeight / 2) + 'px';
-      arcCanvas.style.left = (logo.offsetWidth / 2) + 'px';
+      arcCanvas.style.left = (titleEl.offsetLeft + titleEl.offsetWidth / 2) + 'px';
       call('arcSize', titleEl.offsetWidth + 120, titleEl.offsetHeight + 120);
     }
     function sync() {
