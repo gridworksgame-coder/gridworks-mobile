@@ -47,7 +47,9 @@ const SeasonalEventFx = (() => {
     if (_for === fx.id && t - _at < 1000) return;
     _for = fx.id; _at = t;
     involved = [];
-    for (const ty of [T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL]) for (const e of EntityRegistry.getByType(ty)) {
+    const types = [T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL];
+    if (SeasonalEvents.extraTypes) for (const ty of SeasonalEvents.extraTypes(fx.ev)) if (!types.includes(ty)) types.push(ty);
+    for (const ty of types) for (const e of EntityRegistry.getByType(ty)) {
       if (!e._clientOwned && SeasonalEvents.involves(e)) involved.push(e);
     }
     pledged = fx.targets ? [...fx.targets] : [];
@@ -120,9 +122,15 @@ const SeasonalEventFx = (() => {
     ['#e07020', '#c04020', '#e0b040', '#806030'],   // autumn: harvest
     ['#d02030', '#20a050', '#f0c040', '#f0f0f0'],   // winter: holiday
   ];
-  const BUNTING_OWN = {};   // an event with colours of its own
+  const BUNTING_OWN = {   // an event with colours of its own
+    founders: ['#ffd24a', '#ffffff', '#3f7fe0', '#e04848'],
+    election: ['#d83838', '#f4f4f4', '#2f5fc8'],
+    cupfinal: ['#d83838', '#f4f4f4'],
+    filmfest: ['#c01828', '#f0c040', '#1a1a1a'],
+    sciencefair: ['#5ad0ff', '#9be27a', '#ffd84a', '#c58aff'],
+  };
   // Events dressed their own way instead of with flags.
-  const NO_BUNTING = new Set(['spookynight']);
+  const NO_BUNTING = new Set(['spookynight', 'eclipse', 'longestnight', 'telethon']);
   const GLOW = ['255,200,150', '255,220,120', '255,170,80', '255,230,170'];   // a pledge-kept warm glow per season
   const TWINKLE = ['255,60,60', '60,220,90', '255,200,60', '80,150,255', '255,255,255'];
   const BEAMS = ['255,80,220', '80,220,255', '255,230,90', '140,110,255'];
@@ -136,6 +144,9 @@ const SeasonalEventFx = (() => {
     const tree = decoSeason() || (fx && fx.id === 'lights');
     const lead = fx && fx.id === 'spookynight' ? 0 : spookyLead();
     if (!fx && !tree && !lead) return;
+    // A light over the whole town (the eclipse's shadow, the heat's glare)
+    // shows at any zoom.
+    if (fx && TINTS[fx.ev.id]) { ctx.save(); ctx.globalCompositeOperation = 'source-over'; TINTS[fx.ev.id](ctx, t, view(c0, c1, r0, r1)); ctx.restore(); }
     if (Camera.zoom < 0.35) return;                      // too small to read, too many to draw
     _stood = [];
     ctx.save();
@@ -958,6 +969,9 @@ const SeasonalEventFx = (() => {
       const z = Camera.zoom;
       if (h >= 23.75 || h < 0.75) rate = [0.12 + z * 0.2, 0.35 + z * 0.5, 0.25];    // midnight, with salvos
       else if (h >= 21) rate = [1.2 + z, 3 + z * 2, 0.08];                          // the early ones
+    } else if (fx && fx.ev.id === 'founders') {
+      const h = DayNight.hour(), z = Camera.zoom;
+      if (h >= 20.5 && h < 22.5) rate = [0.5 + z * 0.5, 1.4 + z, 0.15];             // the anniversary display
     }
     if (!!rate !== _fwOn || rate) { NationalProject.setFestiveFireworks(rate); _fwOn = !!rate; }
   }
@@ -2041,6 +2055,352 @@ const SeasonalEventFx = (() => {
       });
     },
   };
+
+  // ── The second year's events ─────────────────────────────────────
+  // Founders' Day, Science Fair, Solar Eclipse, Heat Dome, Cup Final,
+  // Election Night, Film Festival, Longest Night, Deep Freeze and the
+  // Charity Telethon (seasonal_events.js, minYear 2).
+
+  // How far through the running event we are, 0..1.
+  function evProgress() {
+    const fx = SeasonalEvents.fx();
+    if (!fx) return 0;
+    return Math.max(0, Math.min(1, (DayNight.getElapsed() - fx.start) / Math.max(1, fx.end - fx.start)));
+  }
+  // The eclipse's darkness, 0 (none) .. 1 (totality).
+  const eclipseDark = () => 1 - (SeasonalEvents.solarMult ? SeasonalEvents.solarMult() : 1);
+  // A tint over the whole view.
+  function tint(ctx, v, rgb, a) {
+    if (a <= 0.003) return;
+    ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = `rgb(${rgb})`;
+    ctx.fillRect(v.x0 - TILE * 4, v.y0 - TILE * 4, v.x1 - v.x0 + TILE * 8, v.y1 - v.y0 + TILE * 8);
+    ctx.globalAlpha = 1;
+  }
+  // The blue flicker of a television in a window.
+  function tvGlow(ctx, t, k, v, cap, pred = HOMES) {
+    if (k < 0.02) return;
+    each(v, e => pred(e) && e.powered, cap, (e, h, w, hh) => {
+      const f = 0.55 + 0.3 * Math.sin(t * (5 + (h & 7)) + h) * Math.sin(t * 2.3 + (h & 31));
+      dot(ctx, rnd(h, Math.floor(t * 1.5)) < 0.15 ? '255,240,210' : '120,170,255', e.col * TILE + w * (0.3 + 0.4 * rnd(h, 2)), e.row * TILE + hh * 0.55, TILE * 0.3, k * f * 0.55);
+    });
+  }
+  // A searchlight beam from (sx, sy) swinging about straight up.
+  function beam(ctx, sx, sy, L, a, rgb, alpha, wid = 0.07) {
+    const ex = sx + Math.cos(a) * L, ey = sy + Math.sin(a) * L;
+    const nx = -Math.sin(a) * L * wid, ny = Math.cos(a) * L * wid;
+    const gr = ctx.createLinearGradient(sx, sy, ex, ey);
+    gr.addColorStop(0, `rgba(${rgb},${alpha.toFixed(3)})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex + nx, ey + ny); ctx.lineTo(ex - nx, ey - ny); ctx.closePath(); ctx.fill();
+  }
+  const CIVIC = e => e.type === T.TOWNHALL || e.type === T.GOVBUILDING;
+  const LABS  = e => [T.RESEARCH, T.RESEARCH2, T.RESEARCH3, T.MK4RESEARCH, T.MK5RESEARCH, T.UNIVERSITY].includes(e.type);
+  const SCI   = e => LABS(e) || SUB(['school', 'library', 'sciencemuseum', 'planetarium'])(e);
+  const TEAM  = ['#d83838', '#f4f4f4', '#d83838', '#f4f4f4', '#2a2a2a'];
+
+  // Founders' Day's cake: three tiers of sponge outside City Hall, a candle
+  // for every year (up to nine), and the town crowded round it.
+  function foundersCake(ctx, t, v, lit) {
+    const p = townTree();
+    if (!p || !nearView(p.x, p.y, v, TILE * 4)) return null;
+    const x = p.x, y = p.y, yrs = Math.max(1, Math.min(9, (SeasonalEvents.year ? SeasonalEvents.year() : 2) - 1));
+    const tiersW = [1.5, 1.1, 0.7].map(k => k * TILE), th = TILE * 0.34;
+    if (!lit) {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y + TILE * 0.05, tiersW[0] * 0.62, TILE * 0.18, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#d8d0c0'; ctx.beginPath(); ctx.ellipse(x, y, tiersW[0] * 0.62, TILE * 0.16, 0, 0, 6.283); ctx.fill();   // the board
+      let yy = y;
+      tiersW.forEach((tw, i) => {
+        ctx.fillStyle = ['#f6e6c8', '#fbefd8', '#fff6e8'][i];
+        ctx.fillRect(x - tw / 2, yy - th, tw, th);
+        ctx.fillStyle = ['#e07a9a', '#7ab8e0', '#e0c060'][i];          // icing band
+        ctx.fillRect(x - tw / 2, yy - th * 0.38, tw, th * 0.14);
+        ctx.fillStyle = '#ffffff';
+        for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.arc(x - tw / 2 + tw * (k + 0.5) / 6, yy - th, tw * 0.05, 0, Math.PI); ctx.fill(); }
+        yy -= th;
+      });
+      for (let k = 0; k < yrs; k++) {
+        const cx = x + (k - (yrs - 1) / 2) * TILE * 0.09;
+        ctx.fillStyle = ['#ff7a9a', '#7ac0ff', '#ffe070'][k % 3]; ctx.fillRect(cx - TILE * 0.015, yy - TILE * 0.18, TILE * 0.03, TILE * 0.18);
+        ctx.fillStyle = '#ffcf50'; ctx.beginPath(); ctx.arc(cx, yy - TILE * 0.21 + Math.sin(t * 9 + k) * TILE * 0.005, TILE * 0.025, 0, 6.283); ctx.fill();
+      }
+      for (let i = 0; i < 14; i++) {                                   // the crowd in a ring round it
+        const a = i / 14 * 6.283 + 0.2, r = tiersW[0] * (0.8 + 0.25 * rnd(i, 3));
+        const px = x + Math.cos(a) * r, py = y + TILE * 0.2 + Math.sin(a) * TILE * 0.55;
+        if (py < y - TILE * 0.05) continue;                            // the far side is behind the cake
+        person(ctx, px, py, TILE * 0.22, SHIRTS[i % SHIRTS.length], -Math.abs(Math.sin(t * 3 + i)) * TILE * 0.02);
+      }
+      standsUnderWires(x - tiersW[0], y - th * 3 - TILE * 0.4, tiersW[0] * 2, th * 3 + TILE * 1.1);
+    }
+    return { x, y: y - th * 3 - TILE * 0.2, yrs };
+  }
+
+  // A volcano on a trestle table, fizzing now and then.
+  function scienceStand(ctx, e, h, w, hh, t) {
+    const x = e.col * TILE + w * (0.25 + 0.5 * rnd(h, 81)), y = pavement(e, hh) + TILE * 0.12;
+    if (onOtherLot(e, x, y)) return;
+    ctx.fillStyle = '#e8e8ee'; ctx.fillRect(x - TILE * 0.36, y - TILE * 0.2, TILE * 0.72, TILE * 0.08);   // table top
+    ctx.fillStyle = '#7a7f88'; ctx.fillRect(x - TILE * 0.32, y - TILE * 0.12, TILE * 0.03, TILE * 0.14); ctx.fillRect(x + TILE * 0.29, y - TILE * 0.12, TILE * 0.03, TILE * 0.14);
+    ctx.fillStyle = '#7a5a3a';
+    ctx.beginPath(); ctx.moveTo(x - TILE * 0.16, y - TILE * 0.2); ctx.lineTo(x + TILE * 0.16, y - TILE * 0.2); ctx.lineTo(x + TILE * 0.04, y - TILE * 0.42); ctx.lineTo(x - TILE * 0.04, y - TILE * 0.42); ctx.closePath(); ctx.fill();
+    const fizz = Math.max(0, Math.sin(t * 0.7 + (h & 31)));
+    if (fizz > 0.6) puffs(ctx, x, y - TILE * 0.44, t, h, '255,120,60', 5, TILE * 0.5, TILE * 0.07, 0.8 * (fizz - 0.6) / 0.4, 0.1);
+    ctx.fillStyle = '#4a7fd0'; ctx.fillRect(x + TILE * 0.2, y - TILE * 0.32, TILE * 0.1, TILE * 0.12);    // a poster board
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(x + TILE * 0.22, y - TILE * 0.3, TILE * 0.06, TILE * 0.02);
+    for (let i = 0; i < 3; i++) person(ctx, x - TILE * 0.3 + i * TILE * 0.3, y + TILE * 0.26, TILE * 0.2, SHIRTS[(h + i * 3) % SHIRTS.length], Math.sin(t * 2 + i) * TILE * 0.004);
+    standsUnderWires(x - TILE * 0.5, y - TILE * 0.6, TILE * 1.0, TILE * 0.95);
+  }
+  // A model rocket off a lab's roof: a few seconds' climb in every fourteen.
+  function modelRocket(ctx, e, h, w, hh, t, light) {
+    const per = 14, ph = ((t + (h & 63) * 0.37) % per) / 3.2;
+    if (ph > 1) return;
+    const x = e.col * TILE + w * (0.3 + 0.4 * rnd(h, 82)) + ph * ph * TILE * 0.6, y0 = e.row * TILE + hh * 0.2, y = y0 - ph * ph * TILE * 9;
+    if (light) { for (let k = 0; k < 6; k++) dot(ctx, '255,190,90', x - k * ph * TILE * 0.03, y + k * TILE * 0.16 * (0.4 + ph), TILE * (0.16 - k * 0.02), (1 - ph) * (1 - k / 6) * light); return; }
+    puffs(ctx, x, y + TILE * 0.2, t, h + 5, '230,230,230', 4, TILE * 0.3, TILE * 0.06, 0.5 * (1 - ph), 0);
+    ctx.fillStyle = '#f4f4f4'; ctx.fillRect(x - TILE * 0.03, y - TILE * 0.14, TILE * 0.06, TILE * 0.16);
+    ctx.fillStyle = '#e04848'; ctx.beginPath(); ctx.moveTo(x - TILE * 0.03, y - TILE * 0.14); ctx.lineTo(x + TILE * 0.03, y - TILE * 0.14); ctx.lineTo(x, y - TILE * 0.22); ctx.closePath(); ctx.fill();
+  }
+  // A Tesla coil's arc off a lab, in bursts.
+  function arc(ctx, e, h, w, hh, t, k) {
+    const on = Math.sin(t * 1.3 + (h & 31)) > 0.55;
+    if (!on) return;
+    const x = e.col * TILE + w * 0.5, y = e.row * TILE + hh * 0.25;
+    ctx.strokeStyle = `rgba(170,200,255,${(0.75 * k).toFixed(3)})`; ctx.lineWidth = Math.max(1, TILE * 0.03);
+    const seed = Math.floor(t * 14);
+    for (let b = 0; b < 3; b++) {
+      ctx.beginPath(); ctx.moveTo(x, y);
+      let px = x, py = y;
+      for (let j = 1; j <= 5; j++) {
+        px += (rnd(seed + b * 7, j) - 0.5) * TILE * 0.5 + (b - 1) * TILE * 0.08; py -= TILE * 0.14;
+        ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    dot(ctx, '160,190,255', x, y, TILE * 0.5, 0.6 * k);
+  }
+
+  // Election Night's yard signs: one in front of most homes, red or blue.
+  function yardSign(ctx, e, h, w, hh) {
+    if (rnd(h, 91) > 0.65) return;
+    const x = e.col * TILE + w * (0.2 + 0.6 * rnd(h, 92)), y = e.row * TILE + hh + TILE * 0.1;
+    if (onOtherLot(e, x, y)) return;
+    ctx.fillStyle = '#5a4a3a'; ctx.fillRect(x - TILE * 0.012, y - TILE * 0.22, TILE * 0.024, TILE * 0.24);
+    ctx.fillStyle = rnd(h, 93) < 0.5 ? '#d83838' : '#2f5fc8';
+    ctx.fillRect(x - TILE * 0.13, y - TILE * 0.36, TILE * 0.26, TILE * 0.16);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(x - TILE * 0.09, y - TILE * 0.3, TILE * 0.18, TILE * 0.035);
+  }
+  // The Film Festival's red carpet out of a picture house, rope either side.
+  function redCarpet(ctx, e, h, w, hh, t) {
+    const x = e.col * TILE + w * 0.5, y0 = e.row * TILE + hh - TILE * 0.05, L = TILE * 1.0, cw = TILE * 0.38;
+    if (onOtherLot(e, x, y0 + L)) return;
+    ctx.fillStyle = '#b01828'; ctx.fillRect(x - cw / 2, y0, cw, L);
+    ctx.fillStyle = '#d8b040';
+    for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(x + sx * cw * 0.75, y0 + TILE * 0.15 + i * L / 4, TILE * 0.03, 0, 6.283); ctx.fill(); }
+    ctx.strokeStyle = '#8a1020'; ctx.lineWidth = Math.max(0.8, TILE * 0.025);
+    for (const sx of [-1, 1]) { ctx.beginPath(); for (let i = 0; i < 4; i++) { const yy = y0 + TILE * 0.15 + i * L / 4; if (i) ctx.quadraticCurveTo(x + sx * cw * 0.75, yy - L / 8 + TILE * 0.05, x + sx * cw * 0.75, yy); else ctx.moveTo(x + sx * cw * 0.75, yy); } ctx.stroke(); }
+    // a star walking the carpet, and the photographers either side
+    const u = (t * 0.06 + rnd(h, 95)) % 1;
+    person(ctx, x, y0 + L * (1 - u), TILE * 0.23, rnd(h, Math.floor(t * 0.06 + rnd(h, 95))) < 0.5 ? '#141414' : '#c8a0e0');
+    for (let i = 0; i < 4; i++) person(ctx, x + (i < 2 ? -1 : 1) * cw * (1.05 + 0.3 * (i % 2)), y0 + TILE * 0.3 + (i % 2) * TILE * 0.35, TILE * 0.2, '#2a3038');
+    standsUnderWires(x - cw * 1.6, y0 - TILE * 0.3, cw * 3.2, L + TILE * 0.4);
+  }
+
+  // Lights over the whole view, drawn at any zoom (renderDay).
+  const TINTS = {
+    // The moon's shadow: the day drains towards totality, deepest where the
+    // shadow's centre is, which slides across the town.
+    eclipse(ctx, t, v) {
+      const d = eclipseDark();
+      if (d < 0.01) return;
+      tint(ctx, v, '10,16,40', 0.62 * d);
+      const p = evProgress(), W = v.x1 - v.x0, H = v.y1 - v.y0;
+      const cx = v.x0 - W * 0.3 + p * W * 1.6, cy = v.y0 + H * (0.65 - 0.3 * p), R = Math.max(W, H) * 0.55;
+      const gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      gr.addColorStop(0, `rgba(4,6,18,${(0.35 * d).toFixed(3)})`); gr.addColorStop(1, 'rgba(4,6,18,0)');
+      ctx.fillStyle = gr; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    },
+    heatdome: (ctx, t, v) => tint(ctx, v, '255,190,110', 0.07 + 0.02 * Math.sin(t * 0.4)),
+    deepfreeze: (ctx, t, v) => tint(ctx, v, '205,225,255', 0.08),
+    // The early dusk of the shortest day.
+    longestnight(ctx, t, v) {
+      const hr = DayNight.hour();
+      const k = hr >= 14 && hr < 17 ? (hr - 14) / 3 : hr >= 7 && hr < 10 ? (10 - hr) / 3 : (hr >= 17 || hr < 7) ? 1 : 0;
+      tint(ctx, v, '20,30,70', 0.16 * k);
+    },
+  };
+
+  Object.assign(DAY_FX, {
+    founders(ctx, t, v) {
+      foundersCake(ctx, t, v, false);
+      each(v, SUB(SHOPS.concat(EATS)), 16, (e, h, w, hh) => queue(ctx, e, h, w, hh, t, 5, ['#ffd24a', '#3f7fe0']));
+      // balloons going up off every shop on the square
+      each(v, e => e.type === T.COMMERCIAL, 30, (e, h, w, hh) => {
+        for (let b = 0; b < 2; b++) {
+          const ph = (t * 0.05 + rnd(h, b + 50)) % 1, r = TILE * 0.15;
+          const bx = e.col * TILE + w * (0.2 + 0.6 * rnd(h, b + 53)) + Math.sin(t * 1.2 + b + h) * TILE * 0.18, by = e.row * TILE + hh * 0.5 - ph * TILE * 7;
+          ctx.globalAlpha = ph < 0.75 ? 1 : (1 - ph) / 0.25;
+          ctx.fillStyle = FAIR_BAL[(h + b) % FAIR_BAL.length];
+          ctx.beginPath(); ctx.ellipse(bx, by, r * 0.85, r * 1.1, 0, 0, 6.283); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      });
+    },
+    sciencefair(ctx, t, v) {
+      each(v, SCI, 14, (e, h, w, hh) => scienceStand(ctx, e, h, w, hh, t));
+      each(v, LABS, 10, (e, h, w, hh) => modelRocket(ctx, e, h, w, hh, t, 0));
+      each(v, SUB(['planetarium', 'sciencemuseum']), 6, (e, h, w, hh) => queue(ctx, e, h, w, hh, t, 8));
+    },
+    // The moon's shadow: the light drains out of the day towards totality,
+    // deepest where the shadow's centre is, which slides across the town.
+    eclipse(ctx, t, v) {
+      if (eclipseDark() < 0.01) return;
+      // people out on the pavement looking up
+      each(v, HOMES, 30, (e, h, w, hh) => { if (rnd(h, 61) < 0.4) person(ctx, e.col * TILE + w * 0.5, pavement(e, hh), TILE * 0.21, SHIRTS[h % SHIRTS.length]); });
+    },
+    // The heat: a white-hot glare over everything, haze rising off the
+    // roofs and the dust devils of a dry spell.
+    heatdome(ctx, t, v) {
+      DAY_FX.dryspell(ctx, t, v);
+      if (Camera.zoom < 0.5) return;
+      each(v, HOMES, 50, (e, h, w, hh) => {
+        ctx.strokeStyle = 'rgba(255,240,220,0.22)'; ctx.lineWidth = Math.max(0.6, TILE * 0.02);
+        for (let k = 0; k < 2; k++) {
+          const ph = (t * 0.35 + rnd(h, k + 40)) % 1, x = e.col * TILE + w * (0.3 + 0.4 * k), y = e.row * TILE + hh * 0.2 - ph * TILE * 0.8;
+          ctx.globalAlpha = Math.sin(ph * Math.PI);
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (let j = 1; j <= 4; j++) ctx.lineTo(x + Math.sin(t * 3 + j + k) * TILE * 0.05, y - j * TILE * 0.08);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      });
+    },
+    // Supporters in the colours outside every bar and stadium; at half-time
+    // a kettle's worth of steam off every home.
+    cupfinal(ctx, t, v) {
+      each(v, SUB(['stadium', 'holoarena', 'jazzbar', 'nightclub', 'disco', 'superclub', 'supperclub', 'bowling', 'venue']), 20, (e, h, w, hh) => {
+        const s = TILE * 0.22, base = e.row * TILE + hh;
+        for (let i = 0; i < 9; i++) {
+          const x = e.col * TILE + w * (0.08 + 0.84 * rnd(h, i)), y = base + s * (0.9 + rnd(h, i + 20) * 1.4);
+          const jump = -Math.max(0, Math.sin(t * 6 + i * 1.7)) * s * 0.18 * (Math.sin(t * 0.5 + h) > 0.7 ? 1 : 0.2);
+          person(ctx, x, y, s, TEAM[(h + i) % TEAM.length], jump);
+        }
+      });
+      const fx = SeasonalEvents.fx();
+      if (fx && fx.surge) each(v, HOMES, 60, (e, h, w, hh) => puffs(ctx, e.col * TILE + w * (0.3 + 0.4 * rnd(h, 7)), e.row * TILE + hh * 0.25, t, h, '245,245,245', 4, TILE * 0.8, TILE * 0.09, 0.5, 0.2));
+    },
+    election(ctx, t, v) {
+      each(v, HOMES, 80, (e, h, w, hh) => yardSign(ctx, e, h, w, hh));
+      each(v, CIVIC, 3, (e, h, w, hh) => queue(ctx, e, h, w, hh, t, 12));
+    },
+    filmfest(ctx, t, v) {
+      each(v, SUB(['movietheater', 'rialto']), 8, (e, h, w, hh) => redCarpet(ctx, e, h, w, hh, t));
+      each(v, SUB(HOTELS), 12, (e, h, w, hh) => crowd(ctx, e, h, w, hh, t, 5));
+    },
+    // Frost on everything, icicles off the eaves, a white haze over the ground.
+    deepfreeze(ctx, t, v) {
+      DAY_FX.icestorm(ctx, t, v);
+      if (Camera.zoom < 0.6) return;
+      // breath in the air off anyone out
+      each(v, HOMES, 30, (e, h, w, hh) => {
+        if (rnd(h, 64) > 0.3) return;
+        const x = e.col * TILE + w * (0.2 + 0.6 * rnd(h, 65)), y = pavement(e, hh);
+        person(ctx, x, y, TILE * 0.21, '#3a4a6a');
+        puffs(ctx, x + TILE * 0.06, y - TILE * 0.22, t, h, '240,248,255', 3, TILE * 0.25, TILE * 0.05, 0.55, 0.5);
+      });
+    },
+    telethon(ctx, t, v) {
+      each(v, SUB(['radio', 'callcentre']), 6, (e, h, w, hh) => queue(ctx, e, h, w, hh, t, 6, ['#ffd24a', '#e04848']));
+    },
+  });
+
+  Object.assign(NIGHT_FX, {
+    founders(ctx, t, dark, v) {
+      const c = foundersCake(ctx, t, v, true);
+      if (c) for (let k = 0; k < c.yrs; k++) dot(ctx, '255,200,110', c.x + (k - (c.yrs - 1) / 2) * TILE * 0.09, c.y, TILE * 0.18, 0.5 + 0.4 * dark);
+      if (dark > 0.1) each(v, e => e.type === T.COMMERCIAL, 30, (e, h, w, hh) => {
+        for (let k = 0; k < 5; k++) dot(ctx, ['255,210,80', '255,255,255', '80,140,255'][k % 3], e.col * TILE + w * (k + 0.5) / 5, e.row * TILE + hh + TILE * 0.08, TILE * 0.13, dark * (0.6 + 0.35 * Math.sin(t * 3 + k + h)));
+      });
+    },
+    sciencefair(ctx, t, dark, v) {
+      const k = 0.35 + 0.65 * dark;
+      each(v, LABS, 10, (e, h, w, hh) => { arc(ctx, e, h, w, hh, t, k); modelRocket(ctx, e, h, w, hh, t, k); });
+    },
+    // Totality: the street lights and every lit window come on, and a few
+    // stars show.
+    eclipse(ctx, t, dark, v) {
+      const d = eclipseDark();
+      if (d < 0.25) return;
+      const k = Math.min(1, (d - 0.25) / 0.6);
+      each(v, e => e.powered && (HOMES(e) || e.type === T.COMMERCIAL), 120, (e, h, w, hh) => {
+        dot(ctx, '255,215,150', e.col * TILE + w * (0.3 + 0.4 * rnd(h, 3)), e.row * TILE + hh * (0.4 + 0.2 * rnd(h, 4)), TILE * 0.35, 0.45 * k);
+      });
+      const W = v.x1 - v.x0, H = v.y1 - v.y0;
+      for (let i = 0; i < 40; i++) dot(ctx, '220,230,255', v.x0 + rnd(i, 71) * W, v.y0 + rnd(i, 72) * H, TILE * 0.09, k * (0.5 + 0.4 * Math.sin(t * 2 + i)));
+    },
+    heatdome(ctx, t, dark, v) {
+      if (dark > 0.05) tint(ctx, v, '255,110,40', Math.min(0.05, dark * 0.07));
+    },
+    cupfinal(ctx, t, dark, v) {
+      // floodlights at the grounds, the bars' screens, and a burst at every goal
+      each(v, SUB(['stadium', 'holoarena']), 4, (e, h, w, hh) => {
+        if (!e.powered) return;
+        for (const [fx, fy] of [[0.08, 0.1], [0.92, 0.1], [0.08, 0.85], [0.92, 0.85]]) dot(ctx, '255,255,240', e.col * TILE + w * fx, e.row * TILE + hh * fy, TILE * 1.3, 0.35 + 0.4 * dark);
+        dot(ctx, '220,255,220', e.col * TILE + w / 2, e.row * TILE + hh / 2, Math.max(w, hh) * 0.6, 0.12 + 0.12 * dark);
+      });
+      tvGlow(ctx, t, Math.max(0.3, dark), v, 70);
+      const goal = Math.sin(t * 0.21) > 0.97;
+      if (goal) each(v, SUB(['jazzbar', 'nightclub', 'disco', 'superclub', 'supperclub', 'bowling', 'venue']), 14, (e, h, w, hh) => dot(ctx, '255,240,160', e.col * TILE + w / 2, e.row * TILE + hh / 2, Math.max(w, hh) * 0.9, 0.5));
+    },
+    election(ctx, t, dark, v) {
+      tvGlow(ctx, t, Math.max(0.25, dark), v, 80);
+      if (dark < 0.12) return;
+      const k = Math.min(1, (dark - 0.12) / 0.5);
+      each(v, CIVIC, 2, (e, h, w, hh) => {
+        const sx = e.col * TILE + (e.width || 1) * TILE / 2, sy = e.row * TILE + (e.height || 1) * TILE * 0.3;
+        for (let b = 0; b < 2; b++) beam(ctx, sx + (b ? 1 : -1) * TILE, sy, TILE * 16, -Math.PI / 2 + Math.sin(t * 0.3 + b * 2.6) * 0.6, b ? '255,120,120' : '130,160,255', 0.35 * k);
+      });
+    },
+    filmfest(ctx, t, dark, v) {
+      each(v, SUB(['movietheater', 'rialto']), 8, (e, h, w, hh) => {
+        const x = e.col * TILE + w * 0.5, y = e.row * TILE + hh;
+        // camera flashes along the carpet
+        for (let k = 0; k < 6; k++) { const f = rnd(h + Math.floor(t * 6), k); if (f > 0.82) dot(ctx, '255,255,255', x + (k < 3 ? -1 : 1) * TILE * 0.35, y + TILE * (0.2 + 0.25 * (k % 3)), TILE * 0.35, (f - 0.82) * 5); }
+        if (dark > 0.12) { const k = Math.min(1, (dark - 0.12) / 0.5);
+          for (let b = 0; b < 2; b++) beam(ctx, x + (b ? 0.6 : -0.6) * TILE, y - TILE * 0.2, TILE * 15, -Math.PI / 2 + Math.sin(t * 0.4 + b * 3.1 + (h & 15)) * 0.7, '255,250,225', 0.4 * k); }
+      });
+    },
+    // A candle in every window.
+    longestnight(ctx, t, dark, v) {
+      const k = Math.max(0.3, dark);
+      each(v, e => HOMES(e) && e.powered, 160, (e, h, w, hh) => {
+        const n = (e.width || 1) > 2 ? 3 : 1 + (h % 2);
+        for (let i = 0; i < n; i++) {
+          const fl = 0.75 + 0.25 * Math.sin(t * (8 + i) + h + i * 2) * Math.sin(t * 3.1 + i);
+          dot(ctx, '255,180,90', e.col * TILE + w * (i + 0.5) / n, e.row * TILE + hh * 0.62, TILE * 0.16, k * 0.75 * fl);
+        }
+      });
+    },
+    deepfreeze(ctx, t, dark, v) {
+      each(v, e => e.type === T.HOUSE || e.type === T.INDUSTRIAL, 60, (e, h, w, hh) => {
+        for (let k = 0; k < 2; k++) {
+          const tw = Math.max(0, Math.sin(t * 1.7 + rnd(h, k) * 20));
+          if (tw > 0.8) dot(ctx, '235,250,255', e.col * TILE + rnd(h, k + 4) * w, e.row * TILE + rnd(h, k + 8) * hh, TILE * 0.14, (tw - 0.8) * 5 * (0.4 + 0.6 * dark));
+        }
+      });
+    },
+    // Every home tuned in; the phone banks and the station's mast lit up.
+    telethon(ctx, t, dark, v) {
+      tvGlow(ctx, t, Math.max(0.25, dark), v, 90);
+      each(v, SUB(['radio', 'callcentre']), 6, (e, h, w, hh) => {
+        const x = e.col * TILE + w / 2, y = e.row * TILE + hh * 0.3;
+        for (let r = 0; r < 3; r++) {
+          const ph = (t * 0.6 + r / 3) % 1;
+          ctx.strokeStyle = `rgba(255,220,120,${(0.5 * (1 - ph)).toFixed(3)})`; ctx.lineWidth = Math.max(1, TILE * 0.03);
+          ctx.beginPath(); ctx.arc(x, y, TILE * (0.3 + ph * 1.6), 0, 6.283); ctx.stroke();
+        }
+        dot(ctx, '255,60,60', x, e.row * TILE - TILE * 0.2, TILE * 0.25, 0.5 + 0.5 * Math.sin(t * 4));
+      });
+    },
+  });
 
   return { renderDay, renderNight, stood };
 })();

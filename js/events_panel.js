@@ -50,8 +50,9 @@ const EventsPanel = (() => {
     if (live) {
       const ev  = SeasonalEvents.EVENTS.find(e => e.id === live.id);
       const hrs = Math.max(1, Math.ceil((live.end - DayNight.getElapsed()) / hourLen()));
-      const lines = [{ text: ev.blurb }];
-      if (live.pledged) lines.push({ text: `Pledge: keep ${ev.pledge.what} lit · ${Math.round(live.share * 100)}% so far`, cls: live.share >= 0.97 ? 'good' : 'warn' });
+      const lines = [{ text: live.blurb }];
+      if (live.twist) lines.push({ text: `Twist: ${live.twist}` });
+      if (live.pledged) lines.push({ text: `${live.gold ? 'Gold pledge' : 'Pledge'}: keep ${ev.pledge.what} lit · ${Math.round(live.share * 100)}% so far`, cls: live.share >= live.pass ? 'good' : 'warn' });
       nowRows += row(ev.icon, ev.name, `${hrs}h left`, lines, ev.hazard ? 'hazard' : 'live');
     }
     const wx = typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getActiveEvent() : null;
@@ -84,8 +85,10 @@ const EventsPanel = (() => {
       const next = SeasonalEvents.getSchedule().filter(s => s.phase === 'pending' || s.phase === 'warned').sort((a, b) => a.at - b.at);
       for (const s of next) {
         const lines = [{ text: s.blurb }];
+        // A twist is news the day before, not a season ahead.
+        if (s.twist && s.phase === 'warned') lines.push({ text: `Twist: ${s.twist}` });
         if (!s.relevant)    lines.push({ text: 'Nothing in town takes part in this one yet.', cls: 'dim' });
-        else if (s.what)    lines.push({ text: `Pledge: keep ${s.what} lit throughout for a bonus.`, cls: 'dim' });
+        else if (s.what)    lines.push({ text: `${s.gold ? 'Gold pledge' : 'Pledge'}: keep ${s.what} lit throughout for ${s.gold ? 'a double' : 'a'} bonus.`, cls: 'dim' });
         html += row(s.icon, s.name, whenText(s.at), lines, s.hazard ? 'hazard' : '');
       }
       if (!next.length) html += '<div class="evp-empty">Nothing else on the calendar this season.</div>';
@@ -113,7 +116,7 @@ const EventsPanel = (() => {
     if (seasons) {
       const idx = Seasons.index(), col = ui.SEASON_COL[idx], dos = Seasons.dayOfSeason();
       html += `<div class="sui-head" style="--sc:${col}">${ui.badge(ui.seasonKey(idx), col, 34)}` +
-              `<div class="sui-head-t"><b>${esc(Seasons.name())}</b><span>DAY ${dos} OF ${Seasons.SEASON_DAYS} · YEAR DAY ${DayNight.day()}</span></div></div>`;
+              `<div class="sui-head-t"><b>${esc(Seasons.name())}</b><span>DAY ${dos} OF ${Seasons.SEASON_DAYS} · YEAR ${SeasonalEvents.year ? SeasonalEvents.year() : 1} · DAY ${DayNight.day()}</span></div></div>`;
       // Almanac strip: each day of the season, today marked, events on theirs.
       sched = typeof SeasonalEvents !== 'undefined' ? SeasonalEvents.getSchedule() : [];
       const startDay = today - (dos - 1);
@@ -137,11 +140,12 @@ const EventsPanel = (() => {
       const ev  = SeasonalEvents.EVENTS.find(e => e.id === live.id);
       const ec  = ui.colourOf(ev);
       const hrs = Math.max(1, Math.ceil((live.end - DayNight.getElapsed()) / hourLen()));
-      let body = lineHtml({ text: ev.blurb });
+      let body = lineHtml({ text: live.blurb });
+      if (live.twist) body += lineHtml({ text: `Twist: ${live.twist}` });
       if (live.pledged) {
-        const ok = live.share >= 0.97;
+        const ok = live.share >= live.pass;
         body += ui.meter(live.share, ev.hazard ? 'hazard' : 'live', `<span style="color:${ok ? '#5fdc8a' : '#f0c040'}">${Math.round(live.share * 100)}%</span>`) +
-                lineHtml({ text: `Pledge: keep ${ev.pledge.what} lit`, cls: ok ? 'good' : 'warn' });
+                lineHtml({ text: `${live.gold ? 'Gold pledge' : 'Pledge'}: keep ${ev.pledge.what} lit`, cls: ok ? 'good' : 'warn' });
       }
       nowRows += `<div class="sui-now" style="--ec:${ec}">${ui.eventBadge(ev, 38)}<div class="sui-now-b"><div class="sui-now-n"><b>${esc(ev.name)}</b><span>${hrs}H LEFT</span></div>${body}</div></div>`;
     }
@@ -178,10 +182,12 @@ const EventsPanel = (() => {
         const ec = s.relevant ? ui.colourOf(ev) : '#5b7183';
         const [b, sm] = dayStub(s.at);
         const lines = [{ text: s.blurb }];
+        // A twist is news the day before, not a season ahead.
+        if (s.twist && s.phase === 'warned') lines.push({ text: `Twist: ${s.twist}` });
         if (!s.relevant)    lines.push({ text: 'Nothing in town takes part in this one yet.', cls: 'dim' });
-        else if (s.what)    lines.push({ text: `Pledge: keep ${s.what} lit throughout for a bonus.`, cls: 'dim' });
+        else if (s.what)    lines.push({ text: `${s.gold ? 'Gold pledge' : 'Pledge'}: keep ${s.what} lit throughout for ${s.gold ? 'a double' : 'a'} bonus.`, cls: 'dim' });
         html += `<div class="sui-row${s.relevant ? '' : ' off'}" style="--ec:${ec}">${stub(ec, b, sm, clockAt(s.at))}<div class="sui-row-b">` +
-                `<div class="sui-row-n">${ui.icon(s.id, 14)}${esc(s.name)}${s.hazard ? '<span class="sui-tag">HAZARD</span>' : ''}</div>${lines.map(lineHtml).join('')}</div></div>`;
+                `<div class="sui-row-n">${ui.icon(s.id, 14)}${esc(s.name)}${s.hazard ? '<span class="sui-tag">HAZARD</span>' : ''}${s.gold ? '<span class="sui-tag gold">GOLD</span>' : ''}</div>${lines.map(lineHtml).join('')}</div></div>`;
       }
       if (!next.length) html += '<div class="sui-empty">Nothing else on the calendar this season.</div>';
       const d = Seasons.daysToNext(), ni = (Seasons.index() + 1) % 4, nc = ui.SEASON_COL[ni];

@@ -35,8 +35,20 @@ const SeasonalUI = (() => {
     newyear:      '<path d="M12 3v3.5M12 12.5V16M5 9.5h3.5M15.5 9.5H19M7 4.5l2.5 2.5M14.5 12l2.5 2.5M17 4.5L14.5 7M9.5 12L7 14.5"/><path d="M12 16l-1.5 5.5"/>',
     icestorm:     '<path d="M12 2v15M5.5 5.8l13 7.5M18.5 5.8l-13 7.5"/><path d="M9.5 3.5L12 5.5l2.5-2M12 17c-1.2 1.6-1.6 2.6-1.6 3.2a1.6 1.6 0 0 0 3.2 0c0-.6-.4-1.6-1.6-3.2z"/>',
     skating:      '<path d="M6 2.5h5v7l7 3V17H5z"/><path d="M4 20.5h16M8 17v3.5M15.5 17v3.5M11 9.5h2M11 12h3"/>',
+    // from the second year
+    founders:     '<path d="M4 21h16M5 21v-6h14v6M7 15v-3.5h10V15"/><path d="M5 18c1.4 1 2.8 1 4 0s2.6-1 4 0 2.8 1 4 0 1.4-.6 2 0"/><path d="M9 11.5V8.5M12 11.5V8.5M15 11.5V8.5"/><path d="M9 6.8c-.6-.8-.6-1.6 0-2.4.6.8.6 1.6 0 2.4zM12 6.8c-.6-.8-.6-1.6 0-2.4.6.8.6 1.6 0 2.4zM15 6.8c-.6-.8-.6-1.6 0-2.4.6.8.6 1.6 0 2.4z"/>',
+    sciencefair:  '<path d="M9.5 3h5M10.5 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5.5-10V3"/><path d="M7.5 15h9"/><circle cx="10.5" cy="17.5" r=".8"/><circle cx="14" cy="18.3" r=".6"/>',
+    eclipse:      '<circle cx="12" cy="12" r="5.5"/><path d="M12 6.5a5.5 5.5 0 0 1 0 11" fill="currentColor"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+    heatdome:     '<path d="M3 17a9 9 0 0 1 18 0"/><path d="M2 17h20"/><circle cx="12" cy="13" r="2.5"/><path d="M12 8.5V9.5M8 13H9M15 13h1M9.2 10.2l.7.7M14.8 10.2l-.7.7"/><path d="M7 21c.8-.8.8-1.6 0-2.4M12 21c.8-.8.8-1.6 0-2.4M17 21c.8-.8.8-1.6 0-2.4"/>',
+    cupfinal:     '<path d="M7 3h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4.5a2.5 2.5 0 0 0 2.6 3.5M17 5h2.5a2.5 2.5 0 0 1-2.6 3.5"/><path d="M12 13v4M8.5 21h7M9.5 17h5v4h-5z"/>',
+    election:     '<path d="M4 11h16v10H4z"/><path d="M8.5 11V4.5h7V11"/><path d="M10.5 7.5l1.2 1.2 2.3-2.4"/><path d="M8 15h8"/>',
+    filmfest:     '<path d="M3.5 9.5h17v11h-17z"/><path d="M3.5 9.5l2-5.5 16 3-1 2.5"/><path d="M8 4.8l-1.6 4.6M13 5.8l-1.6 3.7M18 6.7l-1.2 2.8"/><path d="M10 13v5l4.5-2.5z"/>',
+    longestnight: '<path d="M9 21h6M10 21v-9h4v9"/><path d="M12 12V10.5"/><path d="M12 9.5c-1.2-1.2-1.2-2.8 0-4.5 1.2 1.7 1.2 3.3 0 4.5z"/><path d="M19 4.5a3.5 3.5 0 1 1-3.6 4.6A3 3 0 0 0 19 4.5z"/>',
+    deepfreeze:   '<path d="M10 14.5V4a2 2 0 0 1 4 0v10.5a3.5 3.5 0 1 1-4 0z"/><circle cx="12" cy="17.5" r="1.4"/><path d="M12 16V9"/><path d="M18 5v6M15.5 6.5l5 3M20.5 6.5l-5 3"/>',
+    telethon:     '<path d="M5 4.5h3l1.5 4-2 1.3a10 10 0 0 0 6.7 6.7l1.3-2 4 1.5v3a1.5 1.5 0 0 1-1.6 1.5A15.5 15.5 0 0 1 3.5 6.1 1.5 1.5 0 0 1 5 4.5z"/><path d="M15 3.5a5.5 5.5 0 0 1 5.5 5.5M15 7a2 2 0 0 1 2 2"/>',
+    gold:         '<circle cx="12" cy="9" r="5.5"/><path d="M12 6.2l.9 1.8 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z"/><path d="M8.5 13.5L7 21l5-2.5 5 2.5-1.5-7.5"/>',
     // general
-    calendar:     '<rect x="3.5" y="5" width="17" height="15.5" rx="1"/><path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2"/>',
+    calendar:    '<rect x="3.5" y="5" width="17" height="15.5" rx="1"/><path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2"/>',
     spring:       '<circle cx="12" cy="12" r="2"/><path d="M12 10C11 7 11 5 12 3.5c1 1.5 1 3.5 0 6.5zM14 12c3-1 5-1 6.5 0-1.5 1-3.5 1-6.5 0zM12 14c1 3 1 5 0 6.5-1-1.5-1-3.5 0-6.5zM10 12c-3 1-5 1-6.5 0 1.5-1 3.5-1 6.5 0z"/>',
     summer:       '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
     autumn:       '<path d="M5 19C5 10 10 5 20 4c-1 10-6 15-15 15z"/><path d="M5 19l9-9M10 14.5h3.5M10 14.5V11"/>',
@@ -174,6 +186,8 @@ const SeasonalUI = (() => {
   .sui-row-n .sui-ic { color:var(--ec); }
   .sui-row.off .sui-row-n { color:#7d90a0; }
   .sui-tag { margin-left:auto; font:700 7.5px 'JetBrains Mono', monospace; letter-spacing:.14em; padding:1px 4px; border:1px solid currentColor; color:var(--ec); white-space:nowrap; }
+  .sui-tag.gold { color:#ffd66b; margin-left:4px; }
+  .sui-tag + .sui-tag.gold { margin-left:4px; }
   .sui-empty { font:500 10px/1.4 'Inter', sans-serif; color:#5b7183; padding:4px 0; }
   `;
   function injectCss() {

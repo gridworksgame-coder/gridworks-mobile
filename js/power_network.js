@@ -1777,7 +1777,8 @@ const PowerNetwork = (() => {
     const wearFactor = 1 - e.wear * 0.4;    // max 40% degradation at full wear
     e.shadeFactor   = shadeFactor;
     e.wearFactor     = wearFactor;
-    const _solarWMult = typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getSolarMult() : 1;
+    const _solarWMult = (typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getSolarMult() : 1)
+      * (typeof SeasonalEvents !== 'undefined' && SeasonalEvents.solarMult ? SeasonalEvents.solarMult() : 1);   // the Solar Eclipse
     // Smog overhead blocks sunlight (pollution_system.js).
     e.smogFactor = typeof PollutionSystem !== 'undefined' ? PollutionSystem.solarFactor(e) : 1;
     const dustFactor = _dustFactor(e, false);
@@ -1803,7 +1804,8 @@ const PowerNetwork = (() => {
     if (dh > 0.25) dh = 0;         // a load or a clock jump, not elapsed time
     e._saltLastHour = hr;
 
-    const _solarWMult = typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getSolarMult() : 1;
+    const _solarWMult = (typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getSolarMult() : 1)
+      * (typeof SeasonalEvents !== 'undefined' && SeasonalEvents.solarMult ? SeasonalEvents.solarMult() : 1);   // the Solar Eclipse
     e.smogFactor = typeof PollutionSystem !== 'undefined' ? PollutionSystem.solarFactor(e) : 1;
     e.trackingGain = sunlight > 0 ? Math.pow(sunlight, d.trackingExp) / sunlight : 1;
     e.shadeFactor = 1;

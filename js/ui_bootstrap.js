@@ -1279,7 +1279,7 @@ let newGameArmed = false;
         for (const ev of SeasonalEvents.EVENTS) {
           if (ev.season !== si) continue;
           const hh = String(ev.start).padStart(2, '0');
-          mk(eHost, `${ev.icon} ${ev.name}`, `${ev.blurb} Starts ${hh}:00, runs ${ev.hours}h.`, () => {
+          mk(eHost, `${ev.icon} ${ev.name}`, `${SeasonalEvents.blurbOf(ev)} Starts ${hh}:00, runs ${ev.hours}h.`, () => {
             SeasonalEvents.devEnd();
             if (Seasons.index() !== ev.season) Seasons.devJump(ev.season);
             if (ev.weather && WeatherEventSystem.getActiveEvent()) WeatherEventSystem._forceEnd?.();   // so the event can bring its own

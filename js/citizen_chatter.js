@@ -1023,6 +1023,56 @@ const CitizenChatter = (() => {
       work: ["Skate hire's sold out.", "Carnival crowd's packed the place.", "Mulled cider by the gallon."],
       gov:  ["Carnival parade route's closed to traffic."],
     },
+    founders: {
+      res:  ["Happy Founders' Day!", "Saw the cake? It's enormous.", "Remember when this was all fields?", "Fireworks after dark, don't forget.", "First pole went up right over there."],
+      work: ["Founders' Day sale, everything must go.", "Whole town's out for the parade.", "Busiest day since we opened."],
+      gov:  ["The Mayor's speech is at noon.", "Founders' Day: the plaque's been polished."],
+    },
+    sciencefair: {
+      res:  ["My kid built a volcano.", "Saw a Tesla coil at the lab!", "Planetarium queue's round the block.", "The rocket went higher than the church!"],
+      work: ["Labs are open to the public today.", "Every school's got a stand.", "Somebody set the smoke alarm off. Again."],
+      gov:  ["Science Fair prizes at four."],
+    },
+    eclipse: {
+      res:  ["Don't look at the sun!", "Got my eclipse glasses.", "The birds have gone quiet.", "It's dark at midday. Weird.", "Street lights just came on!"],
+      work: ["Solar's dropped to nothing.", "Everyone's on the roof watching.", "Dark at noon, never seen it."],
+      gov:  ["Eclipse viewing on the City Hall steps."],
+    },
+    heatdome: {
+      res:  ["It's like an oven out there.", "Day two and no let-up.", "Air con's not stopped all night.", "Can't sleep in this heat.", "Not a breath of wind."],
+      work: ["Fans sold out by nine.", "Keep the fridges running, whatever it takes.", "Too hot to work outside."],
+      gov:  ["Heat emergency declared.", "Cooling centres are open."],
+    },
+    cupfinal: {
+      res:  ["Come on, you reds!", "Kettle on for half-time.", "Can't watch, tell me when it's over.", "We're in the final!", "Ref needs glasses."],
+      work: ["Every TV in the bar is on the match.", "Standing room only tonight.", "Big screen's up outside."],
+      gov:  ["Victory parade if we win, apparently."],
+    },
+    election: {
+      res:  ["Have you voted?", "Polling station's at the school.", "It's going to be close.", "Staying up for the result.", "Swingometer's out on the telly."],
+      work: ["Ballot boxes just came in.", "Count's going all night.", "Results expected after midnight."],
+      gov:  ["The count has begun.", "Turnout's the highest in years.", "Recount? Please, no."],
+    },
+    filmfest: {
+      res:  ["Saw a film star at the hotel!", "Red carpet's out at the Picture House.", "Got tickets for the premiere.", "That film's three hours long."],
+      work: ["Every room booked by film people.", "Photographers everywhere.", "The director ordered off-menu."],
+      gov:  ["The Film Festival opens tonight."],
+    },
+    longestnight: {
+      res:  ["Dark by half three.", "Candle in the window, like every year.", "Longest night of the year.", "Days get longer from tomorrow."],
+      work: ["Lamps on all afternoon.", "Mulled wine for the long night.", "Feels like midnight at five."],
+      gov:  ["Solstice lantern walk at six."],
+    },
+    deepfreeze: {
+      res:  ["Pipes have frozen solid.", "Heating's on full and it's still cold.", "Minus twenty, they said.", "Don't go out without a hat.", "Car won't start."],
+      work: ["Shut early, it's too cold.", "Plumbers can't keep up.", "Everything's frozen."],
+      gov:  ["Cold weather emergency in force.", "Warming centres are open all night."],
+    },
+    telethon: {
+      res:  ["Pledged twenty quid!", "The radio's been on all evening.", "Phone lines are jammed.", "They've nearly hit the total!"],
+      work: ["Phones haven't stopped ringing.", "Bake sale for the telethon.", "Live on the radio at nine."],
+      gov:  ["The Mayor's doing a sponsored sing.", "Every penny counts tonight."],
+    },
   };
   const EVENT_DIALOGUES = {
     springfair: {
@@ -1109,6 +1159,30 @@ const CitizenChatter = (() => {
     skating: {
       res:  [["Coming skating?", "If you hold me up.", "Deal."]],
       work: [["Skates left?", "Only size four.", "I'll squeeze."]],
+    },
+    founders: {
+      res:  [["How long have we lived here now?", "Since the first pole went up.", "Feels like yesterday."], ["Piece of the cake?", "The size of a car, apparently."]],
+      work: [["Parade's coming past!", "Put the flags out."]],
+    },
+    eclipse: {
+      res:  [["Is it night?", "It's an eclipse.", "At lunchtime?"], ["Got your glasses?", "Back to front, but yes."]],
+      work: [["Solar's at zero!", "It'll be back in ten minutes."]],
+    },
+    heatdome: {
+      res:  [["Hot enough for you?", "Don't.", "Sorry."], ["Any wind?", "Not a breath since Tuesday."]],
+      work: [["Fridges holding?", "Just about."]],
+    },
+    cupfinal: {
+      res:  [["What's the score?", "Nil-nil.", "Kettle on, then."], ["Did we win?", "Penalties.", "I can't watch."]],
+      work: [["Another round?", "After the goal."]],
+    },
+    election: {
+      res:  [["Who'd you vote for?", "It's a secret ballot.", "So, the other lot."], ["Result yet?", "Not till three."]],
+      work: [["Count done?", "Recount.", "Oh no."]],
+    },
+    deepfreeze: {
+      res:  [["Pipes burst?", "Twice.", "Kettle still works?"], ["Coldest I've known it.", "And the heating's on full."]],
+      work: [["Open today?", "If the door unfreezes."]],
     },
   };
   // The calendar event on now (its id), or null.
