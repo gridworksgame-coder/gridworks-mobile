@@ -434,6 +434,44 @@ const GroundTextures = (() => {
     img.src = `img/grass_detail_${kind}.png`;
   }
 
+  // Open-landscape detail (render_core.js _landDetailDraw, land_cover.js):
+  // light-and-shadow maps like the grass detail, from lit Blender bakes of
+  // Poly Haven scans (scripts/land_detail_png.py). far: aerial grass, over
+  // all open land and strongest zoomed out, where the blade detail has
+  // faded; farb: bare stony patches; dry: withered grass on the golden
+  // slopes; leaves: litter under woods; rock: outcrops on the uplands.
+  // 512 px (a power of two, same rules as above), one repeat = 512 world px,
+  // shifted so no two kinds' repeats line up. landDetailLoaded counts
+  // arrivals (ground cache key).
+  const LAND_DETAIL_PX = 512;
+  const LAND_DETAIL_SHIFT = { far: [0, 0], farb: [211, 97], dry: [149, 331], leaves: [377, 59], rock: [83, 263] };
+  api.landDetail = { far: null, farb: null, dry: null, leaves: null, rock: null, rock2: null };
+  api.landDetailLoaded = 0;
+  for (const kind of ['far', 'farb', 'dry', 'leaves', 'rock']) {
+    const img = new Image();
+    img.onload = () => {
+      const s = LAND_DETAIL_PX;
+      const c = document.createElement('canvas'); c.width = c.height = s;
+      c.getContext('2d').drawImage(img, 0, 0, s, s);
+      const pat = c.getContext('2d').createPattern(c, 'repeat');
+      const [ox, oy] = LAND_DETAIL_SHIFT[kind];
+      if (ox || oy) pat.setTransform(new DOMMatrix().translate(ox, oy));
+      api.landDetail[kind] = pat;
+      if (kind === 'rock') {
+        // A second copy turned a quarter (turned while copied: the pattern
+        // itself stays unrotated, see above). The outcrops use one or the
+        // other by region, so the slabs don't line up in the same repeat.
+        const c2 = document.createElement('canvas'); c2.width = c2.height = s;
+        const g2 = c2.getContext('2d'); g2.translate(s, 0); g2.rotate(Math.PI / 2); g2.drawImage(img, 0, 0, s, s);
+        const p2 = g2.createPattern(c2, 'repeat');
+        p2.setTransform(new DOMMatrix().translate(301, 173));
+        api.landDetail.rock2 = p2;
+      }
+      api.landDetailLoaded++;
+    };
+    img.src = `img/land_${kind}.png`;
+  }
+
   // Zone ground surfaces (render_core.js zone renderers): Poly Haven
   // scans (CC0) baked lit in Blender (scripts/bake_ground_tex.py), their
   // mean colour matched to the old painted fill and shrunk to 256 px

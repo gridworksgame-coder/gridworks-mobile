@@ -258,6 +258,47 @@ const LandCover = (() => {
     }
   }
 
+  // Rock showing through on the uplands and stony shores: the outcrop map
+  // (GroundTextures.landDetail.rock, Poly Haven aerial_rocks_02) laid over
+  // the upland colour in three nested rings at a third of the strength
+  // each, so the edge fades instead of ending on a circle. One patch per
+  // block of tiles, sized by the rock weight, jittered off the grid; the
+  // map or its quarter-turned copy (rock2) by region, so the slabs don't
+  // line up repeat after repeat (see render_core.js _landDetailDraw).
+  const OUTCROP_MAX = 1500;
+  function _outcrops(tc, c0, c1, r0, r1, lod) {
+    const pat = typeof GroundTextures !== 'undefined' && GroundTextures.landDetail && GroundTextures.landDetail.rock;
+    if (!pat) return;
+    // By zoom only (lod), never by band size: pan strips must match.
+    const B = lod > 0.5 ? 2 : lod > 0 ? 3 : 5;
+    const RINGS = [1, 0.72, 0.46];
+    const alt = GroundTextures.landDetail.rock2;
+    const P = RINGS.map(() => new Path2D()), Q = RINGS.map(() => new Path2D());
+    let n = 0;
+    for (let br = Math.floor(r0 / B) - 1; br * B < r1 + B; br++) for (let bc = Math.floor(c0 / B) - 1; bc * B < c1 + B; bc++) {
+      const c = bc * B + (B >> 1), r = br * B + (B >> 1);
+      if (c < 0 || r < 0 || c >= COLS || r >= ROWS || _water(c, r)) continue;
+      const i = r * COLS + c, t = _type[i];
+      let w = TerrainSystem.biome(c, r)[2];
+      if (t === ROCK && _dist[i] <= 2) w = Math.max(w, 0.7);
+      w *= 0.75 + _vn(c, r, 9, 95) * 0.5;
+      if (w <= 0.2 || n >= OUTCROP_MAX) continue;
+      const x = (c + 0.5 + (_hash(bc, br, 96) - 0.5) * B * 0.8) * TILE, y = (r + 0.5 + (_hash(bc, br, 97) - 0.5) * B * 0.8) * TILE;
+      const R = TILE * B * (0.55 + w * 0.8);
+      const S = alt && _vn(c, r, 5, 98) > 0.5 ? Q : P;                       // which way the slabs run, by region
+      for (let k = 0; k < RINGS.length; k++) { const rad = R * RINGS[k]; S[k].moveTo(x + rad, y); S[k].arc(x, y, rad, 0, Math.PI * 2); }
+      n++;
+    }
+    if (!n) return;
+    tc.save();
+    tc.fillStyle = pat;
+    // eased off zoomed far out, where a repeat would show
+    tc.globalAlpha = (0.6 + 0.35 * Math.min(1, lod * 2)) / RINGS.length;
+    for (const p of P) tc.fill(p, 'nonzero');
+    if (alt) { tc.fillStyle = alt; for (const q of Q) tc.fill(q, 'nonzero'); }
+    tc.restore();
+  }
+
   let _cv = null;
   return {
     BEACH, REEDS, ROCK, stone,
@@ -338,7 +379,9 @@ const LandCover = (() => {
         } else p = _px(r * COLS + c, c, r);
         if (!p) continue;
         const o = ((r - r0) * w + (c - c0)) * 4;
-        const v = (_hash(c, r, 90) - 0.5) * 14;                                   // a little per-tile mottling
+        // Mottling from smooth noise: a random value per tile, stretched,
+        // showed the tile grid on the uplands.
+        const v = (_vn(c, r, 3, 90) - 0.5) * 18;
         px[o] = p[0][0] + v; px[o + 1] = p[0][1] + v; px[o + 2] = p[0][2] + v * 0.8; px[o + 3] = p[1] * 255;
         any = true;
       }
@@ -349,6 +392,7 @@ const LandCover = (() => {
         tc.imageSmoothingQuality = 'low';
         tc.drawImage(_cv, 0, 0, w, h, c0 * TILE, r0 * TILE, w * TILE, h * TILE);
         tc.restore();
+        _outcrops(tc, c0, c1, r0, r1, lod);
       }
       if (lod > 0) _detail(tc, Math.max(0, cStart), Math.min(COLS, cEnd), Math.max(0, rStart), Math.min(ROWS, rEnd));
     },

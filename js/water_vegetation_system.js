@@ -14,13 +14,17 @@ const WaterSystem = (() => {
   // WATER_SET stays the source of truth for save/load and the few callers
   // that iterate it; every mutation below updates both, through _mark().
   const WATER_MASK = new Uint8Array(COLS * ROWS);
+  // `version()` counts every change, for things cached off the shoreline
+  // (ground_cover.js: shore reeds, tracks).
+  let _ver = 0;
   function _mark(c, r, on) {
+    _ver++;
     if (c >= 0 && c < COLS && r >= 0 && r < ROWS) WATER_MASK[r * COLS + c] = on ? 1 : 0;
   }
   // Every whole-map rewrite (generate, load) starts here, so the baked water
   // look starts again with it.
   function _clearAll() {
-    WATER_SET.clear(); WATER_MASK.fill(0);
+    WATER_SET.clear(); WATER_MASK.fill(0); _ver++;
     if (typeof WaterLook !== 'undefined') WaterLook.invalidate();
   }
 
@@ -574,7 +578,7 @@ const WaterSystem = (() => {
   // trucks, where per-cell brute-force scanning would be far too slow.
   function getWaterTiles() { return WATER_SET; }
 
-  return { generate, save, load, isWater, getWaterTiles, _register, _unregister };
+  return { generate, save, load, isWater, getWaterTiles, _register, _unregister, mask: () => WATER_MASK, version: () => _ver };
 })();
 
 // ─── Landscape: forests ─────────────────────────────────────────────

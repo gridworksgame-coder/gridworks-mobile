@@ -2301,7 +2301,7 @@ RenderSystem.render = function (t, inputState) {
         // ever compared with !==, so a composite key is fine.
         // ...and the season: the canopies painted into zone ground turn,
         // drop and regrow in a handful of steps (Seasons.foliageStep).
-        const _zoneVer = ZoneSystem.getVersion() + ':' + GeoField.version() + ':' + DepositGround.version() + ':' + IslandGround.version() + ':' + LandCover.version() + ':' + GroundTextures.grassDetailLoaded + ':' + GroundTextures.zoneTexLoaded + ':' + GroundPlants.ready() + ':' + TerrainSystem.version() + (TerrainSystem.active() ? 'a' : 'x') + ':' + Seasons.foliageStep();
+        const _zoneVer = ZoneSystem.getVersion() + ':' + GeoField.version() + ':' + DepositGround.version() + ':' + IslandGround.version() + ':' + LandCover.version() + ':' + GroundTextures.grassDetailLoaded + ':' + GroundTextures.landDetailLoaded + ':' + GroundTextures.zoneTexLoaded + ':' + GroundPlants.ready() + ':' + TerrainSystem.version() + (TerrainSystem.active() ? 'a' : 'x') + ':' + Seasons.foliageStep() + ':' + (typeof GroundCover !== 'undefined' ? GroundCover.ready() : 0);
         const _zoom = Camera.zoom;
 
         const ZOOM_SETTLE_MS = 160;
@@ -2623,6 +2623,8 @@ RenderSystem.render = function (t, inputState) {
       const wcS = Math.max(0, viewC0 - WATER_SLACK), wcE = Math.min(COLS, viewC1 + WATER_SLACK);
       const wrS = Math.max(0, viewR0 - WATER_SLACK), wrE = Math.min(ROWS, viewR1 + WATER_SLACK);
       renderWaterBaseFill(wcS, wcE, wrS, wrE, t);
+      // Reeds and lily pads along natural shores (ground_cover.js).
+      if (typeof GroundCover !== 'undefined') GroundCover.drawShore(ctx, viewC0, viewC1, viewR0, viewR1, Camera.zoom || 1);
       // After the apocalypse: lakes burned off to dry beds, under the ruins.
       if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.isOver()) ApocalypseSystem.renderDryBed(ctx, wcS, wcE, wrS, wrE);
 

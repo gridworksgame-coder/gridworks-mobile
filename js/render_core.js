@@ -172,6 +172,94 @@ function _grassDetailDraw(tc, GD, c0, c1, r0, r1, alpha) {
   if (nL && GD.lush) { tc.fillStyle = GD.lush; tc.fill(lushP, 'nonzero'); }
   if (nD && GD.dry)  { tc.fillStyle = GD.dry;  tc.fill(dryP, 'nonzero'); }
 }
+// ── Open landscape detail (2026-12-19) ─────────────────────────────
+// Pierce: the open land was "still a bit too plain". The ground colour is
+// one value per tile, stretched smooth, and the grass blades fade out below
+// zoom ~1, so at the zooms people play at the land read as soft blotches.
+// These are light-and-shadow maps from aerial Poly Haven scans
+// (GroundTextures.landDetail, scripts/land_detail_png.py), laid like the
+// grass detail: `far` over all open land, stronger the further out; bare
+// stony ground, withered grass and woodland litter in patches, each one
+// fill clipped to a union of circles (one per block of tiles, sized by how
+// much of it there is). The colour still comes from the biomes and seasons.
+// Rock outcrops are drawn with the upland colour (land_cover.js).
+const LAND_FAR_ALPHA = 0.6;
+const LAND_PATCH_ALPHA = 0.85;
+const LAND_MAX_CIRCLES = 1500;          // per kind and band (GPU path guard, see GD_MAX_CIRCLES)
+const _landWCache = new Map();          // block key -> [bare, dry] (terrain-only; cleared with the grass caches)
+function _landW(c, r) {
+  const key = c * 10000 + r;
+  let w = _landWCache.get(key);
+  if (w) return w;
+  const b = typeof TerrainSystem !== 'undefined' ? TerrainSystem.biome(c, r) : [0, 0, 0];
+  const grow = typeof LandCover !== 'undefined' ? LandCover.growth(c, r) : 1;
+  // bare, stony ground: large slow patches, more of it on dry and rising land
+  const nb = _gdNoise(c, r, 23, 71) * 0.7 + _gdNoise(c, r, 7, 73) * 0.3;
+  const bare = Math.max(0, Math.min(1, (nb - 0.6 + b[1] * 0.12 + b[2] * 0.25) * 4)) * Math.max(0.3, grow);
+  // withered grass: the dry biome, broken up so it comes in drifts
+  const nd = _gdNoise(c, r, 11, 79);
+  const dry = Math.max(0, Math.min(1, b[1] * 1.3 + (nd - 0.55) * 2.2)) * grow;
+  w = [bare, dry];
+  if (_landWCache.size > 200000) _landWCache.clear();
+  _landWCache.set(key, w);
+  return w;
+}
+// Wild trees around a block (0..1): a few samples across it, not every tile.
+function _landWoods(c, r, B) {
+  if (typeof GridManager === 'undefined' || typeof T === 'undefined') return 0;
+  let n = 0, k = 0;
+  const step = Math.max(1, Math.round(B / 2));
+  for (let dr = -B; dr <= B; dr += step) for (let dc = -B; dc <= B; dc += step) {
+    k++;
+    const e = GridManager.getEntity(c + dc, r + dr);
+    if (e && (e.type === T.TREE || e.type === T.BUSH)) n++;
+  }
+  return Math.min(1, n / k * 3.2);
+}
+function _landBlock(zoom) { return zoom >= 0.6 ? 3 : zoom >= 0.35 ? 4 : zoom >= 0.2 ? 6 : 9; }
+function _landDetailDraw(tc, LD, c0, c1, r0, r1, grassLOD, dark, zoom) {
+  if (!LD || !LD.far) return;
+  const gx = c0 * TILE, gy = r0 * TILE, gw = (c1 - c0) * TILE, gh = (r1 - r0) * TILE;
+  const k = Math.max(0, 1 - dark * 0.45);
+  tc.save();
+  tc.globalCompositeOperation = 'source-over';
+  // Everywhere; fuller zoomed out, where the blades have gone.
+  tc.globalAlpha = LAND_FAR_ALPHA * k * (0.45 + 0.55 * (1 - grassLOD));
+  tc.fillStyle = LD.far;
+  tc.fillRect(gx, gy, gw, gh);
+  // Patches. The block size follows the zoom only, never the band's size:
+  // a pan paints thin strips and a cut whole screens, and both must lay the
+  // same circles or the strips show seams.
+  const B = _landBlock(zoom);
+  // Each kind: three nested rings at a third of the strength each, so a
+  // patch fades out over its last half instead of ending on a hard circle;
+  // centres jittered off the block grid so the patches don't line up.
+  const RINGS = [1, 0.72, 0.46];
+  const mk = () => RINGS.map(() => new Path2D());
+  const bareP = mk(), dryP = mk(), woodP = mk();
+  let nB = 0, nD = 0, nW = 0;
+  const bc0 = Math.floor((c0 - 2) / B) - 1, bc1 = Math.floor((c1 + 1) / B) + 1, br0 = Math.floor((r0 - 2) / B) - 1, br1 = Math.floor((r1 + 1) / B) + 1;
+  const isWater = (c, r) => typeof WaterSystem !== 'undefined' && WaterSystem.isWater(c, r);
+  for (let br = br0; br <= br1; br++) for (let bc = bc0; bc <= bc1; bc++) {
+    const c = bc * B + (B >> 1), r = br * B + (B >> 1);
+    if (c < 0 || r < 0 || c >= COLS || r >= ROWS || isWater(c, r)) continue;
+    const w = _landW(c, r);
+    const cx = (c + 0.5 + (_gdHash(bc, br, 83) - 0.5) * B * 0.8) * TILE;
+    const cy = (r + 0.5 + (_gdHash(bc, br, 89) - 0.5) * B * 0.8) * TILE;
+    const circ = (P, v) => { const R = TILE * B * (0.6 + v * 0.7); for (let i = 0; i < RINGS.length; i++) { const rad = R * RINGS[i]; P[i].moveTo(cx + rad, cy); P[i].arc(cx, cy, rad, 0, Math.PI * 2); } };
+    if (w[0] > 0.15 && nB < LAND_MAX_CIRCLES) { circ(bareP, w[0]); nB++; }
+    if (w[1] > 0.15 && nD < LAND_MAX_CIRCLES) { circ(dryP, w[1]); nD++; }
+    const wood = LD.leaves ? _landWoods(c, r, B) : 0;
+    if (wood > 0.2 && nW < LAND_MAX_CIRCLES) { circ(woodP, wood); nW++; }
+  }
+  const fillRings = (P, pat) => { tc.fillStyle = pat; for (const p of P) tc.fill(p, 'nonzero'); };
+  tc.globalAlpha = LAND_PATCH_ALPHA * k / RINGS.length;
+  if (nD && LD.dry)    fillRings(dryP, LD.dry);
+  if (nB && LD.farb)   fillRings(bareP, LD.farb);
+  if (nW && LD.leaves) fillRings(woodP, LD.leaves);
+  tc.restore();
+}
+
 // Same idea for the ground-cover patch masks (clover / straw / wildflower
 // meadow strengths) — pure functions of c,r, so sample the noise once.
 const _groundCoverCache = new Map(); // tile key -> [clover, straw, flower] each 0..1
@@ -4554,7 +4642,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
     // worked out afresh rather than read from the cache.
     {
       const bk = TerrainSystem.version() + (TerrainSystem.active() ? 'a' : 'x');
-      if (bk !== _grassBiomeKey) { _grassBucketCache.clear(); _grassVarCache.clear(); _grassBiomeKey = bk; }
+      if (bk !== _grassBiomeKey) { _grassBucketCache.clear(); _grassVarCache.clear(); _landWCache.clear(); _grassBiomeKey = bk; }
     }
     if (SIMPLE_GROUND_MODE) {
       const _grassT0 = performance.now();
@@ -4781,6 +4869,28 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
         targetCtx.fill(strawMask);
       }
       targetCtx.restore();
+    }
+
+    // ── Open landscape detail (_landDetailDraw) ──────────────────
+    // Aerial ground texture at every zoom, bare / withered / woodland
+    // patches; most of the land's texture once the blades have faded.
+    if (!SIMPLE_GROUND_MODE && GroundTextures.landDetail && GroundTextures.landDetail.far) {
+      const _ldT0 = performance.now();
+      _landDetailDraw(targetCtx, GroundTextures.landDetail, cStart, cEnd, rStart, rEnd, _grassLOD, _dark, zoom);
+      PerfMonitor.record('BG land detail', performance.now() - _ldT0);
+    }
+
+    // ── Wet ground along natural water (ground_cover.js) ─────────
+    if (!SIMPLE_GROUND_MODE && typeof GroundCover !== 'undefined') {
+      const _wtT0 = performance.now();
+      GroundCover.drawWet(targetCtx, cStart, cEnd, rStart, rEnd, _dark);
+      PerfMonitor.record('BG wet ground', performance.now() - _wtT0);
+    }
+    // ── Tracks out of the settlements (ground_cover.js) ───────────
+    if (!SIMPLE_GROUND_MODE && typeof GroundCover !== 'undefined') {
+      const _tkT0 = performance.now();
+      GroundCover.drawTracks(targetCtx, cStart, cEnd, rStart, rEnd, _dark);
+      PerfMonitor.record('BG tracks', performance.now() - _tkT0);
     }
 
     // ── Terrain relief ─────────────────────────────────────────────
@@ -5269,6 +5379,20 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
           }
         }
         targetCtx.globalAlpha = _prevA;
+      }
+
+      // Ground cover (ground_cover.js): tufts, bracken, heather, gorse,
+      // wildflower drifts, logs, by biome, woods and season.
+      if (typeof GroundCover !== 'undefined') {
+        const _gcT0 = performance.now();
+        const _gcFields = [];
+        if (_geoFields.length) { const _gf = _geoFields.map(GeoField.fieldFor); _gcFields.push((c, r) => GeoField.covers(_gf, c, r)); }
+        if (_depFields.length) _gcFields.push((c, r) => DepositGround.covers(_depFields, c, r));
+        const _prevA = targetCtx.globalAlpha;
+        targetCtx.globalAlpha = 1 - _dark * 0.5;
+        GroundCover.draw(targetCtx, cStart, cEnd, rStart, rEnd, _grassLOD, _gcFields);
+        targetCtx.globalAlpha = _prevA;
+        PerfMonitor.record('BG ground cover', performance.now() - _gcT0);
       }
     }
 
