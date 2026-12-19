@@ -1847,6 +1847,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     for (const t of redo) { cache.delete(t); blobs.delete(t); if (!queue.includes(t)) queue.push(t); }
     // Rebuild them in idle time, then repaint every icon already on screen
     idle(function again(deadline) {
+      if (_inEntrance()) { _later(again); return; }
       while (queue.length && deadline.timeRemaining() > 6) { const t = queue.shift(); if (!cache.has(t)) { thumb(t); built++; } }
       if (queue.length) { idle(again); return; }
       _store().catch(() => {});
@@ -2090,7 +2091,22 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   // hotbar category opens: those not carried over from the page before.
   const idle = window.requestIdleCallback || (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 50));
   const queue = Object.values(T).filter(v => EntityDefs[v] && !SKIP.has(v));
+  // None at all while the studio card and the menu's entrance play, and for
+  // ENTRANCE_QUIET ms after the wordmark starts slamming in: measured in
+  // Electron, the builds took 1.8 s of the first 2.3 s of the slam and made
+  // the GRIDWORKS logo judder (Pierce, 2026-12-19).
+  const ENTRANCE_QUIET = 3500;
+  let _titleAt = null;
+  const _inEntrance = () => {
+    const m = document.getElementById('main-menu');
+    if (!m || m.classList.contains('hidden')) return false;
+    if (m.classList.contains('intro-hold') || m.classList.contains('title-hold')) { _titleAt = null; return true; }
+    if (_titleAt === null) _titleAt = performance.now();
+    return performance.now() - _titleAt < ENTRANCE_QUIET;
+  };
+  const _later = fn => setTimeout(() => idle(fn), 250);
   const pump = deadline => {
+    if (_inEntrance()) { _later(pump); return; }
     while (queue.length && deadline.timeRemaining() > 6) { const type = queue.shift(); if (!cache.has(type)) { thumb(type); built++; } }
     if (!queue.length || built - stored >= 25) _store().catch(() => {});
     if (queue.length) idle(pump);

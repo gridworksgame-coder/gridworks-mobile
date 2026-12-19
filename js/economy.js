@@ -87,6 +87,7 @@ const Economy = (() => {
   // ~8s, a 5-minute one in ~15s, even a 25-minute one in about a minute.
   const RELIABILITY_RECOVERY    = 12;  // pts/sec regained once power is restored
   const RECOVERY_MEMORY         = 240; // sec of recent outage that still throttles recovery
+  const CONSTRUCTION_PAY        = 0.30;  // share of its fee a building pays while still under construction
   const SEMIFAB_BATCH_FINE      = 20000; // one-off cost when a running Semiconductor Fab loses power
   const AI_RUN_FINE             = 60000; // one-off cost when a running AI Computing Center loses power
   const AQUARIUM_STOCK_FINE     = 15000; // one-off cost when a running Aquarium loses life support
@@ -114,6 +115,7 @@ const Economy = (() => {
   }
 
   return {
+    CONSTRUCTION_PAY,
     get balance() { return balance; },
     get income()  { return income;  },
 
@@ -168,9 +170,18 @@ const Economy = (() => {
           continue;
         }
         for (const e of EntityRegistry.getByType(_econType)) {
-          // Still being built (construction_system.js): no fee, no
-          // reliability or outage clock, no spikes until it's finished.
-          if (e._constructing) continue;
+          // Still being built (construction_system.js): no reliability or
+          // outage clock, no spikes until it's finished, but the future
+          // customer already pays CONSTRUCTION_PAY (30%) of its fee while
+          // the crew works (Pierce, 2026-12-19), powered or not.
+          if (e._constructing) {
+            if (e.type === T.HOUSE || e.type === T.COMMERCIAL || e.type === T.INDUSTRIAL ||
+                e.type === T.CELLTOWER || _GOV_BLDGS.has(e.type)) {
+              const fee = (e.dailyFee ?? e.def.income ?? 0) * CONSTRUCTION_PAY;
+              if (fee > 0) { income += fee; if (rec) _note(rec, e, fee, 0); }
+            }
+            continue;
+          }
           const inc0 = income, upk0 = upkeep;   // this entity's share, for the breakdown
 
           // Cell Tower / government building income. This used to live

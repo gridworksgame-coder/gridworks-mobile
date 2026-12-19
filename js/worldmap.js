@@ -1001,6 +1001,9 @@ const WorldMapSystem = (() => {
       }
     }
 
+    // ── Operation Hyperion's fenced plot, over the buildings around it ──
+    _drawReservedSite(es);
+
     // ── Grid breaks (failed wires / poles) ────────────────────────────
     // Wires and poles are skipped in the building pass above, but a
     // weather-failed or burned span is exactly the open circuit that can
@@ -2023,6 +2026,36 @@ const WorldMapSystem = (() => {
         }
       });
     }
+  }
+
+  // Operation Hyperion's fenced plot, before the station stands: the same
+  // hazard fence the city view draws (NationalProject.renderWorld), amber
+  // while CLASSIFIED, blue once briefed.
+  function _drawReservedSite(es) {
+    const r = typeof NationalProject !== 'undefined' && NationalProject.reservedSite?.();
+    if (!r) return;
+    const { x: sx, y: sy } = _tileToScreen(r.col, r.row);
+    const sw = r.w * es, sh = r.h * es;
+    const col = r.known ? '122,216,255' : '255,190,80';
+    const now = performance.now() / 1000;
+    _ctx.save();
+    _ctx.fillStyle = `rgba(${col},0.16)`;
+    _ctx.fillRect(sx, sy, sw, sh);
+    _ctx.strokeStyle = `rgba(${col},0.95)`;
+    _ctx.lineWidth = 2;
+    _ctx.setLineDash([6, 4]); _ctx.lineDashOffset = -now * 8;
+    _ctx.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
+    _ctx.setLineDash([]);
+    const fs = Math.max(8, Math.min(13, Math.round(es * 1.4)));
+    _ctx.font = `bold ${fs}px monospace`;
+    _ctx.textAlign = 'center'; _ctx.textBaseline = 'middle';
+    const label = r.known ? 'HYPERION SITE' : r.named ? 'OPERATION HYPERION' : 'CLASSIFIED';
+    const tw = _ctx.measureText(label).width + 8;
+    _ctx.fillStyle = 'rgba(6,10,16,0.75)';
+    _ctx.fillRect(sx + sw / 2 - tw / 2, sy + sh / 2 - fs * 0.75, tw, fs * 1.5);
+    _ctx.fillStyle = `rgba(${col},1)`;
+    _ctx.fillText('\u25C8 ' + label, sx + sw / 2, sy + sh / 2);
+    _ctx.restore();
   }
 
   function _drawHoverTooltip({ label, sx, sy }) {

@@ -5087,8 +5087,8 @@ const EntityInfoPanel = (() => {
       }
     }
 
-    // A customer still being built (construction_system.js) has no fee or
-    // demand of its own yet — only the site's load — so the same goes here.
+    // A customer still being built (construction_system.js) has no demand of
+    // its own yet (only the site's load) and pays 30% of its fee.
     if (e._constructing) {
       const _p = ConstructionSystem.progress(e), _wait = (e._buildDone || 0) < 0;
       statusEl.textContent = _wait ? '🏗 QUEUED' : '🏗 UNDER CONSTRUCTION';
@@ -5101,7 +5101,7 @@ const EntityInfoPanel = (() => {
         + (_wait ? ''
           : e._sitePowered ? row('Site power', `${formatPower(ConstructionSystem.drawW(e))}: full speed`, 'good')
           : row('Site power', `Not on the grid: diesel generator, ${Math.round(ConstructionSystem.UNPOWERED_SPEED * 100)}% speed`, 'bad'))
-        + row('', 'Takes no customer power and pays no fee until it\'s finished', 'dim');
+        + row('', `Takes no customer power until it's finished; pays ${Math.round(Economy.CONSTRUCTION_PAY * 100)}% of its fee meanwhile`, 'dim');
       body.insertBefore(s, body.firstChild);
       // The customer rows below were written for a building that's open:
       // a site isn't in blackout and isn't earning, and its load is the crew's.
@@ -5111,7 +5111,7 @@ const EntityInfoPanel = (() => {
         const lbl = lblEl?.textContent.trim() || '';
         if (!v) continue;
         if (lbl === 'Status') { v.textContent = 'Under construction'; v.className = 'ep-value warn'; }
-        else if (lbl === 'Revenue' || lbl === 'Income') { v.textContent = '$0/s until it\'s built'; v.className = 'ep-value dim'; }
+        else if (lbl === 'Revenue' || lbl === 'Income') { v.textContent = `$${((e.dailyFee ?? e.def.income ?? 0) * Economy.CONSTRUCTION_PAY).toFixed(1)}/s while it's being built (${Math.round(Economy.CONSTRUCTION_PAY * 100)}%)`; v.className = 'ep-value warn'; }
         else if (lbl === 'Load Now') { lblEl.textContent = 'Site Load'; v.textContent = formatPower(e._liveDemand || 0, 1); v.className = 'ep-value'; }
       }
     }

@@ -282,6 +282,26 @@ const GovernmentSystem = (() => {
     });
   }
 
+  // The rendered civic buildings stand up north over the land behind their
+  // lot (the County Jail's cell block about 4 tiles, the Hospital 9). A spot
+  // is only taken if no building already stands on that land: the jail
+  // landed just south of a city's research stations, and they showed through
+  // its roof (Pierce, 2026-12-19). Roads, wires, poles, pipes, belts and
+  // greenery may stay under it. `_roofLoose` drops the rule for the last-ditch
+  // search, so a building that is due is never refused for it.
+  let _roofLoose = false;
+  const _ROOF_OK = new Set([T.TREE, T.BUSH, T.WATER, T.ROAD, T.WIRE, T.POLE, T.PIPE, T.CONVEYOR, T.UNDERGNDPIPE, T.LAMP, T.CAMERA].filter(Boolean));
+  function _roofClear(type, col, row, W, H) {
+    if (_roofLoose || typeof BuildingSpriteCache === 'undefined') return true;
+    const top = Math.ceil(BuildingSpriteCache.coverTop({ type, width: W, height: H }) || 0);
+    for (let r = Math.max(0, row - top); r < row; r++)
+      for (let c = col; c < col + W; c++) {
+        const t = GridManager.inBounds(c, r) ? GridManager.getEntity(c, r) : null;
+        if (t && !_ROOF_OK.has(t.type)) return false;
+      }
+    return true;
+  }
+
   // `spaced`: only spots where the government zone, grown to take the
   // building in, keeps the zone spacing rule (ZoneSystem.crowdsZones).
   function _spiralPlace(type, def, W, H, originCol, originRow, maxRadius, spaced = false) {
@@ -295,6 +315,7 @@ const GovernmentSystem = (() => {
         if (z && ZoneSystem.crowdsZones(z, { minC: Math.min(z.minC, col - 2), maxC: Math.max(z.maxC, col + W + 1),
                                              minR: Math.min(z.minR, row - 2), maxR: Math.max(z.maxR, row + H + 1) })) continue;
         if (!GridManager.canPlaceFootprint(col, row, W, H)) continue;
+        if (!_roofClear(type, col, row, W, H)) continue;
         const entity = new Entity(type, col, row);
         entity.width  = W; entity.height = H;
         entity._isGov = true;
@@ -777,6 +798,7 @@ const GovernmentSystem = (() => {
         const dr = Math.max(0, h.minR - (row + H - 1), row - h.maxR);
         if (Math.max(dc, dr) > reach) continue;
         if (!_clearDryLand(col - 1, row - 1, W + 2, H + 2)) continue;
+        if (!_roofClear(type, col, row, W, H)) continue;
         // The zone as it would be after this building (expandGovZone pads by 2)
         const g = { minC: Math.min(z.minC, col - 2), maxC: Math.max(z.maxC, col + W + 1),
                     minR: Math.min(z.minR, row - 2), maxR: Math.max(z.maxR, row + H + 1) };
@@ -832,6 +854,12 @@ const GovernmentSystem = (() => {
       const mapCx = Math.floor(COLS / 2), mapCy = Math.floor(ROWS / 2);
       console.warn(`[GOV] placeGovBuilding: no space found near gov zone for ${type}, retrying from map center`);
       entity = _spiralPlace(type, def, W, H, mapCx, mapCy, 90);
+    }
+
+    // Still nowhere: allow a roof over what stands behind the lot.
+    if (!entity) {
+      _roofLoose = true;
+      try { entity = _spiralPlace(type, def, W, H, gc, gr, 90); } finally { _roofLoose = false; }
     }
 
     if (!entity) {

@@ -4,7 +4,8 @@
    plot first, tile by tile, and only once it's finished can it take power.
 
    While it's going up (e._constructing) the building is on the map and in
-   its zone, but it draws nothing from the grid, pays no fee, has no
+   its zone, but it draws nothing from the grid, pays only 30% of its fee
+   (Economy.CONSTRUCTION_PAY), has no
    satisfaction to lose and can't be flagged as dark — power_network.js,
    economy.js, satisfaction_system.js and OutageWatch all skip it. Its
    move-in grace period and arrival moment (zone_moments.js) start the

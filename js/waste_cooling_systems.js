@@ -294,6 +294,13 @@ const HaulerConsumers = (() => {
     level: (e) => (e[field] || 0) / cap(e),
   });
   const rodCap = (e) => ((EntityDefs[e.type] && EntityDefs[e.type].rodCapacity) || 50);
+  // A reactor only takes rods off a Hauler once it can burn them safely
+  // (Pierce, 2026-12-19: auto haulers fuelled reactors that weren't ready,
+  // which then heated up with no cooling): its coolant is reaching the core
+  // (resolveCooling sets _cooled whether or not it is burning), its spent
+  // fuel store has room, and no contract crew is holding its fuel back.
+  const reactorReady = (e) => !!e._cooled && !e._crewHeld &&
+    (e._spentFuel || 0) < ((EntityDefs[e.type] && EntityDefs[e.type].spentFuelCapacity) || 100);
   const fp = (k, field, capKey) => ({
     room:  (e) => FuelPlantSystem.truckRoom(e, k),
     put:   (e, a) => FuelPlantSystem.truckPut(e, k, a),
@@ -316,10 +323,10 @@ const HaulerConsumers = (() => {
       off:   (e) => !e.powered || e._fuelDepot || e._lightningDamaged },
     { kind: 'rods', type: () => T.NUCLEARREACTOR, ...stock('_truckRods', (e) => rodCap(e) * 4),
       short: (e) => !e._rodLine || (e._rodBuffer || 0) < rodCap(e) * 0.3,
-      off:   (e) => e._lightningDamaged || e._detonated },
+      off:   (e) => e._lightningDamaged || e._detonated || !reactorReady(e) },
     { kind: 'mox', type: () => T.ADVREACTOR, ...stock('_truckRods', (e) => rodCap(e) * 4),
       short: (e) => !e._rodLine || (e._rodBuffer || 0) < rodCap(e) * 0.3,
-      off:   (e) => e._lightningDamaged || e._detonated },
+      off:   (e) => e._lightningDamaged || e._detonated || !reactorReady(e) },
     { kind: 'acid', type: () => T.FUELPLANT, ...fp('acid', '_truckAcid', 'acidCapacity'),
       short: (e) => !!e._acidShort, off: (e) => e._lightningDamaged || typeof FuelPlantSystem === 'undefined' },
     { kind: 'uranium', type: () => T.FUELPLANT, ...fp('uranium', '_truckUranium', 'uraniumCapacity'),

@@ -191,7 +191,7 @@ const NationalProject = (() => {
 
     const e = station();
     _updateButton();
-    if (!e) return;
+    if (!e) { _zoneTakesSite(); return; }
 
     if (e.powered && isExporting()) exported += demandKW(DayNight.hour()) / 1000 * dt / hourLen();
 
@@ -757,6 +757,26 @@ const NationalProject = (() => {
     return GovernmentSystem.reserveNationalSlot?.(T.NATIONALGRID) || null;
   };
   const _esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // The fenced plot belongs to the National Government Zone from the day the
+  // file opens (Pierce, 2026-12-19: it sat outside the zone's outline): the
+  // zone is drawn round it as it is round each national building. Re-asserted
+  // every tick, as a zone rebuild (load, demolition) draws only buildings;
+  // joinGovZone only bumps the zone version when the outline really grows.
+  function _zoneTakesSite() {
+    if (!at('classified') || typeof ZoneSystem === 'undefined') return;
+    const s = _site(); if (!s) return;
+    const d = EntityDefs[T.NATIONALGRID];
+    ZoneSystem.joinGovZone({ col: s[0], row: s[1], width: d.width, height: d.height }, ZoneSystem.NATIONAL_ZONE_LABEL);
+  }
+  // The reserved plot [col, row, w, h] while it waits for the station (the
+  // world map draws it), or null.
+  function reservedSite() {
+    if (!at('classified') || station()) return null;
+    const s = _site(); if (!s) return null;
+    const d = EntityDefs[T.NATIONALGRID];
+    return { col: s[0], row: s[1], w: d.width, h: d.height, named: named(), known: at('briefed') };
+  }
 
   // ── The reserved site, before the station exists ─────────────────
   // World space, under the camera transform. A fenced plot with a slowly
@@ -3166,7 +3186,7 @@ const NationalProject = (() => {
     devFirework: (kind) => { const z = Camera.zoom, x0 = Camera.x, y0 = Camera.y; _fwLaunch(x0, y0, x0 + innerWidth / z, y0 + innerHeight / z, false, kind); },
     // The same sky, for another scene to run on its own canvas (CompanyHQ's unveiling).
     fw: { step: _fwStep, draw: _fwDraw, load: _loadPops, reset() { FW.rockets.length = 0; FW.stars.length = 0; FW.smoke.length = 0; FW.flare = 0; FW.sites = null; FW.next = 0; } },
-    padFrame, isActive: () => !!V, phase: () => phase, reached: at, station, jumpToSite: _jumpSite,
+    padFrame, isActive: () => !!V, phase: () => phase, reached: at, station, jumpToSite: _jumpSite, reservedSite,
     exported: () => exported,
     serialise, loadState, reset, devPhase, devScene, renderLive,
     standby, readiness, goLive,
