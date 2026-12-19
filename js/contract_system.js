@@ -2957,6 +2957,435 @@ const ContractSystem = (() => {
   // bar along the bottom has one segment per step, and the list under the
   // picture says how far each step has got.
   // Drawing only: nothing here is saved or changes the job.
+  // ── The crew at work on the site itself ──────────────────────────
+  //
+  // Pierce (2026-12-20): standing on a crew job's site, the only sign of
+  // the crew was the amber outline filling under the piece in hand and a
+  // ring as each piece popped in. Now the site looks worked:
+  //   - The piece in hand goes up as a real building plot, drawn by
+  //     ConstructionSystem.render on a stand-in entity: pad, scaffold,
+  //     blockwork, the piece's own sprite revealed tile by tile, a crane on
+  //     big pieces, its crew walking and hammering, a sign with its name.
+  //   - Cables, poles, pipes and belts are put in by a line gang: a crew
+  //     vehicle working along the run with a cable drum, pole trailer or
+  //     pipe stack, a hand pulling cable to the next tile, a pole swung up
+  //     on its rope, a trench dug for an underground pipe, a welder on a
+  //     belt frame.
+  //   - A crew yard on free ground of the site, near the work: site office,
+  //     materials, skip, toilet, the crew's generator, a lighting tower
+  //     aimed at the work after dark, a foreman at the office door, all
+  //     inside hazard tape. A flatbed brings materials in now and then,
+  //     and a runner (on foot, or in the pickup when the work is far off)
+  //     carries them out to the work.
+  //   - The pieces coming next are pegged out on the ground (renderOverlay).
+  //   - Stopped crew: the work freezes, the crew stand about the yard and a
+  //     WORK STOPPED board goes up. Built: the yard stays (with the
+  //     generator running while the portable starter is out) and two hands
+  //     look the newest piece over.
+  // Drawing only: nothing here is saved or touches the grid. Everything
+  // sorts into the entity pass's rows (render_main_loop: drawUpTo), so
+  // buildings further south stand in front of it.
+  const CrewSite = (() => {
+    const YW = 5, YH = 3;                  // the crew yard, in tiles
+    let items = [], at = 0;
+    let yard = null, yardJob = null, yardCheck = 0;
+    const ghosts = new Map();              // piece -> stand-in entity for its plot
+    const noArt = new Set();               // types whose sprite would not draw off the grid
+    let stallT = null;
+    const hsh = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    const ease = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+    const K = () => ConstructionSystem.kit;
+    const cx = p => (p.col + (p.w || 1) / 2) * TILE, cy = p => (p.row + (p.h || 1) / 2) * TILE;
+    const add = (row, draw) => items.push({ row, draw });
+    const ZL = () => typeof ZoneLife !== 'undefined' && ZoneLife.drawPerson && ZoneLife.drawVehicle;
+
+    function person(ctx, x, y, kind, dir, t, k, still, dark, detail) {
+      ZoneLife.drawPerson(ctx, x, y, kind, dir, true, t, k, 1, dark, detail, still);
+    }
+    function veh(ctx, kind, x, y, ang, k, t, dark, detail, alpha = 1) {
+      const base = ctx.getTransform();
+      try { ZoneLife.drawVehicle(ctx, base, x, y, kind, ang, k, t, alpha, dark, detail); }
+      finally { ctx.setTransform(base); ctx.globalAlpha = 1; }
+    }
+    // A load lashed on a flatbed seen from above, along its heading.
+    function bedLoad(ctx, x, y, ang, what) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+      if (what === 'poles') for (let i = 0; i < 3; i++) { ctx.fillStyle = '#6a4a2a'; ctx.fillRect(-12, -2.6 + i * 1.8, 20, 1.4); ctx.fillStyle = '#8a6a44'; ctx.fillRect(-12, -2.6 + i * 1.8, 20, 0.4); }
+      else if (what === 'pipes') for (let i = 0; i < 3; i++) { ctx.fillStyle = '#5a6670'; ctx.fillRect(-12, -2.8 + i * 1.9, 20, 1.6); ctx.fillStyle = '#9aa8b2'; ctx.fillRect(-12, -2.8 + i * 1.9, 20, 0.5); }
+      else { for (let i = 0; i < 2; i++) { ctx.fillStyle = '#b08848'; ctx.fillRect(-11 + i * 9, -2.6, 7, 5); ctx.fillStyle = '#d8b070'; ctx.fillRect(-11 + i * 9, -2.6, 7, 1); } }
+      ctx.fillStyle = '#e0a818'; ctx.fillRect(-6, -3.2, 0.6, 6.4); ctx.fillRect(2, -3.2, 0.6, 6.4);
+      ctx.restore();
+    }
+    // A cable drum on its little trailer.
+    function drum(ctx, x, y, t, turning) {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x + 1, y + 1, 5, 2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3a3a3a'; ctx.fillRect(x - 4.5, y - 1, 9, 2);
+      ctx.fillStyle = '#8a5a30'; ctx.beginPath(); ctx.arc(x, y - 4, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1e1e22'; ctx.beginPath(); ctx.arc(x, y - 4, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#c08850'; ctx.lineWidth = 0.6;
+      const a = turning ? t * 3 : 0;
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 4, y - 4 + Math.sin(a) * 4); ctx.lineTo(x - Math.cos(a) * 4, y - 4 - Math.sin(a) * 4); ctx.stroke();
+    }
+    function dust(ctx, x, y, u, seed) {
+      for (let i = 0; i < 6; i++) {
+        const a = hsh(seed, i) * Math.PI * 2, d = (4 + 8 * hsh(seed, i + 9)) * Math.sqrt(u);
+        ctx.fillStyle = `rgba(205,186,152,${(0.42 * (1 - u)).toFixed(3)})`;
+        ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.5 - 4 * u, 3 + 5 * u, 2 + 3 * u, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // ── Where the yard goes ──
+    // Free ground (nothing standing, nothing still to be built) inside the
+    // site, as near the middle of the work as it can be.
+    function findYard(job) {
+      const cr = job.crew, b = job.bounds;
+      const taken = new Set();
+      let sx = 0, sy = 0, n = 0;
+      for (let i = cr.onGrid; i < cr.pieces.length; i++) {
+        const p = cr.pieces[i];
+        for (let r = p.row - 1; r < p.row + (p.h || 1) + 1; r++) for (let c = p.col - 1; c < p.col + (p.w || 1) + 1; c++) taken.add(r * COLS + c);
+        if (!isLine(p)) { sx += cx(p); sy += cy(p); n++; }
+      }
+      if (!n) for (const p of cr.pieces) { sx += cx(p); sy += cy(p); n++; }
+      const tx = n ? sx / n / TILE : (b.minC + b.maxC) / 2, ty = n ? sy / n / TILE : (b.minR + b.maxR) / 2;
+      let best = null, bd = Infinity;
+      for (let r = b.minR + 1; r + YH <= b.maxR; r++) {
+        for (let c = b.minC + 1; c + YW <= b.maxC; c++) {
+          const d = Math.hypot(c + YW / 2 - tx, r + YH / 2 - ty);
+          if (d >= bd || d < 3) continue;  // not right on top of the work either
+          let ok = true;
+          for (let y = r; y < r + YH && ok; y++) for (let x = c; x < c + YW; x++) {
+            if (taken.has(y * COLS + x) || GridManager.getEntity(x, y)) { ok = false; break; }
+          }
+          if (ok) { best = { col: c, row: r }; bd = d; }
+        }
+      }
+      return best;
+    }
+    function yardFor(job, now) {
+      if (yardJob !== job) { yardJob = job; yard = findYard(job); yardCheck = now; ghosts.clear(); return yard; }
+      if (now - yardCheck > 1500) {
+        yardCheck = now;
+        const b = job.bounds;
+        let ok = !!yard && yard.col >= b.minC && yard.row >= b.minR && yard.col + YW <= b.maxC + 1 && yard.row + YH <= b.maxR + 1;
+        if (ok) for (let y = yard.row; y < yard.row + YH && ok; y++) for (let x = yard.col; x < yard.col + YW; x++) if (GridManager.getEntity(x, y)) { ok = false; break; }
+        if (!ok) yard = findYard(job);
+      }
+      return yard;
+    }
+
+    function ghostFor(p) {
+      let g = ghosts.get(p);
+      if (!g) {
+        g = new Entity(p.type, p.col, p.row);
+        g.width = p.w || g.width; g.height = p.h || g.height;
+        g._rotation = p.rot || 0;
+        g._constructing = true; g._buildTotal = 1; g._buildDone = 0; g._sitePowered = false;
+        g.businessName = (EntityDefs[p.type] && EntityDefs[p.type].label) || 'Crew build';
+        ghosts.set(p, g);
+      }
+      return g;
+    }
+    // A plot whose sprite will not draw off the grid: the site works alone.
+    function plainPlot(ctx, p, frac, t, seed) {
+      const k = K(), w = p.w || 1, h = p.h || 1, n = w * h, x = p.col * TILE, y = p.row * TILE;
+      k.pad(ctx, x, y, w, h, seed, false);
+      const built = frac * n, full = Math.floor(built);
+      for (let i = 0; i < full && i < n; i++) k.slab(ctx, x + (i % w) * TILE, y + (h - 1 - Math.floor(i / w)) * TILE, false);
+      if (full < n) {
+        const tx = x + (full % w) * TILE, ty = y + (h - 1 - Math.floor(full / w)) * TILE;
+        k.blockwork(ctx, tx, ty, k.courses(full, built - full, seed));
+        k.scaffold(ctx, tx, ty, built - full, t, n > 16 ? 2 : n > 4 ? 1 : 0);
+      }
+      if (n > 1) k.tape(ctx, x, y, w, h);
+    }
+
+    function begin(ctx, t) {
+      items.length = 0; at = 0;
+      const job = currentJob(), cr = job && job.crew;
+      if (!cr || job._wreck || !ZL() || typeof ConstructionSystem === 'undefined' || !ConstructionSystem.kit) return;
+      const now = performance.now();
+      const dark = typeof DayNight !== 'undefined' && DayNight.darkness ? DayNight.darkness() : 0;
+      const lv = typeof GfxQuality !== 'undefined' ? GfxQuality.level() : 2;
+      const detail = lv !== 0 && Camera.zoom > 0.7;
+      const built = crewBuilt(job), stalled = !!cr.stalled;
+      if (stalled) { if (stallT === null) stallT = t; } else stallT = null;
+      const tt = stalled ? stallT : t;
+      let seed = 7; for (const ch of String(job.contract.id || job.site.client)) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
+      seed = Math.abs(seed) % 100000;
+      const Y = yardFor(job, now), k = K();
+      const p = !built ? cr.pieces[cr.placed] : null;
+      const frac = p ? Math.max(0, Math.min(1, cr.t / Math.max(1e-6, pieceWork(p) * cr.unit))) : 0;
+      // Where the work is: the middle of the piece in hand.
+      const work = p ? { x: cx(p), y: cy(p) + (isLine(p) ? 0 : (p.h || 1) * TILE * 0.3) } : null;
+
+      // ── The piece in hand ──
+      if (p && !isLine(p)) {
+        const g = ghostFor(p);
+        g._buildDone = frac;
+        const pseed = p.col * 92821 + p.row * 68917;
+        add(p.row, ctx => {
+          if (!noArt.has(p.type) && p.type !== T.DAM) {
+            try { ConstructionSystem.render(ctx, g, p.col * TILE, p.row * TILE, tt); return; }
+            catch (err) { noArt.add(p.type); console.warn('[crew site] plot art for', p.type, err); }
+          }
+          plainPlot(ctx, p, frac, tt, pseed);
+        });
+      } else if (p) lineGang(p, frac, tt, dark, detail, stalled);
+
+      // ── The yard ──
+      if (Y) {
+        const X0 = Y.col * TILE, Y0 = Y.row * TILE;
+        const at_ = (c, r) => [X0 + (c + 0.5) * TILE, Y0 + r * TILE + TILE * 0.8];
+        add(Y.row - 1, ctx => k.tape(ctx, X0, Y0, YW, YH));
+        add(Y.row, ctx => { const [x, y] = at_(0, 0); k.office(ctx, x + TILE / 2, y, dark); });
+        if (!built) add(Y.row, ctx => { const [x, y] = at_(3, 0); k.materials(ctx, x, y, seed); });
+        add(Y.row, ctx => { const [x, y] = at_(4, 0); k.skip(ctx, x, y, seed); });
+        add(Y.row + 1, ctx => { const [x, y] = at_(0, 1); k.potty(ctx, x, y); });
+        if (!built) add(Y.row + 1, ctx => { const [x, y] = at_(2, 1); (seed % 2 ? k.pipes : k.rebar)(ctx, x, y); });
+        if (!built) add(Y.row + 1, ctx => { const [x, y] = at_(3, 1); k.materials(ctx, x, y - 4, seed + 1); });
+        // A dump truck parked up along the front.
+        add(Y.row + 2, ctx => veh(ctx, 'dump', X0 + 3.7 * TILE, Y0 + 2.55 * TILE, Math.PI, seed + 9, 0, dark, detail));
+        // Two hands on a tea break by the office, now and then.
+        if (!built && !stalled && (t + 40 * hsh(seed, 92)) % 40 < 16) {
+          add(Y.row + 1, ctx => {
+            person(ctx, X0 + 2.25 * TILE, Y0 + 1.35 * TILE, 'worker', 1, t, seed + 21, 1, dark, detail);
+            person(ctx, X0 + 2.75 * TILE, Y0 + 1.4 * TILE, 'worker', -1, t, seed + 22, 1, dark, detail);
+            ctx.fillStyle = 'rgba(235,235,235,0.35)';   // steam off a mug
+            const sy = (t * 6) % 6;
+            ctx.fillRect(X0 + 2.25 * TILE + 2.5, Y0 + 1.35 * TILE - 7 - sy, 0.8, 0.8);
+          });
+        }
+        // The crew's own generator: running while they build, and while the
+        // portable starter is out once they have.
+        if (!built || starterOn()) add(Y.row + 1, ctx => k.genset(ctx, X0 + 4.5 * TILE, Y0 + 2 * TILE - 3, stalled ? 0 : t, seed));
+        if (dark > 0.2) {
+          const aim = work || { x: X0 + YW * TILE / 2, y: Y0 + YH * TILE };
+          add(Y.row + 1, ctx => k.lightTower(ctx, X0 + 3.5 * TILE, Y0 + 2 * TILE - 1, 1, dark, aim.x, aim.y));
+        }
+        // Foreman at the office door, turned toward the work.
+        const fdir = work && work.x < X0 + TILE ? -1 : 1;
+        add(Y.row + 1, ctx => person(ctx, X0 + TILE * 1.1, Y0 + TILE * 1.25, 'official', fdir, t, seed + 3, 1, dark, detail));
+        if (stalled) {
+          // The crew wait about the yard; a board says why.
+          for (let i = 0; i < 4; i++) {
+            const px = X0 + TILE * (1.6 + i * 0.75 + 0.3 * hsh(seed, i)), py = Y0 + TILE * (2.2 + 0.5 * hsh(seed, i + 4));
+            add(Math.floor(py / TILE), ctx => person(ctx, px, py, 'worker', i % 2 ? -1 : 1, t, seed + 40 + i, 1, dark, detail));
+          }
+          add(Y.row + 2, ctx => stopBoard(ctx, X0 + TILE * 0.6, Y0 + TILE * 2.9));
+        }
+        // Parked pickup, unless it is out on a run.
+        const far = work && Math.hypot(work.x - (X0 + 3.5 * TILE), work.y - (Y0 + TILE)) > 14 * TILE;
+        const runner = !built && !stalled && work;
+        if (!(runner && far)) add(Y.row + 2, ctx => veh(ctx, 'pickup', X0 + 2 * TILE, Y0 + 2.55 * TILE, 0, seed, t, dark, detail));
+        if (runner) run(Y, work, far, t, seed, dark, detail);
+        if (!built && !stalled) delivery(job, Y, t, seed, dark, detail);
+      }
+
+      // ── Built: two hands look the newest piece over ──
+      if (built && !stalled) {
+        const last = cr.pieces[Math.min(cr.pieces.length, cr.onGrid) - 1];
+        if (last) {
+          const bx = (last.col + (last.w || 1)) * TILE + 4, by = (last.row + (last.h || 1)) * TILE - 2;
+          add(Math.floor(by / TILE), ctx => {
+            person(ctx, bx, by, 'worker', -1, t, seed + 61, 2, dark, detail);
+            person(ctx, bx + 6, by + 2, 'official', -1, t, seed + 62, 1, dark, detail);
+          });
+        }
+      }
+
+      // ── Pieces just put up: a puff of dust off them ──
+      if (cr._fresh) for (const f of cr._fresh) {
+        const u = (now - f.at) / 1600;
+        if (u < 0 || u >= 1 || !f.e) continue;
+        const e = f.e, ex = (e.col + (e.width || 1) / 2) * TILE, ey = (e.row + (e.height || 1)) * TILE - 2;
+        add(e.row + (e.height || 1) - 1, ctx => dust(ctx, ex, ey, u, e.col * 31 + e.row));
+      }
+      items.sort((a, b) => a.row - b.row);
+    }
+
+    function stopBoard(ctx, x, y) {
+      ctx.fillStyle = '#3a3a3a'; ctx.fillRect(x - 0.5, y - 10, 1, 10);
+      ctx.fillStyle = '#e0b020'; ctx.fillRect(x - 7, y - 14, 14, 6);
+      ctx.fillStyle = '#1a1a1a';
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x - 7 + i * 4, y - 14); ctx.lineTo(x - 5 + i * 4, y - 14); ctx.lineTo(x - 7 + i * 4 + 2, y - 8); ctx.lineTo(x - 9 + i * 4 + 2, y - 8); ctx.fill(); }
+      if (Camera.zoom > 0.6) {
+        ctx.fillStyle = 'rgba(20,16,10,0.85)'; ctx.fillRect(x - 13, y - 21, 26, 6);
+        ctx.fillStyle = '#ffd070'; ctx.font = 'bold 4px monospace'; ctx.textAlign = 'center';
+        ctx.fillText('WORK STOPPED', x, y - 16.6); ctx.textAlign = 'left';
+      }
+    }
+
+    // A hand carrying from the yard's materials out to the work and back,
+    // or the pickup making the run when the work is far off.
+    function run(Y, work, far, t, seed, dark, detail) {
+      const ax = Y.col * TILE + 3.5 * TILE, ay = Y.row * TILE + TILE * 1.2;
+      const bx = work.x + (ax < work.x ? -TILE * 0.8 : TILE * 0.8), by = work.y + TILE * 0.4;
+      const d = Math.hypot(bx - ax, by - ay);
+      const sp = far ? 70 : 26, go = d / sp, wait = far ? 6 : 3, cyc = 2 * (go + wait);
+      const ph = (t + hsh(seed, 90) * cyc) % cyc;
+      let u, out;
+      if (ph < wait) { u = 0; out = true; }
+      else if (ph < wait + go) { u = (ph - wait) / go; out = true; }
+      else if (ph < 2 * wait + go) { u = 1; out = false; }
+      else { u = 1 - (ph - 2 * wait - go) / go; out = false; }
+      const x = ax + (bx - ax) * u, y = ay + (by - ay) * u;
+      const moving = u > 0 && u < 1, dir = (out ? bx - ax : ax - bx) >= 0 ? 1 : -1;
+      if (far) {
+        const ang = Math.atan2(by - ay, bx - ax) + (out ? 0 : Math.PI);
+        add(Math.floor(y / TILE), ctx => veh(ctx, 'pickup', x, y, ang, seed, t, dark, detail));
+      } else {
+        add(Math.floor(y / TILE), ctx => {
+          person(ctx, x, y, 'worker', dir, t, seed + 77, moving ? 0 : 2, dark, detail);
+          if (out && moving) K().drawLoad(ctx, { x, y, dir }, Math.floor(t / cyc) % 3);
+        });
+      }
+    }
+
+    // A flatbed bringing materials in along the yard's front, from the
+    // nearer side of the site, now and then.
+    function delivery(job, Y, t, seed, dark, detail) {
+      const P = 55, ph = (t + P * hsh(seed, 91)) % P;
+      if (ph > 22) return;
+      const b = job.bounds, yx = Y.col * TILE + 3 * TILE, yy = Y.row * TILE + YH * TILE + TILE * 0.55;
+      const fromLeft = Y.col - b.minC < b.maxC - (Y.col + YW);
+      const edge = fromLeft ? b.minC * TILE - 20 : (b.maxC + 1) * TILE + 20;
+      let x, loaded = ph < 12;
+      if (ph < 7) { const u = ph / 7; x = edge + (yx - edge) * (1 - (1 - u) * (1 - u)); }
+      else if (ph < 15) x = yx;
+      else { const u = (ph - 15) / 7; x = yx + (edge - yx) * u * u; }
+      const inbound = ph < 15, ang = (inbound ? yx - edge : edge - yx) >= 0 ? 0 : Math.PI;
+      const fade = Math.max(0, Math.min(1, Math.abs(x - edge) / 30));
+      add(Math.floor(yy / TILE), ctx => {
+        veh(ctx, 'flatbed', x, yy, ang, seed + 5, t, dark, detail, fade);
+        if (loaded) { ctx.globalAlpha = fade; bedLoad(ctx, x - Math.cos(ang) * 3, yy, ang, 'crates'); ctx.globalAlpha = 1; }
+        if (ph >= 7 && ph < 15) {   // a hand unloading it
+          const u = (ph - 7) / 8, hx = x - 6 + 10 * (u * 4 % 1), hy = yy - TILE * 0.5;
+          person(ctx, hx, hy, 'worker', 1, t, seed + 81, u * 4 % 1 < 0.5 ? 0 : 2, dark, detail);
+          if (u * 4 % 1 < 0.5) K().drawLoad(ctx, { x: hx, y: hy, dir: 1 }, 1);
+        }
+      });
+    }
+
+    // Cables, poles, pipes and belts.
+    function lineGang(p, frac, t, dark, detail, stalled) {
+      const cr = currentJob().crew, i = cr.placed;
+      const prev = i > 0 && isLine(cr.pieces[i - 1]) ? cr.pieces[i - 1] : p;
+      const nxt = cr.pieces[i + 1] && isLine(cr.pieces[i + 1]) ? cr.pieces[i + 1] : null;
+      const x = cx(p), y = cy(p);
+      let dx = x - cx(prev), dy = y - cy(prev);
+      if (!dx && !dy && nxt) { dx = cx(nxt) - x; dy = cy(nxt) - y; }
+      if (!dx && !dy) dx = 1;
+      const len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+      // Vehicle a tile to the side of the run, easing along behind the work.
+      const g = ease(frac), vx0 = cx(prev) + (x - cx(prev)) * g, vy0 = cy(prev) + (y - cy(prev)) * g;
+      const side = TILE * 1.1, vx = vx0 - uy * side, vy = vy0 + ux * side;
+      const ang = Math.atan2(uy, ux);
+      const seed = p.col * 131 + p.row * 71;
+      const tt = stalled ? 0 : t;
+      const T_ = p.type;
+      const isPole = T_ === T.POLE || T_ === T.POWERTOWER;
+      const isPipe = T_ === T.PIPE || T_ === T.UNDERGNDPIPE;
+      const isBelt = !isPole && !isPipe && T_ !== T.WIRE;
+      const kind = T_ === T.WIRE ? 'van' : 'flatbed';
+      // Pegs on the tile in hand: the gang's mark.
+      add(p.row - 1, ctx => {
+        ctx.strokeStyle = 'rgba(255,196,120,0.75)'; ctx.lineWidth = 0.7; ctx.setLineDash([2, 2]);
+        ctx.strokeRect(p.col * TILE + 2, p.row * TILE + 2, (p.w || 1) * TILE - 4, (p.h || 1) * TILE - 4); ctx.setLineDash([]);
+        if (T_ === T.UNDERGNDPIPE) {   // the trench, opening as they dig
+          ctx.fillStyle = 'rgba(70,48,28,0.85)';
+          const hw = TILE * 0.18, L = TILE * (0.3 + 0.7 * frac);
+          if (Math.abs(ux) >= Math.abs(uy)) ctx.fillRect(p.col * TILE + (TILE - L) / 2, y - hw, L, hw * 2);
+          else ctx.fillRect(x - hw, p.row * TILE + (TILE - L) / 2, hw * 2, L);
+        }
+      });
+      const vrow = Math.floor(vy / TILE);
+      add(vrow, ctx => {
+        veh(ctx, kind, vx, vy, ang, seed, tt, dark, detail);
+        if (kind === 'flatbed') bedLoad(ctx, vx - ux * 3, vy - uy * 3, ang, isPole ? 'poles' : isPipe ? 'pipes' : 'crates');
+      });
+      // Wire: a cable drum behind the van, the cable paid out to a hand.
+      if (T_ === T.WIRE) {
+        const dxp = vx - ux * 18, dyp = vy - uy * 18;
+        const hx = nxt ? x + (cx(nxt) - x) * 0.5 * ease(frac) : x, hy = (nxt ? y + (cy(nxt) - y) * 0.5 * ease(frac) : y) + 3;
+        add(Math.floor(dyp / TILE), ctx => drum(ctx, dxp, dyp, tt, !stalled));
+        add(Math.max(Math.floor(dyp / TILE), Math.floor(hy / TILE)), ctx => {
+          ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 0.8;
+          ctx.beginPath(); ctx.moveTo(dxp, dyp - 4); ctx.quadraticCurveTo((dxp + hx) / 2, (dyp + hy) / 2 + 3, hx, hy - 5); ctx.stroke();
+          person(ctx, hx, hy, 'worker', ux >= 0 ? 1 : -1, tt, seed + 1, frac < 0.95 && !stalled ? 0 : 2, dark, detail);
+        });
+      }
+      // Pole: swung up on its rope, one hand on the rope, one at the foot.
+      if (isPole) {
+        const up = ease(frac), L = T_ === T.POWERTOWER ? 34 : 20;
+        const baseX = x, baseY = y + TILE * 0.3, a = (-Math.PI / 2) * up;
+        add(p.row, ctx => {
+          const tx = baseX + Math.cos(a) * L, ty = baseY + Math.sin(a) * L * (up < 1 ? 0.8 : 1);
+          ctx.strokeStyle = '#5a3a20'; ctx.lineWidth = T_ === T.POWERTOWER ? 3 : 2;
+          ctx.beginPath(); ctx.moveTo(baseX, baseY); ctx.lineTo(tx, ty); ctx.stroke();
+          const rx = baseX - TILE * 0.9, ry = baseY + 2;
+          ctx.strokeStyle = 'rgba(230,220,190,0.9)'; ctx.lineWidth = 0.5;
+          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(rx + 2, ry - 6); ctx.stroke();
+          person(ctx, rx, ry, 'worker', 1, tt, seed + 2, 2, dark, detail);
+          person(ctx, baseX + 4, baseY + 2, 'worker', -1, tt, seed + 3, 2, dark, detail);
+        });
+      }
+      // Pipe: an excavator on an underground run, hands laying the section.
+      if (isPipe) {
+        if (T_ === T.UNDERGNDPIPE) add(Math.floor((y + TILE * 0.9) / TILE), ctx => K().excavator(ctx, x + uy * TILE * 1.2, y + TILE * 0.9, tt, seed % 11, dark));
+        add(p.row, ctx => {
+          person(ctx, x - 4, y + 4, 'worker', 1, tt, seed + 4, 2, dark, detail);
+          person(ctx, x + 4, y + 5, 'worker', -1, tt, seed + 5, 2, dark, detail);
+        });
+      }
+      // Belt: a welder on the frame, sparks flying.
+      if (isBelt) add(p.row, ctx => {
+        person(ctx, x - 3, y + 4, 'welder', 1, tt, seed + 6, 1, dark, detail);
+        if (!stalled && Math.sin(t * 9) > -0.2) {
+          const sx = x + 1, sy = y - 2;
+          ctx.fillStyle = `rgba(200,225,255,${(0.35 + 0.3 * Math.random()).toFixed(2)})`;
+          ctx.beginPath(); ctx.arc(sx, sy, 2.4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffd860';
+          for (let s = 0; s < 5; s++) { const ph = (t * 3 + s / 5) % 1; ctx.fillRect(sx + (s - 2) * 3 * ph, sy + ph * 6 + ph * ph * 3, 0.7, 0.7); }
+        }
+        person(ctx, x + 5, y + 5, 'worker', -1, tt, seed + 7, 2, dark, detail);
+      });
+    }
+
+    function drawUpTo(ctx, r) {
+      while (at < items.length && items[at].row <= r) {
+        const it = items[at++];
+        ctx.save();
+        try { it.draw(ctx); } catch (err) { console.warn('[crew site]', err); }
+        finally { ctx.restore(); }
+      }
+    }
+    // The pieces coming next, pegged out on the ground (renderOverlay).
+    function pegs(ctx, cr) {
+      const k = K();
+      let builds = 0, lines = 0, last = null;
+      for (let i = cr.placed + 1; i < cr.pieces.length && (builds < 3 || lines < 8); i++) {
+        const p = cr.pieces[i];
+        if (isLine(p)) {
+          if (lines++ >= 8) continue;
+          ctx.fillStyle = 'rgba(255,150,60,0.8)';
+          ctx.fillRect(cx(p) - 1, cy(p) - 1, 2, 2);
+          if (last && Math.abs(last.col - p.col) + Math.abs(last.row - p.row) <= 2) {
+            ctx.strokeStyle = 'rgba(255,240,200,0.35)'; ctx.lineWidth = 0.5;
+            ctx.beginPath(); ctx.moveTo(cx(last), cy(last)); ctx.lineTo(cx(p), cy(p)); ctx.stroke();
+          }
+          last = p;
+        } else {
+          if (builds++ >= 3) continue;
+          const x = p.col * TILE, y = p.row * TILE;
+          if (builds === 1) k.pad(ctx, x, y, p.w || 1, p.h || 1, p.col * 92821 + p.row * 68917, false);
+          k.stakes(ctx, x, y, p.w || 1, p.h || 1);
+        }
+      }
+    }
+    return { begin, drawUpTo, pegs };
+  })();
+
   const SiteCam = (() => {
     const TW = 8, TH = 2.8;                // the plot, in tiles
     const VIEW_TOP = -1.0;                 // tiles of ground shown behind it
@@ -3977,8 +4406,12 @@ const ContractSystem = (() => {
         ctx.strokeRect(f.e.col * TILE - pad, f.e.row * TILE - pad,
                        (f.e.width || 1) * TILE + pad * 2, (f.e.height || 1) * TILE + pad * 2);
       }
+      if (!active._wreck) CrewSite.pegs(ctx, cr);
+      // A building piece goes up as a plot of its own (CrewSite); the line
+      // gang's tile is outlined there too, so only a line piece gets the
+      // fill here, as a progress mark under the gang.
       const next = cr.pieces[cr.placed];
-      if (next && !cr.stalled) {
+      if (next && !cr.stalled && isLine(next)) {
         const x = next.col * TILE, y = next.row * TILE;
         const w = (next.w || 1) * TILE, h = (next.h || 1) * TILE;
         const frac = Math.max(0, Math.min(1, cr.t / (pieceWork(next) * cr.unit || 1)));
@@ -4238,6 +4671,13 @@ const ContractSystem = (() => {
   }
 
   return {
+    // The crew at work on the site underfoot, in the entity pass's rows
+    // (render_main_loop): crewBegin once a frame, then crewDrawUpTo(row).
+    crewBegin: (ctx, t) => CrewSite.begin(ctx, t),
+    crewDrawUpTo: (ctx, r) => CrewSite.drawUpTo(ctx, r),
+    // A crew still putting up the build underfoot: it lays protectors
+    // before their cables, so "not on a cable network" is not news then.
+    crewBuilding: () => { const j = currentJob(); return !!(j && j.crew && !j._wreck && j.crew.onGrid < j.crew.pieces.length); },
     isAway, isOpen, getActive, boardAvailable,
     startSearch, cancelSearch, isSearching, canSearch, searchStatus,
     awayStatus: () => (shownJob() || {}).awayStatus || null,

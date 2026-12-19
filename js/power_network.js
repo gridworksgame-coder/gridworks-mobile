@@ -1343,7 +1343,7 @@ const PowerNetwork = (() => {
     // Advisory, throttled the same way the overload one is: this is the single
     // most likely reason a player reports "I placed a bank and nothing
     // happened", and it costs them real money to not know.
-    if (_strandedProtectors > 0) {
+    if (_strandedProtectors > 0 && !(typeof ContractSystem !== 'undefined' && ContractSystem.crewBuilding && ContractSystem.crewBuilding())) {
       const _now = Date.now();
       if (!_lastStrandedToast || _now - _lastStrandedToast > 30000) {
         _lastStrandedToast = _now;
