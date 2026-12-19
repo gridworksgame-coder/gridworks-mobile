@@ -338,7 +338,7 @@ const ZoneLife = (() => {
   function _drawPersonArt(ctx, x, y, kind, dir, horiz, t, k, still, skin, wrapped, dist) {
     if (!PERSON_ART_ON || typeof document === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
     let outfit = PERSON_OUTFIT[kind] || 'civ';
-    if (wrapped && outfit === 'civ' && kind !== 'guide') outfit = 'coat';
+    if (wrapped && outfit === 'civ' && kind !== 'guide' && kind !== 'inmate') outfit = 'coat';
     const im = _pSheet(outfit); if (!im) return false;
     const side = horiz && dir !== 0, flip = (side || still === 3) && dir < 0;
     let f;
@@ -362,10 +362,11 @@ const ZoneLife = (() => {
     else if (kind === 'mover') body = ['#3a5a7a', '#5a6a3a', '#8a3a2a'][Math.floor(_hash(k, 3) * 3)];
     else if (kind === 'guide') body = ['#c83a32', '#2a8a8a', '#e0a020'][Math.floor(_hash(k, 3) * 3)];
     else if (kind === 'jogger') body = ['#e8e4dc', '#3a8a9a', '#d86a8a'][Math.floor(_hash(k, 3) * 3)];
+    else if (kind === 'inmate') body = '#ff7a1a';
     if (outfit === 'coat') body = COAT[Math.floor(_hash(k, 22) * COAT.length)];
     const hair = outfit === 'coat' ? SCARF[Math.floor(_hash(k, 25) * SCARF.length)] : HAIR[Math.floor(_hash(k, 6) * HAIR.length)];
     const pants = outfit === 'suit' || outfit === 'guard' ? '#1e2230' : outfit === 'worker' || outfit === 'welder' ? '#3a4a5a'
-      : outfit === 'postie' ? '#1e2a40' : outfit === 'chef' || outfit === 'vendor' ? '#3a3e4a' : PANTS[Math.floor(_hash(k, 27) * PANTS.length)];
+      : kind === 'inmate' ? '#e86a14' : outfit === 'postie' ? '#1e2a40' : outfit === 'chef' || outfit === 'vendor' ? '#3a3e4a' : PANTS[Math.floor(_hash(k, 27) * PANTS.length)];
     const accent = outfit === 'worker' ? (_hash(k, 4) < 0.7 ? '#f0c820' : '#f4f4f0') : outfit === 'suit' ? '#8a2a2a'
       : outfit === 'guard' ? '#1a2440' : outfit === 'vendor' ? '#c83a32' : outfit === 'chef' ? '#f4f2ec' : outfit === 'postie' ? '#1e3458'
       : outfit === 'coat' ? SCARF[Math.floor(_hash(k, 23) * SCARF.length)] : null;
@@ -449,7 +450,7 @@ const ZoneLife = (() => {
     // fallback while its sheet loads (or with image fills off).
     if (!_drawPersonArt(ctx, x, y - lift, kind, dir, horiz, t, k, still, skin, wrapped, dist)) {
     // legs (a scooter rider stands on one and kicks with the other)
-    const legC = kind === 'official' || kind === 'guard' ? '#1e2230' : kind === 'worker' || kind === 'welder' ? '#3a4a5a' : '#3a3e4a';
+    const legC = kind === 'inmate' ? '#e86a14' : kind === 'official' || kind === 'guard' ? '#1e2230' : kind === 'worker' || kind === 'welder' ? '#3a4a5a' : '#3a3e4a';
     ctx.fillStyle = legC;
     if (sit) {
       ctx.fillRect(x - 1.8, y - 3.8, 3.6, 1.6);
@@ -470,7 +471,8 @@ const ZoneLife = (() => {
     if (kind === 'mover') body = ['#3a5a7a', '#5a6a3a', '#8a3a2a'][Math.floor(_hash(k, 3) * 3)];
     if (kind === 'guide') body = ['#c83a32', '#2a8a8a', '#e0a020'][Math.floor(_hash(k, 3) * 3)];
     if (kind === 'jogger') body = ['#e8e4dc', '#3a8a9a', '#d86a8a'][Math.floor(_hash(k, 3) * 3)];
-    if (wrapped && kind !== 'official' && kind !== 'guide') body = COAT[Math.floor(_hash(k, 22) * COAT.length)];
+    if (kind === 'inmate') body = '#ff7a1a';                                  // jumpsuit, top and trousers
+    if (wrapped && kind !== 'official' && kind !== 'guide' && kind !== 'inmate') body = COAT[Math.floor(_hash(k, 22) * COAT.length)];
     const by = y - 8.3 - bob - lift + sit;
     // arms, swinging against the legs (or talking with their hands)
     let armL = -step * 0.7, armR = step * 0.7;
@@ -576,7 +578,7 @@ const ZoneLife = (() => {
 
     // Umbrellas up in the rain (not the cyclists, joggers or hard hats).
     if (_rain > 0.2 && _hash(k, 13) < (_snowing ? 0.08 : 0.3 + _rain * 0.55) &&
-        kind !== 'jogger' && kind !== 'worker' && kind !== 'welder' && kind !== 'guard' && kind !== 'scooter' && kind !== 'vendor') {
+        kind !== 'jogger' && kind !== 'worker' && kind !== 'welder' && kind !== 'guard' && kind !== 'scooter' && kind !== 'vendor' && kind !== 'inmate') {
       const ux = hx + face * 0.4, uy = hy - 3.4;
       ctx.fillStyle = '#3a3a3a'; ctx.fillRect(ux - 0.25, uy, 0.5, 5);
       ctx.fillStyle = UMBRELLA[Math.floor(_hash(k, 16) * UMBRELLA.length)];

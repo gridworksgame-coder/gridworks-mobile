@@ -144,7 +144,12 @@ const ConstructionSystem = (() => {
   // puts up (government_system.js placeGovBuilding).
   let _siteTypes = null;
   const siteTypes = () => _siteTypes || (_siteTypes = [T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL,
-    T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB]);
+    T.TOWNHALL, T.CIVICCENTER, T.COURTHOUSE, T.JAIL, T.EMS, T.HOSPITAL, T.UNIVERSITY, T.TRANSPORTHUB,
+    // the national government zone's buildings (government_system.js
+    // spawnNational); not Hyperion Station (T.NATIONALGRID), which
+    // national_project.js builds as part of Operation Hyperion, nor the
+    // company headquarters, raised under wraps for its unveiling
+    T.NATIONALGOV, T.FUSIONLAB, T.AIRPORT, T.MILITARYBASE, T.PRISON, T.LAUNCHCOMPLEX].filter(Boolean));
   const _siteName = (e) => e._isGov ? (EntityDefs[e.type]?.label || 'Civic building') : e.familyName || e.businessName || 'New building';
 
   // dt in game seconds.

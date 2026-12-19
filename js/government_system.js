@@ -656,13 +656,23 @@ const GovernmentSystem = (() => {
     // at the founding building and grows with each arrival; the plan's other
     // spots are held clear meanwhile (ZoneSystem's _heldNational).
     ZoneSystem.joinGovZone(e, ZoneSystem.NATIONAL_ZONE_LABEL);
+    // A crew builds it first, as every other building (construction_system.js);
+    // it takes power once it's finished. Hyperion Station is built by
+    // Operation Hyperion itself, and the headquarters goes up under wraps.
+    const _site = type !== T.NATIONALGRID && type !== T.COMPANYHQ && typeof ConstructionSystem !== 'undefined';
+    if (_site) ConstructionSystem.start(e);
     approvalRating = Math.min(100, approvalRating + 8);
     Economy.spend(-cfg.reward);
     if (cfg.silent) return e;
     try { SFX.researchReady?.(); } catch (_e) {}
     // Stays up until the building is actually on the grid (see tick).
+    const _building = _site && e._constructing;
     NotificationStack.push({
-      icon: cfg.icon, title: cfg.title, message: cfg.card,
+      icon: cfg.icon,
+      title: _building ? `${def.label}: construction begins` : cfg.title,
+      message: _building
+        ? `The ${def.label} is going up in the National Government Zone: about ${ConstructionSystem.formatSecs(ConstructionSystem.secondsLeft(e) * ConstructionSystem.UNPOWERED_SPEED)} with a powered site. Run power out to it now: the site builds faster on the grid, and it opens as soon as it's finished. Click to jump there`
+        : cfg.card,
       color: cfg.color, border: cfg.border, tag: `${type}-connect`, glow: true,
       onClick: () => { _jumpTo(e); SFX.click(); },
     });

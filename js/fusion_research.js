@@ -57,7 +57,7 @@ const FusionResearch = (() => {
   const _fx = (kind, extra) => { lastFx = { kind, at: performance.now() / 1000, ...extra }; };
 
   const hourLen = () => DayNight.secondsPerGameHour();
-  const lab = () => { for (const e of EntityRegistry.getByType(T.FUSIONLAB)) return e; return null; };
+  const lab = () => { for (const e of EntityRegistry.getByType(T.FUSIONLAB)) return e._constructing ? null : e; return null; };   // a building site isn't researching yet
   const mk5 = () => EntityRegistry.getByType(T.MK5RESEARCH).size > 0;
   // Half-hour slots count from elapsed 0 (midnight of day 1), 48 a day.
   const isShotSlot = slot => { const h = (slot % 48) / 2; return h >= 9 && h < 18; };

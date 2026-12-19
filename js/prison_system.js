@@ -601,11 +601,38 @@ const PrisonSystem = (() => {
     // Ground and car park
     R(0, 0, 250, 200, '#7d8a6a');
     R(6, 150, 238, 46, '#55585e');
-    for (let i = 0; i < 12; i++) ln(14 + i * 19, 156, 14 + i * 19, 172, 'rgba(240,240,230,0.7)', 0.8);
-    // patrol cars
-    for (const [cx, col] of [[33, '#f4f4f0'], [52, '#1c2230'], [128, '#f4f4f0']]) {
-      R(cx - 6, 158, 12, 13, col); R(cx - 4.5, 161, 9, 3.5, '#2c3a48'); R(cx - 4.5, 166, 9, 2.5, '#2c3a48');
-      if (col !== '#1c2230') { R(cx - 3, 163.5, 6, 1.6, '#1a1a1a'); const r = Math.sin(t * 12 + cx) > 0; if (on && breached) { glow(cx - 2, 164, 6, r ? '255,40,40' : '40,80,255', 0.8); } }
+    // A full car park: two rows of bays either side of an aisle, cars at the
+    // commercial lots' scale (1.5 x 0.7 m; 12.5 units a metre here). Staff
+    // and visitors come and go with the shifts; bays 3 and 14 are the patrol
+    // cars, light bars flashing in a breakout. (Pierce: the old three patrol
+    // cars were far too big and plain.)
+    const BW = 12.4, X0 = 8, NB = 19, shift = Math.floor((hr + 2) / 8), fill = !on ? 0.3 : hr >= 7 && hr < 19 ? 0.85 : 0.5;
+    const PAINT = ['#c83a32', '#2a5aa8', '#e8e6e0', '#24262c', '#7a8088', '#3a7a4a', '#d8a030', '#6a3a7a', '#a8b0b8'];
+    for (let i = 0; i <= NB; i++) { ln(X0 + i * BW, 152, X0 + i * BW, 171, 'rgba(240,240,230,0.7)', 0.7); ln(X0 + i * BW, 175, X0 + i * BW, 194, 'rgba(240,240,230,0.7)', 0.7); }
+    const carAt = (cx, y0, up, col, pol) => {
+      // body 9 x 19, nose toward the aisle (up = nose at the top)
+      R(cx - 4.2, y0 + 1.6, 9.4, 19, 'rgba(0,0,0,0.28)');                          // shadow
+      R(cx - 4.5, y0, 9, 19, col);
+      R(cx - 4.5, y0, 0.8, 19, 'rgba(255,255,255,0.18)'); R(cx + 3.7, y0, 0.8, 19, 'rgba(0,0,0,0.22)');
+      const fy = up ? y0 + 4 : y0 + 11.5, ry = up ? y0 + 13.2 : y0 + 2.8;
+      R(cx - 3.6, fy, 7.2, 3.5, '#26323e'); R(cx - 3.2, ry, 6.4, 2.4, '#26323e');   // windscreen, rear window
+      R(cx - 3.4, up ? y0 + 7.5 : y0 + 5.2, 6.8, 5.7, col);                         // roof
+      R(cx - 3.4, up ? y0 + 7.5 : y0 + 5.2, 6.8, 0.8, 'rgba(255,255,255,0.22)');
+      const ny = up ? y0 : y0 + 18.2, ty = up ? y0 + 18.2 : y0;
+      R(cx - 4, ny, 2, 0.8, '#fff6d8'); R(cx + 2, ny, 2, 0.8, '#fff6d8');           // headlamps
+      R(cx - 4, ty, 2, 0.8, '#b02020'); R(cx + 2, ty, 2, 0.8, '#b02020');           // tail lamps
+      if (pol) {
+        R(cx - 3, up ? y0 + 9.4 : y0 + 7.2, 6, 1.6, '#1a1a1a');
+        if (on && breached) { const r = Math.sin(t * 12 + cx) > 0; glow(cx - 1.6, y0 + 9.5, 6, r ? '255,40,40' : '40,80,255', 0.8); glow(cx + 1.6, y0 + 9.5, 6, r ? '40,80,255' : '255,40,40', 0.8); }
+        else { R(cx - 3, up ? y0 + 9.4 : y0 + 7.2, 3, 1.6, '#a02424'); R(cx, up ? y0 + 9.4 : y0 + 7.2, 3, 1.6, '#2440a0'); }
+      }
+    };
+    for (let row = 0; row < 2; row++) for (let i = 0; i < NB; i++) {
+      const n = row * NB + i, pol = n === 3 || n === 14 + NB;
+      const f = ((Math.sin(n * 12.9898 + (e.col || 0) * 4.1 + shift * 78.233) * 43758.5453) % 1 + 1) % 1;
+      if (!pol && f > fill) continue;
+      const col = pol ? (n % 2 ? '#1c2230' : '#f4f4f0') : PAINT[Math.floor(((f * 9.7) % 1) * PAINT.length)];
+      carAt(X0 + (i + 0.5) * BW, row ? 175 : 152, row === 1, col, pol);
     }
     // Exercise yard (fenced) with half-court
     R(150, 18, 92, 84, '#9a9488');
@@ -927,10 +954,17 @@ const PrisonSystem = (() => {
     if (L.patrol && (m.on || m.breached)) {
       const [x0, x1, y0, y1] = L.patrol, w = x1 - x0, h = y1 - y0, per = 2 * (w + h), d = ((t * (m.breached ? 4 : 2.2)) % per + per) % per;
       let x, y, deg;
-      if (d < w) { x = x0 + d; y = y0; deg = 90; } else if (d < w + h) { x = x1; y = y0 + d - w; deg = 0; } else if (d < 2 * w + h) { x = x1 - (d - w - h); y = y1; deg = 270; } else { x = x0; y = y1 - (d - 2 * w - h); deg = 180; }
-      _indCar(F, x, y, deg, 6, false);
-      if (night) _indGlowAt(F, x, y, 0.6, 1.2, '255,250,225', 0.35);
-      if (m.breached) { const r = Math.sin(t * 14) > 0; _indGlowAt(F, x, y, 1.4, 0.8, r ? '255,40,40' : '40,90,255', 0.8); }
+      if (d < w) { x = x0 + d; y = y0; deg = 0; } else if (d < w + h) { x = x1; y = y0 + d - w; deg = 90; } else if (d < 2 * w + h) { x = x1 - (d - w - h); y = y1; deg = 180; } else { x = x0; y = y1 - (d - 2 * w - h); deg = 270; }   // heading as _indCar: 0 = east, 90 = north
+      // the back run passes under the north cell block, which reaches the wall:
+      // the jeep fades out into it and out again instead of driving over its roof
+      const under = deg === 180 ? Math.max(0, Math.min(1, (4.8 - Math.abs(x - (x0 + x1) / 2)) / 1.2)) : 0;
+      if (under < 1) {
+        const ga = ctx.globalAlpha; ctx.globalAlpha = ga * (1 - under);
+        _indCar(F, x, y, deg, 6, false);
+        if (night) _indGlowAt(F, x, y, 0.6, 1.2, '255,250,225', 0.35);
+        if (m.breached) { const r = Math.sin(t * 14) > 0; _indGlowAt(F, x, y, 1.4, 0.8, r ? '255,40,40' : '40,90,255', 0.8); }
+        ctx.globalAlpha = ga;
+      }
     }
     // kitchen steam; the diesel sets smoke and glow while they carry the prison
     if (typeof _smokeColumn === 'function') {

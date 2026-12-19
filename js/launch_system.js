@@ -96,7 +96,7 @@ const LaunchSystem = (() => {
   function findSite() {
     let best = null;
     if (typeof EntityRegistry === 'undefined') return null;
-    for (const e of EntityRegistry.getByType(T.LAUNCHCOMPLEX)) return e;
+    for (const e of EntityRegistry.getByType(T.LAUNCHCOMPLEX)) return e._constructing ? null : e;   // no launches from a building site
     for (const e of EntityRegistry.getByType(T.INDUSTRIAL)) {
       if (e.commercialSubtype !== 'spaceport' || e._clientOwned) continue;
       if (!best || e.row < best.row || (e.row === best.row && e.col < best.col)) best = e;
