@@ -110,6 +110,13 @@ const PowerNetwork = (() => {
   // A Geothermal Well and the turbine bolted onto it are one plant: a line
   // run to either one carries the turbine's output.
   const isGeoPair       = (a, b) => a && b && ((a.type === T.GEOWELL && b.type === T.GEOTURBINE) || (a.type === T.GEOTURBINE && b.type === T.GEOWELL));
+  // A Surge Protector set against a pole, Power Tower or HV pylon is wired
+  // into it, as it is into a cable beside it. Its toast and info panel
+  // always said "touching a cable or pole", but only a cable tile joined it,
+  // so one bolted to a pole was flagged off the network (Pierce, 2026-12-20).
+  const _isProt         = (e) => e && (e.type === T.PROTECTOR || e.type === T.PROTECTOR2 || e.type === T.PROTECTOR3);
+  const _isRelay        = (e) => e && (e.type === T.POLE || e.type === T.POWERTOWER || (T.HVPYLON && e.type === T.HVPYLON));
+  const isProtTap       = (a, b) => (_isProt(a) && _isRelay(b)) || (_isRelay(a) && _isProt(b));
   // A surface pipe laid over a wire, or an underground pipe hosting one run
   // through it (input_manager tryPlace) — both conduct.
   const pipeOnWire      = (e) => e && (e.type === T.PIPE || e.type === T.UNDERGNDPIPE) && e._underWire;
@@ -1101,6 +1108,7 @@ const PowerNetwork = (() => {
                      || (isWind(entity) && isWind(n.entity))
                      || (isProperty(entity) && isProperty(n.entity))
                      || isGeoPair(entity, n.entity)
+                     || isProtTap(entity, n.entity)
                      // A Throttle Governor draws its control power from the
                      // generator it's bolted to, like a lamp tapping a wire.
                      || (isGovernedGen(entity) && n.entity && n.entity.type === T.GOVERNOR);
