@@ -1608,7 +1608,121 @@ const ContractSystem = (() => {
     };
   }
 
+  // ── Saves moved by the map-size migration ─────────────────────────
+  //
+  // A save from a smaller (or bigger) map is recentred onto this one by
+  // SaveSystem's _migrateMapSize, which moved every position in the file
+  // by the same offset. It used to move the contract data too, but a job
+  // site is never on the home map: it is always stamped at
+  // ContractSites.origin, whatever the map size. So the site's buildings,
+  // the crew's pieces and every recorded repeat build ended up a few hundred
+  // tiles off their site, outside the bounds the player (and a crew) may
+  // build in: in Pierce City the Pellworth crew "placed" piece after piece
+  // and nothing ever went up (Pierce, 2026-12-20). The migration leaves the
+  // contract alone now; this puts back saves it has already moved.
+  const _mapColKey = k => k === 'col' || k === 'c' || k === 'minC' || k === 'maxC' || k === 'c0' || /[a-z]Col$/.test(k);
+  const _mapRowKey = k => k === 'row' || k === 'r' || k === 'minR' || k === 'maxR' || k === 'r0' || /[a-z]Row$/.test(k);
+  // The migration's walk, run backwards (same keys, so only what it moved).
+  function _unshiftMap(o, dc, dr) {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { for (const v of o) if (v && typeof v === 'object') _unshiftMap(v, dc, dr); return; }
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      if (typeof v === 'number') {
+        if (_mapColKey(k)) o[k] = v - dc;
+        else if (_mapRowKey(k)) o[k] = v - dr;
+        else if (k === 'wx' || k === '_wx' || k === 'panX') o[k] = v - dc * TILE;
+        else if (k === 'wy' || k === '_wy' || k === 'panY') o[k] = v - dr * TILE;
+      } else if (v && typeof v === 'object') _unshiftMap(v, dc, dr);
+    }
+  }
+  // How far a saved job's site sits from where its definition stamps it,
+  // read off the client's own buildings: the offset most of them agree on.
+  function _savedSiteOffset(rec) {
+    const site = rec && rec.contract && ContractSites.getSite(rec.contract.siteId);
+    const ents = rec && rec.site && rec.site.entities;
+    if (!site || !Array.isArray(ents) || !site.prebuilt) return null;
+    const o = ContractSites.origin, votes = new Map();
+    const byType = new Map();
+    for (const e of ents) if (e && e._clientOwned) { let a = byType.get(e.type); if (!a) byType.set(e.type, a = []); a.push(e); }
+    let n = 0;
+    for (const p of site.prebuilt) {
+      if (p.type === T.GASSTATION) continue;
+      const cand = byType.get(p.type);
+      if (!cand) continue;
+      n++;
+      for (const e of cand) {
+        const key = (e.col - p.col - o.col) + ',' + (e.row - p.row - o.row);
+        votes.set(key, (votes.get(key) || 0) + 1);
+      }
+    }
+    let best = null, bv = 0;
+    for (const [k, v] of votes) if (v > bv) { bv = v; best = k; }
+    if (!best || bv < Math.max(3, n * 0.5)) return null;
+    const [dc, dr] = best.split(',').map(Number);
+    return { dc, dr };
+  }
+  // How much of a recorded build lies inside its site, moved back by (dc, dr).
+  function _buildInside(siteId, pieces, dc, dr) {
+    const site = ContractSites.getSite(siteId);
+    if (!site || !pieces.length) return 1;
+    const b = ContractSites.absoluteBounds(site);
+    let n = 0;
+    for (const p of pieces) {
+      const c = p.col - dc, r = p.row - dr;
+      if (c >= b.minC && r >= b.minR && c + (p.w || 1) - 1 <= b.maxC && r + (p.h || 1) - 1 <= b.maxR) n++;
+    }
+    return n / pieces.length;
+  }
+  function repairMapShift(d) {
+    const saved = Array.isArray(d.contracts) && d.contracts.length ? d.contracts : d.contract ? [d] : [];
+    let off = null;
+    for (const rec of saved) {
+      const o = _savedSiteOffset(rec);
+      if (!o || (!o.dc && !o.dr)) continue;
+      off = off || o;
+      _unshiftMap(rec.site.entities, o.dc, o.dr);
+      if (rec.crew && Array.isArray(rec.crew.pieces)) {
+        _unshiftMap(rec.crew.pieces, o.dc, o.dr);
+        // Nothing the crew "put up" off the site went in: drop the second
+        // tries and failures that left, and raise everything again on arrival.
+        rec.crew.pieces = rec.crew.pieces.filter(p => p && !p.again);
+        for (const p of rec.crew.pieces) delete p.failed;
+        rec.crew.placed = Math.min(rec.crew.placed || 0, rec.crew.pieces.length);
+        rec.crew.onGrid = 0;
+      }
+      console.log(`[contracts] ${rec.contract.siteId}: site moved back ${-o.dc}, ${-o.dr} (shifted by an old map-size migration)`);
+    }
+    const list = d.board && Array.isArray(d.board.builds) ? d.board.builds.filter(b => b && b[1] && Array.isArray(b[1].pieces) && b[1].pieces.length) : [];
+    // A build the player made is inside its site, give or take a piece at
+    // the edge, so one mostly outside has been moved.
+    const out = list.filter(b => _buildInside(b[0], b[1].pieces, 0, 0) < 0.5);
+    if (!out.length) return;
+    // No job to read the offset from: every build was moved by the same one,
+    // which can only be the migration's own for a map this world used to be
+    // (WORLD_SIZES `was`, or the oldest 624x374): take the one that puts the
+    // most of their pieces back inside their sites.
+    if (!off && typeof WORLD_SIZES !== 'undefined') {
+      const olds = [[624, 374]];
+      for (const k of Object.keys(WORLD_SIZES)) for (const w of WORLD_SIZES[k].was || []) olds.push(w);
+      let best = 0;
+      for (const [oc, or] of olds) {
+        const dc = Math.floor(COLS / 2) - Math.floor(oc / 2), dr = Math.floor(ROWS / 2) - Math.floor(or / 2);
+        let score = 0;
+        for (const b of out) score += _buildInside(b[0], b[1].pieces, dc, dr);
+        if (score > best) { best = score; off = { dc, dr }; }
+      }
+    }
+    let moved = 0;
+    for (const b of out) {
+      if (off && _buildInside(b[0], b[1].pieces, off.dc, off.dr) >= 0.8) { _unshiftMap(b[1].pieces, off.dc, off.dr); moved++; }
+      else { b[1].pieces = null; console.warn(`[contracts] repeat build for ${b[0]} lies off its site and was dropped`); }
+    }
+    if (moved) console.log(`[contracts] ${moved} repeat build${moved > 1 ? 's' : ''} moved back ${-off.dc}, ${-off.dr} onto their sites`);
+  }
+
   function loadState(d) {
+    if (d) try { repairMapShift(d); } catch (err) { console.warn('[contracts] map-shift repair failed', err); }
     discardForLoad();
     // The established-power latch belongs to the save being loaded. A save
     // that predates it (or none at all) must not inherit the last game's.

@@ -1731,7 +1731,10 @@ const SaveSystem = (() => {
     const rowKey = k => k === 'row' || k === 'r' || k === 'minR' || k === 'maxR' || k === 'r0' || /[a-z]Row$/.test(k);
     const pxX = k => k === 'wx' || k === '_wx' || k === 'panX';
     const pxY = k => k === 'wy' || k === '_wy' || k === 'panY';
-    const NOT_POSITIONS = new Set(['blueprints', 'achievements', 'achievementsMisc', 'compendium', 'tutorial', 'cityInfo', 'caughtFish']);
+    // A contract's job sites are always stamped at ContractSites.origin, on
+    // no particular map: moving them put a crew's site off its own bounds
+    // (ContractSystem repairMapShift puts back saves already moved).
+    const NOT_POSITIONS = new Set(['blueprints', 'achievements', 'achievementsMisc', 'compendium', 'tutorial', 'cityInfo', 'caughtFish', 'contract']);
     const walk = (o, xyPixels) => {
       if (Array.isArray(o)) { for (const v of o) if (v && typeof v === 'object') walk(v, xyPixels); return; }
       for (const k of Object.keys(o)) {
