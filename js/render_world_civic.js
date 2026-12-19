@@ -236,7 +236,6 @@ const RS_LAYOUT = {
   4: {"frame":32.0,"off":1.9,"ring":[0.0,0.3,7.5,1.33],"vessel":[0.0,0.3,4.358,2.76],"pylons":[[3.899,4.199,3.95],[-3.899,4.199,3.95],[-3.899,-3.599,3.95],[3.899,-3.599,3.95]],"win":[[-9.133,5.77,1.9,0.744,0.6],[-8.1,5.77,1.9,0.744,0.6],[-7.066,5.77,1.9,0.744,0.6]],"dome":[-8.1,7.875,4.1,1.3],"dish":[[-8.4,-8.1,2.32,1.4]],"tanks":[[4.8,-8.4,3.2],[6.6,-8.4,3.2]],"mast":[9.0,6.7,5.85],"lamp":[9.75,-9.62,3.15],"plate":[0.0,-11.499,0.25],"res":960},
   5: {"frame":40.0,"off":1.9,"ring":[0.0,0.3,9.9,1.33],"ring2":[0.0,0.3,7.95,1.33],"vessel":[0.0,0.3,4.959,3.24],"pylons":[[5.196,3.3,3.95],[0.0,6.3,3.95],[-5.196,3.3,3.95],[-5.196,-2.7,3.95],[-0.0,-5.7,3.95],[5.196,-2.7,3.95]],"coils":[[5.184,0.3,4.959],[3.665,3.965,4.959],[0.0,5.484,4.959],[-3.665,3.965,4.959],[-5.184,0.3,4.959],[-3.665,-3.365,4.959],[-0.0,-4.884,4.959],[3.665,-3.365,4.959]],"win":[[-11.633,8.02,1.9,0.816,0.6],[-10.499,8.02,1.9,0.816,0.6],[-9.366,8.02,1.9,0.816,0.6]],"dome":[-10.499,10.274,4.1,1.3],"dish":[[-10.799,-10.799,2.32,1.4]],"tanks":[[6.9,-11.099,3.2],[8.7,-11.099,3.2],[6.9,9.9,3.2],[8.7,9.9,3.2]],"mast":[11.399,8.2,6.75],"lamp":[12.449,-12.319,3.15],"plate":[0.0,-14.499,0.25],"res":1040},
   domeFrame: {"frame":3.6,"off":0.15},
-  orbFrame: {"frame":4.2,"off":0.0,"n":24},
 };
 const RS_K = 1 / 3;
 const _RS_ACC = { 1: '#b060ff', 2: '#d090ff', 3: '#e0a0ff', 4: '#ff60d0', 5: '#ffb43c' };
@@ -293,21 +292,90 @@ function _rsArc(x0, y0, x1, y1, t, seed, col, S, k = 1) {
   ctx.globalAlpha = ga;
   _rsGlowAt(x1, y1, 5 * S, col, 0.8 * k); _rsGlowAt(x0, y0, 3.5 * S, col, 0.6 * k);
 }
-// The copper orbit rings round the MK4/MK5 vessel: rendered at RS_ORB.n
-// steps through one symmetry period (the rings are alike, so the set
-// repeats every pi / count), crossfaded like the dome.
-function _rsOrbs(mk, a, ox, oy, vr) {
-  const OF = RS_LAYOUT.orbFrame; if (!OF) return false;
-  const n = OF.n, per = Math.PI / (mk - 1), f = (((a % per) + per) % per) / per * n;
-  const i = Math.floor(f) % n, j = (i + 1) % n, w = f - Math.floor(f);
-  const A = CoalWaterArt.get(`rs${mk}orb_${i}`), B = CoalWaterArt.get(`rs${mk}orb_${j}`);
-  if (!A && !B) return false;
-  const Fr = _cwFrame(OF, ox, oy, vr * RS_K, vr * RS_K);
-  if (!A || !B) { Fr.draw(A || B); return true; }
-  const ga = ctx.globalAlpha;
-  ctx.globalAlpha = ga * Math.min(1, 2 * (1 - w)); Fr.draw(A);
-  ctx.globalAlpha = ga * Math.min(1, 2 * w);       Fr.draw(B);
-  ctx.globalAlpha = ga; return true;
+// The copper rings round the MK4/MK5 vessel, drawn live as a gyroscope
+// (smooth at any frame rate; replaced the 24 crossfaded rs<N>orb_k frames).
+// Each ring sits on its own sphere about the vessel (radii in vessel radii,
+// apart by more than the tube so they never touch), its axis precessing
+// round the vertical at its own rate and direction while its tilt nods, and
+// it spins in its own plane (the galvanised clamps travel round it). Kept
+// within 70 deg of level so no ring cuts the pedestal or dips to the plinth.
+// The rings spool up and down with power (_RS_GYRO, per entity, not saved).
+// Every tube segment and clamp is depth-sorted, so the rings pass in front
+// of and behind each other, and the vessel and pedestal hide what is behind.
+const _RS_GYRO_RINGS = {
+  4: { r: 0.04,  rings: [[1.25, 0.42, 0.62, 1.9, 0.2], [1.17, -0.61, 0.95, -2.3, 2.3], [1.09, 0.83, 0.74, 2.7, 4.1]] },
+  5: { r: 0.032, rings: [[1.26, 0.38, 0.6, 1.7, 0.4], [1.19, -0.55, 0.98, -2.1, 1.9], [1.12, 0.74, 0.78, 2.5, 3.6], [1.06, -0.92, 1.05, -2.9, 5.2]] },
+};
+const _RS_GYRO = new WeakMap();
+const _rsGyroItems = [];
+function _rsGyro(e, mk, t, on, ox, oy, vr, MK, fine) {
+  const G = _RS_GYRO_RINGS[mk]; if (!G) return;
+  let st = _RS_GYRO.get(e);
+  if (!st) { st = { t, ph: (e.x || 0) * 7.3 + (e.y || 0) * 3.1, w: on ? 1 : 0 }; _RS_GYRO.set(e, st); }
+  const dt = Math.max(0, Math.min(0.1, t - st.t)); st.t = t;
+  st.w += ((on ? 1 : 0) - st.w) * Math.min(1, dt * 0.7);   // spin up / run down over a few seconds
+  st.ph += dt * st.w;
+  const ph = st.ph, U = vr * MK, TN = _CW_TAN;
+  // toward the camera (screen y is -(y + z tan)), and the sun up and to the left
+  const vn = Math.hypot(TN, 1), Vy = -TN / vn, Vz = 1 / vn;
+  const Lx = -0.45, Ly = -0.35, Lz = 0.82;
+  let Hx = Lx, Hy = Ly + Vy, Hz = Lz + Vz; { const h = Math.hypot(Hx, Hy, Hz); Hx /= h; Hy /= h; Hz /= h; }
+  const pedBot = (0.62 - RS_LAYOUT[mk].vessel[2]) / vr;   // plinth top, in vessel radii
+  // hidden behind the vessel (unit sphere) or its pedestal?
+  const hidden = (x, y, z) => {
+    const b = y * Vy + z * Vz, c = x * x + y * y + z * z - 1;
+    if (b < 0 && b * b - c > 0) return true;
+    if (y > 0 && Math.abs(x) < 0.31) { const zc = z + y / TN; if (zc > pedBot && zc < -0.7) return true; }
+    return false;
+  };
+  // shade a tube whose axis is (tx, ty, tz): diffuse on its face toward us, and a highlight
+  const shade = (tx, ty, tz) => {
+    const vt = ty * Vy + tz * Vz; let nx = -vt * tx, ny = Vy - vt * ty, nz = Vz - vt * tz;
+    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+    const dif = Math.max(0, nx * Lx + ny * Ly + nz * Lz);
+    const ht = Hx * tx + Hy * ty + Hz * tz, hs = Math.sqrt(Math.max(0, 1 - ht * ht));
+    return [dif, Math.pow(hs, 24)];
+  };
+  const items = _rsGyroItems; items.length = 0;
+  const N = fine ? 72 : 40, TAU = Math.PI * 2;
+  for (let k = 0; k < G.rings.length; k++) {
+    const [R, om, tilt, spin, p0] = G.rings[k];
+    const phi = p0 + ph * om, tau = tilt + 0.2 * Math.sin(ph * (0.31 + 0.07 * k) + p0), psi = p0 * 2 + ph * spin;
+    const cf = Math.cos(phi), sf = Math.sin(phi), ct = Math.cos(tau), stt = Math.sin(tau);
+    const at = (th) => { const c = Math.cos(th), s = Math.sin(th); return [c * cf - s * ct * sf, c * sf + s * ct * cf, s * stt, -s * cf - c * ct * sf, -s * sf + c * ct * cf, c * stt]; };
+    for (let i = 0; i < N; i++) {
+      const a0 = i / N * TAU, a1 = (i + 1) / N * TAU, m = at((a0 + a1) / 2);
+      const x = m[0] * R, y = m[1] * R, z = m[2] * R;
+      if (hidden(x, y, z)) continue;
+      const q0 = at(a0), q1 = at(a1);
+      items.push({ d: y * Vy + z * Vz, k: 0, x0: q0[0] * R, y0: q0[1] * R, z0: q0[2] * R, x1: q1[0] * R, y1: q1[1] * R, z1: q1[2] * R, s: shade(m[3], m[4], m[5]) });
+    }
+    if (fine) for (let j = 0; j < 8; j++) {   // clamp blocks, carried round by the spin
+      const th = psi + j * Math.PI / 4, m = at(th), x = m[0] * R, y = m[1] * R, z = m[2] * R;
+      if (hidden(x, y, z)) continue;
+      const h = 0.03;
+      items.push({ d: y * Vy + z * Vz + 0.001, k: 1, x0: x - m[3] * h, y0: y - m[4] * h, z0: z - m[5] * h, x1: x + m[3] * h, y1: y + m[4] * h, z1: z + m[5] * h, s: shade(m[3], m[4], m[5]) });
+    }
+  }
+  items.sort((p, q) => p.d - q.d);
+  const w = 2 * G.r * U, rich = fine && w > 2.2;
+  ctx.save(); ctx.lineCap = 'round';
+  const sx = (x) => ox + x * U, sy = (y, z) => oy - (y + z * TN) * U;
+  for (const it of items) {
+    const X0 = sx(it.x0), Y0 = sy(it.y0, it.z0), X1 = sx(it.x1), Y1 = sy(it.y1, it.z1);
+    const [dif, sp] = it.s, l = 0.32 + 0.68 * dif;
+    ctx.beginPath(); ctx.moveTo(X0, Y0); ctx.lineTo(X1, Y1);
+    if (it.k === 1) {   // galvanised clamp, a little proud of the tube
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = `rgb(${88 * l + 30 | 0},${94 * l + 32 | 0},${102 * l + 36 | 0})`; ctx.lineWidth = Math.max(1.2, w * 1.5); ctx.stroke();
+      ctx.lineCap = 'round'; continue;
+    }
+    if (rich) { ctx.strokeStyle = `rgb(${62 * l + 14 | 0},${34 * l + 8 | 0},${18 * l + 4 | 0})`; ctx.lineWidth = w; ctx.stroke(); }
+    ctx.strokeStyle = `rgb(${Math.min(255, 200 * l + 120 * sp) | 0},${Math.min(255, 118 * l + 110 * sp) | 0},${Math.min(255, 62 * l + 90 * sp) | 0})`;
+    ctx.lineWidth = Math.max(1, rich ? w * 0.62 : w); ctx.stroke();
+    if (rich && sp > 0.08) { ctx.globalAlpha = Math.min(1, sp); ctx.strokeStyle = '#ffe6c8'; ctx.lineWidth = w * 0.2; ctx.stroke(); ctx.globalAlpha = 1; }
+  }
+  ctx.restore();
 }
 function _rsArt(e, px, py, t, mk) {
   const L = RS_LAYOUT[mk], DF = RS_LAYOUT.domeFrame;
@@ -343,13 +411,7 @@ function _rsArt(e, px, py, t, mk) {
   const vessel = L.vessel ? (() => { const [vx, vy, vz, vr] = L.vessel, [ox, oy] = P(vx, vy, vz); return { vx, vy, vz, vr, ox, oy, rp: vr * MK }; })() : null;
   // MK4 / MK5: the copper orbit rings turning round the vessel
   if (vessel) {
-    const a = (on ? t * 0.7 : 0);
-    if (!_rsOrbs(mk, a, vessel.ox, vessel.oy, vessel.vr)) {
-      for (let k = 0; k < mk - 1; k++) {
-        const q = a + k * Math.PI / (mk - 1);
-        ctx.strokeStyle = on ? RSK.copper : '#6a4a30'; ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.ellipse(vessel.ox, vessel.oy, vessel.rp * 1.25, vessel.rp * 0.38, q, 0, TAU); ctx.stroke();
-      }
-    }
+    _rsGyro(e, mk, t, on, vessel.ox, vessel.oy, vessel.vr, MK, fine);
   }
   // the dome, its slit turning while it observes, and the progress ring round it
   {
