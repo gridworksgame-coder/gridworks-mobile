@@ -501,6 +501,10 @@ try {
   const _rs = parseFloat(localStorage.getItem(RENDER_SCALE_KEY));
   if (RENDER_SCALES.includes(_rs)) RENDER_SCALE_USER = _rs;
 } catch (_) {}
+// RENDER_SCALE_AUTO: Auto graphics' own cut (gfx_quality.js), its last step
+// once Low is still too slow; only while the Resolution setting is 100%, and
+// never saved.
+let RENDER_SCALE_AUTO = 1;
 let RENDER_SCALE = RENDER_SCALE_USER * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
 
 /* ── Static / animated sprite split ──────────────────────────────────
@@ -713,15 +717,23 @@ const RenderScale = {
     const n = RENDER_SCALES.includes(v) ? v : 1;
     if (n === RENDER_SCALE_USER) return RENDER_SCALE_USER;
     RENDER_SCALE_USER = n;
-    RENDER_SCALE = n * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
+    RENDER_SCALE = n * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1) * RENDER_SCALE_AUTO;
     try { localStorage.setItem(RENDER_SCALE_KEY, String(n)); } catch (_) {}
     resize();   // re-sizes the canvas + background caches and drops them
     if (typeof BuildingSpriteCache !== 'undefined') BuildingSpriteCache.clear();
     return RENDER_SCALE_USER;
   },
+  // Auto graphics' cut (see RENDER_SCALE_AUTO): 1 = none
+  setAuto(f) {
+    const n = f > 0 && f < 1 ? f : 1;
+    if (n === RENDER_SCALE_AUTO) return;
+    RENDER_SCALE_AUTO = n;
+    this._applyUi();
+  },
+  auto() { return RENDER_SCALE_AUTO; },
   // UI scale changed (camera.js UIScale): redraw at the new backing scale
   _applyUi() {
-    RENDER_SCALE = RENDER_SCALE_USER * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1);
+    RENDER_SCALE = RENDER_SCALE_USER * (typeof UI_SCALE !== 'undefined' ? UI_SCALE : 1) * RENDER_SCALE_AUTO;
     resize();
     if (typeof BuildingSpriteCache !== 'undefined') BuildingSpriteCache.clear();
   },

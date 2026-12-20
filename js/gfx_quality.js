@@ -204,17 +204,36 @@ const GfxQuality = (() => {
     _applyBlur();
   }
 
+  const LOAD_SETTLE = 5000, RES_AFTER_LOAD = 15000;
+  let _quietUntil = 0, _resHoldUntil = 0;
+  // The last 64 frame intervals, for a median that one hitch can't move.
+  const _dts = new Float32Array(64);
+  let _dtAt = 0;
+  function _medianDt() {
+    const n = Math.min(_dtAt, _dts.length);
+    if (n < 16) return emaSlow;
+    const a = Array.from(_dts.subarray(0, n)).sort((x, y) => x - y);
+    return a[n >> 1];
+  }
+
   // Called once per rAF from the game loop.
   function frame(now) {
+    // A city loading isn't counted, nor the catch-up work of the first
+    // seconds after (art and caches filling in): counted, a big city's load
+    // alone dropped auto to Low on a fast machine, for the 20 s it then took
+    // to climb back.
+    if (typeof LoadScreen !== 'undefined' && LoadScreen.isOn && LoadScreen.isOn()) { lastT = 0; _quietUntil = now + LOAD_SETTLE; _resHoldUntil = now + RES_AFTER_LOAD; return; }
+    if (now < _quietUntil) { lastT = 0; return; }
     if (lastT) {
       const dt = Math.min(250, now - lastT);   // a backgrounded tab's gap isn't a slow frame
       ema += (dt - ema) * 0.1;
       emaSlow += (dt - emaSlow) * 0.02;
+      _dts[_dtAt++ % _dts.length] = dt;
       PerfMonitor.record('Frame interval', dt);
     }
     lastT = now;
     if (now - _uiAt > 500) { _uiAt = now; _updateUi(); }
-    if (mode !== 'auto') return;
+    if (mode !== 'auto') { if (resIdx) _setRes(0, now); return; }
     // A deliberate frame cap isn't a slow machine: judge against the cap.
     const capMs = fpsCap ? 1000 / fpsCap : 0;
     const slowMs = Math.max(SLOW_MS, capMs * 1.25), fastMs = Math.max(FAST_MS, capMs * 1.1);
@@ -263,10 +282,75 @@ const GfxQuality = (() => {
     } else if (ema < fastMs) {
       slowSince = 0;
       if (!fastSince) fastSince = now;
-      else if (now - fastSince > FAST_HOLD && autoLevel < ceiling) { _stepTo(autoLevel + 1, now); fastSince = now; }
+      else if (now - fastSince > FAST_HOLD && autoLevel < ceiling && resIdx === 0) { _stepTo(autoLevel + 1, now); fastSince = now; }
     } else {
       slowSince = fastSince = 0;
     }
+    _autoRes(now, slowMs, fastMs);
+  }
+
+  // ── Auto resolution: Auto's last step, below Low ─────────────────
+  // On integrated graphics the GPU filling 1920x1080 is the bottleneck, and
+  // the quality levels can't help with that: they stop issuing draw calls,
+  // but what is left still covers every pixel (measured on Pierce City,
+  // zoomed out: Low and High within 1 ms of each other). A smaller drawing
+  // surface does (render_core.js, RENDER_SCALE). So once Auto is at Low and
+  // still slow for RES_SLOW_HOLD, it draws at the next resolution down; after
+  // RES_FAST_HOLD of smooth frames it tries one back up, and one that falls
+  // straight back stays down for RES_LOCK. A cut that didn't make the frames
+  // faster (the CPU or a browser frame cap was the limit, not the GPU) is
+  // undone and not tried again for a while. Each change re-bakes every cached
+  // bitmap (a hitch), so changes are at least RES_GAP apart. Only while the
+  // player's Resolution setting is 100% (their own choice stands), never
+  // saved: every session starts sharp. Quality doesn't climb back above Low
+  // until it's back at 100%.
+  const AUTO_RES = WEAK_GPU ? [1, 0.85, 0.75, 0.6] : [1, 0.85, 0.75];
+  const RES_SLOW_HOLD = 4000, RES_FAST_HOLD = 30000, RES_GAP = 10000, RES_BACK = 15000, RES_LOCK = 300000;
+  let resIdx = 0, resAt = -Infinity, resSlowSince = 0, resFastSince = 0, resUpAt = -Infinity, resLockUntil = 0;
+  let resTrial = null, resNoCut = [], resNoCutMs = RES_LOCK;
+  const _resOn = () => mode === 'auto' && typeof RenderScale !== 'undefined' && !!RenderScale.setAuto && RenderScale.user() === 1;
+  function _setRes(i, now) {
+    resIdx = i; resAt = now; resSlowSince = resFastSince = 0;
+    try { RenderScale.setAuto(AUTO_RES[i]); } catch (_e) {}
+    // the re-bake's slow frames aren't the new level's speed
+    slowSince = fastSince = 0; trial = null; lastT = 0;
+  }
+  function _autoRes(now, slowMs, fastMs) {
+    if (!_resOn()) { if (resIdx) _setRes(0, now); resTrial = null; return; }
+    // Judged once the re-bake has settled, in the same view (a different
+    // scene's frame rate says nothing about the cut: it just stands).
+    if (resTrial && _farFrom(resTrial.view)) resTrial = null;
+    if (resTrial && now - resTrial.at > RES_GAP) {
+      const tr = resTrial;
+      resTrial = null;
+      // On the median of the last 64 frames, before and after: a single
+      // hitch in either window (a save, a big building's first draw) mustn't
+      // decide it. Undone, the cut isn't tried again for 5 min, then 10, 20…
+      if (_medianDt() > tr.med * 0.9) {
+        resNoCut[tr.from] = now + resNoCutMs; resNoCutMs *= 2;
+        _setRes(tr.from, now); return;
+      }
+    }
+    // Not in a big city's first 15 s either: its catch-up work slows frames
+    // for longer than LOAD_SETTLE, and a cut judged against those (Pierce
+    // City demo, the browser's 30 fps cap) looked like a win and stayed.
+    if (now - resAt < RES_GAP || now < _resHoldUntil) { resSlowSince = resFastSince = 0; return; }
+    // On the median, not the average: a run of hitches isn't a slow GPU.
+    const med = _medianDt();
+    if (autoLevel === 0 && med > slowMs && resIdx < AUTO_RES.length - 1 && !(now < resNoCut[resIdx])) {
+      resFastSince = 0;
+      if (!resSlowSince) resSlowSince = now;
+      else if (now - resSlowSince > RES_SLOW_HOLD) {
+        if (now - resUpAt < RES_BACK) resLockUntil = now + RES_LOCK;   // climbed and fell straight back
+        const from = resIdx;
+        _setRes(resIdx + 1, now);
+        resTrial = { from, med, at: now, view: _viewNow() };
+      }
+    } else if (resIdx > 0 && med < fastMs && now > resLockUntil) {
+      resSlowSince = 0;
+      if (!resFastSince) resFastSince = now;
+      else if (now - resFastSince > RES_FAST_HOLD) { resUpAt = now; _setRes(resIdx - 1, now); }
+    } else resSlowSince = resFastSince = 0;
   }
 
   // Twice a second: the FPS readout, and the Auto button in Options naming
@@ -284,7 +368,7 @@ const GfxQuality = (() => {
       _fpsEl.textContent = `${Math.round(1000 / emaSlow)} FPS`;
     } else if (_fpsEl) _fpsEl.style.display = 'none';
     const autoBtn = document.querySelector('#opt-gfx-seg button[data-gfx="auto"]');
-    if (autoBtn) autoBtn.textContent = mode === 'auto' ? `Auto · ${LEVEL_NAMES[level()]}` : 'Auto';
+    if (autoBtn) autoBtn.textContent = mode === 'auto' ? `Auto · ${LEVEL_NAMES[level()]}` + (resIdx ? ` · ${Math.round(AUTO_RES[resIdx] * 100)}%` : '') : 'Auto';
   }
 
   function _applyBrightness() {
@@ -296,7 +380,7 @@ const GfxQuality = (() => {
     if (!MODES.includes(m)) return;
     mode = m;
     try { localStorage.setItem(KEY, m); } catch (_) {}
-    if (m === 'auto') { autoLevel = AUTO_MAX; ceiling = AUTO_MAX; slowSince = fastSince = belowSince = 0; trial = null; lastProbeAt = -Infinity; probeWait = PROBE_AGAIN; ceilingView = probeView = null; }
+    if (m === 'auto') { resNoCut = []; resNoCutMs = RES_LOCK; resTrial = null; autoLevel = AUTO_MAX; ceiling = AUTO_MAX; slowSince = fastSince = belowSince = 0; trial = null; lastProbeAt = -Infinity; probeWait = PROBE_AGAIN; ceilingView = probeView = null; }
     _applyBlur();
   }
 

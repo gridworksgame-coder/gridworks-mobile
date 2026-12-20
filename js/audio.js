@@ -211,6 +211,17 @@ function seamlessLoopBuffer(ctx, raw, xfade, trimHead = false, align = false, pe
   }
   return out;
 }
+// Loops are built one at a time, each in an idle slot of its own: loading a
+// big city starts every machine bed in it at once, and their loops, all
+// decoded together, were built back to back in one task (1 s of a Pierce
+// City load).
+let _loopChain = Promise.resolve();
+const _loopIdle = () => new Promise(r => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 500 }) : setTimeout(r, 0)));
+function _loopTurn() {
+  const turn = _loopChain.then(_loopIdle);
+  _loopChain = turn.catch(() => {});
+  return turn;
+}
 
 // ── Element looper ──────────────────────────────────────────────────
 // Fallback for when a sample can't be fetched and decoded — most often the
@@ -282,7 +293,7 @@ function _bedBuffer(ctx, src, xfade) {
     p = fetch(src)
       .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(b => ctx.decodeAudioData(b))
-      .then(raw => seamlessLoopBuffer(ctx, raw, xfade, true))
+      .then(raw => _loopTurn().then(() => seamlessLoopBuffer(ctx, raw, xfade, true)))
       .catch(() => null);
     _bedBuffers.set(src, p);
   }
@@ -384,7 +395,7 @@ function makeSeamlessLoopAudio({ src, xfade = 1.5, sources, level, radius = 40, 
     fetch(src)
       .then(r => r.arrayBuffer())
       .then(b => ctx.decodeAudioData(b))
-      .then(raw => { buffer = seamlessLoopBuffer(ctx, raw, xfade, true, align, period); loading = false; })
+      .then(raw => _loopTurn().then(() => { buffer = seamlessLoopBuffer(ctx, raw, xfade, true, align, period); loading = false; }))
       .catch(() => { unusable = true; loading = false; });
   }
 
@@ -1374,7 +1385,7 @@ const FireAudio = (() => {
     fetch(SRC)
       .then(r => r.arrayBuffer())
       .then(b => ctx.decodeAudioData(b))
-      .then(raw => { buffer = seamlessLoopBuffer(ctx, raw, XFADE); loading = false; })
+      .then(raw => _loopTurn().then(() => { buffer = seamlessLoopBuffer(ctx, raw, XFADE); loading = false; }))
       .catch(() => { unusable = true; loading = false; });
   }
 

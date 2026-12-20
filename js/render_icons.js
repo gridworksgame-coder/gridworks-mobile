@@ -1848,7 +1848,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     // Rebuild them in idle time, then repaint every icon already on screen
     idle(function again(deadline) {
       if (_inEntrance()) { _later(again); return; }
-      while (queue.length && deadline.timeRemaining() > 6) { const t = queue.shift(); if (!cache.has(t)) { thumb(t); built++; } }
+      while (queue.length && deadline.timeRemaining() > 6) { const t = queue.shift(); if (!cache.has(t)) { thumb(t); built++; } _drawn(t); }
       if (queue.length) { idle(again); return; }
       _store().catch(() => {});
       _repaint();
@@ -1951,7 +1951,9 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
       Camera.zoom = 1;
       ctx.translate((S - w * k) / 2, (S - h * k) / 2);
       ctx.scale(k, k);
-      renderEntityAt(e, 0, 0, 12.5);
+      const CS = typeof ContactShadow !== 'undefined' && ContactShadow.look && ContactShadow.without ? ContactShadow : null;
+      if (CS) CS.without(() => renderEntityAt(e, 0, 0, 12.5)); else renderEntityAt(e, 0, 0, 12.5);
+      if (CS && !CS.skips(e.type)) _thumbShadow(cv, S, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k, k, CS.look());
     } catch (err) {
       return null;
     } finally {
@@ -1959,6 +1961,34 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
       DayNight.hour = savedHour; DayNight.darkness = savedDark; Camera.zoom = savedZoom;
     }
     return true;
+  }
+  // The ground shadow (ContactShadow, render_main_loop.js) under a thumbnail,
+  // made from the thumbnail's own drawing: what it painted within a tile of
+  // the footprint, flattened black, moved down and right, blurred, laid
+  // underneath at the shadow's daylight strength. ContactShadow baked it from
+  // a second render of the building on the CPU: well over half of every
+  // thumbnail's cost (5 of 8.7 s building them all on Pierce City).
+  let _shCv = null;
+  function _thumbShadow(cv, S, fx, fy, fw, fh, k, L) {
+    if (!_shCv) _shCv = document.createElement('canvas');
+    _shCv.width = _shCv.height = S;
+    const t = _shCv.getContext('2d', { willReadFrequently: true });
+    const o = L.overhang * k;
+    t.save();
+    t.beginPath(); t.rect(fx - o, fy - o, fw + 2 * o, fh + 2 * o); t.clip();
+    t.drawImage(cv, 0, 0);
+    t.restore();
+    t.globalCompositeOperation = 'source-in';
+    t.fillStyle = '#000'; t.fillRect(0, 0, S, S);
+    t.globalCompositeOperation = 'source-over';
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'destination-over';
+    g.globalAlpha = L.alpha;
+    try { g.filter = `blur(${(L.blur * k).toFixed(2)}px)`; } catch (_e) {}
+    g.drawImage(_shCv, L.drop * k, L.drop * k);
+    g.restore();
   }
     // Blank or near-blank result → fall back to the hand-drawn icon.
     // A canvas that can't be read back (the game opened from its folder,
@@ -1996,8 +2026,37 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     return cache.get(type);
   }
 
+  // ── Never built on the spot ──
+  // An icon whose thumbnail isn't built yet draws the hand-drawn one for now;
+  // the thumbnail is built in idle time (pump below), one on screen first,
+  // and the icon drawn again once it is. Built on the spot, as they were,
+  // the build bar drew all ~160 of its tool icons in the middle of loading
+  // a save (Progression.loadState rebuilds it): 20-90 s on Pierce City in
+  // the browser pane, each thumbnail a full sprite render plus a read-back,
+  // the first of a building often seconds while its sprites decode. The
+  // ones kept from the page before (_restore) arrive right after the load.
+  const _pend = new Map();                // type -> Map(canvas -> draw it again)
+  function _want(type, cv, redraw) {
+    if (cv) cv.__gwIcon = type;           // a canvas reused for another type isn't drawn over later
+    if (SKIP.has(type)) return null;
+    if (cache.has(type)) return cache.get(type);
+    let m = _pend.get(type);
+    if (!m) _pend.set(type, m = new Map());
+    if (cv) m.set(cv, redraw);
+    if (!queue.includes(type)) queue.push(type);
+    _kick();
+    return undefined;
+  }
+  // Built or restored: draw the canvases that were waiting for it.
+  function _drawn(type) {
+    const m = _pend.get(type);
+    if (!m || !cache.has(type)) return;
+    _pend.delete(type);
+    for (const [cv, redraw] of m) if (cv.__gwIcon === type) { try { redraw(); } catch (_e) {} }
+  }
+
   RenderSystem.renderIcon = function (canvas, type) {
-    const th = thumb(type);
+    const th = _want(type, canvas, () => RenderSystem.renderIcon(canvas, type));
     if (!th) return legacy.call(this, canvas, type);
     const c = canvas.getContext('2d');
     c.clearRect(0, 0, canvas.width, canvas.height);
@@ -2010,7 +2069,11 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   // get scaled up; thumbnails come down from their cached resolution instead.
   RenderSystem.drawIconInto = function (c2d, type, size) {
     c2d.clearRect(0, 0, size, size);
-    const th = thumb(type);
+    const th = _want(type, c2d.canvas, () => {
+      RenderSystem.drawIconInto(c2d, type, size);
+      // the research panel marks a tile whose icon came out blank (inspection_panel.js)
+      if (cache.get(type) && c2d.canvas.parentElement) c2d.canvas.parentElement.classList.remove('no-icon');
+    });
     if (th) {
       c2d.imageSmoothingEnabled = true; c2d.imageSmoothingQuality = 'high';
       c2d.drawImage(th, 0, 0, size, size);
@@ -2024,6 +2087,9 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
 
   // Sprites can change at runtime (dev reloads, footprint migrations)
   RenderSystem.clearIconCache = () => { cache.clear(); _forget(); };
+  // Test hook (perf/perf_harness.js): build one thumbnail now, as the idle
+  // pump would, and draw what was waiting for it.
+  RenderSystem.buildIconNow = (type) => { cache.delete(type); thumb(type); _drawn(type); return cache.get(type); };
 
   // ── Carried over the reload into a game ──
   // Starting or loading a game reloads the page, which used to throw every
@@ -2062,6 +2128,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
       if (cache.has(type)) return;
       const img = blob ? await createImageBitmap(blob) : null;
       if (!cache.has(type)) { cache.set(type, img); blobs.set(type, blob); }
+      _drawn(type);
     }));
   }
   // Kept a batch at a time, so a player who leaves the menu early still
@@ -2089,7 +2156,10 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   // Each thumbnail costs a full sprite render (~30ms for the big ones), so
   // build them in idle time after load instead of stalling the first time a
   // hotbar category opens: those not carried over from the page before.
-  const idle = window.requestIdleCallback || (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 50));
+  // Where there is no requestIdleCallback (iOS Safari), a timer with a real
+  // 8 ms budget: one that always said 8 ms left built every queued thumbnail
+  // in one go, seconds of frozen screen right after a city loads.
+  const idle = window.requestIdleCallback || (fn => setTimeout(() => { const t0 = performance.now(); fn({ timeRemaining: () => Math.max(0, 8 - (performance.now() - t0)) }); }, 50));
   const queue = Object.values(T).filter(v => EntityDefs[v] && !SKIP.has(v));
   // None at all while the studio card and the menu's entrance play, and for
   // ENTRANCE_QUIET ms after the wordmark starts slamming in: measured in
@@ -2105,13 +2175,44 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     return performance.now() - _titleAt < ENTRANCE_QUIET;
   };
   const _later = fn => setTimeout(() => idle(fn), 250);
+  // Nor while a city is loading (the frames under the load screen are its).
+  const _loading = () => typeof LoadScreen !== 'undefined' && !!LoadScreen.isOn && LoadScreen.isOn();
+  // A canvas on screen waiting for its icon (the build bar, a category just
+  // opened): its type to the front of the queue, and true.
+  function _onScreenFirst() {
+    for (const [type, m] of _pend) {
+      if (cache.has(type)) { _drawn(type); continue; }
+      for (const cv of m.keys()) {
+        if (cv.__gwIcon !== type || !cv.isConnected || !cv.getClientRects().length) continue;
+        const i = queue.indexOf(type);
+        if (i !== 0) { if (i > 0) queue.splice(i, 1); queue.unshift(type); }
+        return true;
+      }
+    }
+    return false;
+  }
+  let _pumpOn = false;
   const pump = deadline => {
-    if (_inEntrance()) { _later(pump); return; }
-    while (queue.length && deadline.timeRemaining() > 6) { const type = queue.shift(); if (!cache.has(type)) { thumb(type); built++; } }
+    if (_inEntrance() || _loading()) { _later(pump); return; }
+    // One a pass whatever the time left for an icon on screen still showing
+    // its stand-in; the rest only in real idle time, since a build holds the
+    // page for 30-300 ms.
+    let first = _onScreenFirst();
+    while (queue.length && (first || deadline.timeRemaining() > 6)) { first = false; const type = queue.shift(); if (!cache.has(type)) { thumb(type); built++; } _drawn(type); }
     if (!queue.length || built - stored >= 25) _store().catch(() => {});
-    if (queue.length) idle(pump);
+    // An icon waiting on screen comes round every 300 ms even when the game
+    // leaves no idle time at all.
+    if (queue.length) idle(pump, _pend.size ? { timeout: 300 } : undefined);
+    else _pumpOn = false;
   };
-  window.addEventListener('load', () => {
-    _restore().catch(() => {}).then(() => setTimeout(() => idle(pump), 1500));
-  });
+  // Taken up straight away, not at the page's load event: that waits for
+  // every image, and a save loading from the boot ran (and built every
+  // icon itself) long before it.
+  const _restored = _restore().catch(() => {});
+  function _kick() {
+    if (_pumpOn) return;
+    _pumpOn = true;
+    _restored.then(() => idle(pump));
+  }
+  window.addEventListener('load', () => setTimeout(_kick, 1500));
 })();

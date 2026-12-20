@@ -292,15 +292,26 @@ const BuildingSpriteCache = (() => {
   // loading draws short, so each kind is measured again a few times over its
   // first half-minute and keeps the largest reach (a bitmap baked with a
   // smaller margin is then rebaked: see draw()).
-  const _meas = new Map(), _MEAS_B = 16, _MEAS_S = 0.125;
-  let _measCv = null;
+  // Each is a draw and a read-back, 5-60 ms in a big city's first seconds,
+  // and a big city has a few hundred kinds: all at once they held its first
+  // frames for seconds (5.6 s of a Pierce City load in the browser pane). So
+  // a frame measures until it has spent MEAS_MS (more under the load screen,
+  // where frames aren't play) and the rest wait for the next; one not
+  // measured yet uses the hand-set reach. A kind whose draw found every
+  // sprite in (ArtLoad.collect) is looked at once more, at 12 s, rather than
+  // three more times.
+  const _meas = new Map(), _MEAS_B = 16, _MEAS_S = 0.125, MEAS_MS = 4, MEAS_LOAD_MS = 40;
+  let _measCv = null, _measSpent = 0, _measReset = false;
   function _measured(e) {
     if (!eligible(e.type)) return null;
     const w = e.width || 1, h = e.height || 1;
     const ck = e.type + '|' + (e.commercialSubtype || '') + '|' + (e.commercialSubtype === 'factory' ? e.businessName || '' : '') + '|' + w + 'x' + h + '|' + ((e._rotation || e.rotation || 0) & 3);
     const rec = _meas.get(ck), now = performance.now();
     if (rec && (rec.tries >= 4 || now < rec.next)) return rec.v;
-    let v = null;
+    const loading = typeof LoadScreen !== 'undefined' && LoadScreen.isOn && LoadScreen.isOn();
+    if (_measSpent > (loading ? MEAS_LOAD_MS : MEAS_MS)) return rec ? rec.v : null;
+    if (!_measReset) { _measReset = true; requestAnimationFrame(() => { _measSpent = 0; _measReset = false; }); }
+    let v = null, waiting = null;
     const B = _MEAS_B * TILE, s = _MEAS_S, cw = Math.ceil((w * TILE + 2 * B) * s), chh = Math.ceil((h * TILE + 2 * B) * s);
     if (!_measCv) _measCv = document.createElement('canvas');
     _measCv.width = cw; _measCv.height = chh;
@@ -308,7 +319,15 @@ const BuildingSpriteCache = (() => {
     const x = (e.col || 0) * TILE, y = (e.row || 0) * TILE;
     g.setTransform(s, 0, 0, s, (B - x) * s, (B - y) * s);
     ctx = g;
-    try { SplitPhase.run('static', () => renderEntityAt(e, x, y, 0)); } catch (_err) { v = undefined; } finally { ctx = main; }
+    // Drawn without its ground shadow (ContactShadow), which baked a CPU
+    // copy of itself for every kind measured, half the cost: its reach is
+    // known (the picture within a tile of the footprint, moved DROP down and
+    // right and blurred), so it is added below.
+    try {
+      const draw = () => SplitPhase.run('static', () => renderEntityAt(e, x, y, 0));
+      const plain = () => (typeof ContactShadow !== 'undefined' && ContactShadow.without ? ContactShadow.without(draw) : draw());
+      if (typeof ArtLoad !== 'undefined' && ArtLoad.collect) waiting = ArtLoad.collect(plain); else plain();
+    } catch (_err) { v = undefined; } finally { ctx = main; }
     if (v === null) {
       const a = g.getImageData(0, 0, cw, chh).data;
       let x0 = cw, x1 = -1, y0 = chh, y1 = -1;
@@ -317,14 +336,20 @@ const BuildingSpriteCache = (() => {
       }
       if (x1 >= 0) {
         const tp = TILE * s, b = B * s, up = q => Math.max(0, Math.ceil(q + 0.3));
-        v = { l: up((b - x0) / tp), r: up((x1 + 1 - b - w * TILE * s) / tp), t: up((b - y0) / tp), b: up((y1 + 1 - b - h * TILE * s) / tp) };
+        const rr = (x1 + 1 - b - w * TILE * s) / tp, rb = (y1 + 1 - b - h * TILE * s) / tp;
+        const sh = (ContactShadow.reach ? ContactShadow.reach() : 0) / TILE;   // the shadow: past the picture right and down
+        const shR = typeof ContactShadow !== 'undefined' && !ContactShadow.skips?.(e.type) ? sh : -Infinity;
+        v = { l: up((b - x0) / tp), r: up(Math.max(rr, Math.min(rr, 1) + shR)), t: up((b - y0) / tp), b: up(Math.max(rb, Math.min(rb, 1) + shR)) };
       }
     }
-    const old = rec && rec.v, tries = rec ? rec.tries + 1 : 1;
+    let tries = rec ? rec.tries + 1 : 1;
+    if (waiting && !waiting.length && tries < 3) tries = 3;   // every sprite was in: once more at 12 s
+    const old = rec && rec.v;
     if (old && v) v = (v.l > old.l || v.r > old.r || v.t > old.t || v.b > old.b)
       ? { l: Math.max(v.l, old.l), r: Math.max(v.r, old.r), t: Math.max(v.t, old.t), b: Math.max(v.b, old.b) } : old;
     else v = v || old || null;
     _meas.set(ck, { v, tries, next: now + [1000, 4000, 12000, 30000][tries - 1] });
+    _measSpent += performance.now() - now;
     return v;
   }
   const _marginOf = (e) => { const v = _measured(e); return Math.max(_margin(e.type), _artMargin(e), v ? Math.max(v.l, v.r, v.t, v.b) : 0); };
@@ -1661,7 +1686,18 @@ const ContactShadow = (() => {
   // the plant itself.
   function busy() { return baking || suspended; }
 
-  return { draw, without, busy, clear() { scratch = null; scratchCx = null; } };
+  return {
+    draw, without, busy, clear() { scratch = null; scratchCx = null; },
+    // How far (world px) the shadow paints past the picture it is cast by,
+    // right and down: the drop and the blur (two deviations: past that it
+    // is under the read-back's alpha floor). For BuildingSpriteCache's
+    // measuring, which draws without it.
+    reach: () => DROP + BLUR * 2,
+    skips: (type) => SKIP.has(type),
+    // Its look, for an icon thumbnail that makes it from its own drawing
+    // (render_icons.js) instead of baking it from a second render.
+    look: () => ({ drop: DROP, blur: BLUR, alpha: ALPHA, overhang: OVERHANG }),
+  };
 })();
 
 // Main render entry point called each frame

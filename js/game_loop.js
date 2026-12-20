@@ -617,6 +617,11 @@ const GameLoop = (() => {
   let scaledAnimT = 0;
   let lastFrameTime = 0;
   let _fpsSmoothed = 60;
+  // Smoothed frame interval less the tick work done in it, for spreading a
+  // tick's parts (see the logic tick below). Without the tick's own time:
+  // counted in, slow frames made it hand each frame more parts, which made
+  // the frames slower still.
+  let _frameIvMs = 16.7, _lastTickMs = 0;
   let _fpsLastUpdate = 0;
   let _lastWorldRenderT = 0;
 
@@ -848,6 +853,7 @@ const GameLoop = (() => {
     // animation by its real length, up to 0.25s.
     const _apocLive = typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.hasEnded() && !ApocalypseSystem.isHeld();
     const frameDt = lastFrameTime ? Math.min(_apocLive ? 0.25 : 0.05, (now - lastFrameTime) / 1000) : 0;
+    if (frameDt > 0) _frameIvMs += (Math.max(4, frameDt * 1000 - _lastTickMs) - _frameIvMs) * 0.15;
     lastFrameTime = now;
     // ...and during the apocalypse, which freezes the sim but not the
     // picture: without this every spark and chunk of debris froze in mid-air
@@ -992,19 +998,30 @@ const GameLoop = (() => {
     }
 
     // Logic tick (10 Hz) — single tick per interval, timeScale applied per-system.
-    // A part of it per frame (see _tickStart): the part left over from the
-    // tick under way, or — when the next one is due — the first part of that.
-    // At 30fps and up a tick is finished well before the next is due; on a
-    // slower machine whatever is left is finished in the frame the next one
-    // starts in, so the sim never runs behind the clock.
+    // Its parts (see _tickStart) spread evenly over the frames before the
+    // next tick is due: one a frame at 60 fps, two or three at 30. It used
+    // to be one a frame whatever the frame rate, so below ~36 fps the rest
+    // of each tick piled into the frame the next one started in: a long
+    // frame ten times a second on exactly the machines that could least
+    // afford it. Whatever is left when the next tick is due is still
+    // finished first, so the sim never runs behind the clock.
     {
       let _tickMs = 0;
-      if (_tk) _tickMs += _tickRunPart();
+      if (_tk) {
+        const left = _TICK_PARTS.length - _tk.part;
+        const framesLeft = Math.max(1, Math.round((lastTick + TICK_RATE - now) / Math.max(4, _frameIvMs)));
+        for (let n = Math.ceil(left / framesLeft); _tk && n > 0; n--) _tickMs += _tickRunPart();
+      }
       if (now - lastTick >= TICK_RATE) {
         while (_tk) _tickMs += _tickRunPart();
         if (_tickStart()) _tickMs += _tickRunPart();
-        lastTick = now;
+        // On the 100 ms grid, not at this frame's time: rounding each tick
+        // up to the next frame ran the game clock ~6% slow at 60 fps and
+        // ~25% slow at 30. More than two ticks behind (a stall, the window
+        // away): start again from now rather than rush to catch up.
+        lastTick = now - lastTick > TICK_RATE * 2 ? now : lastTick + TICK_RATE;
       }
+      _lastTickMs = _tickMs;
       if (_tickMs > 200) console.warn('[TICK OVERRUN]', _tickMs.toFixed(1), 'ms: timeScale:', DevMode.timeScale);
     }
 
