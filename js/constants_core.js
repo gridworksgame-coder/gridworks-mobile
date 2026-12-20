@@ -182,7 +182,7 @@ const T = {
   SCRUBBER:        'scrubber',        // Scrubber upgrade — fitted from a Coal/Fuel Generator or Refinery panel. Unlocks via Research Station MK2 + carbon tax paid.
   MONITOR:    'monitor',     // Monitoring Station — unlocks GRID panel when powered
   MONITOR2:   'monitor2',    // Monitoring Station MK2 — 4x4 grid operations centre: Network Breakdown and the storage readout
-  ENGOFFICE:  'engoffice',   // Engineering Office — 10x8, once 3 Nuclear Reactors have run at once: sells the Engineering Audit (advisor.js)
+  ENGOFFICE:  'engoffice',   // Engineering Office — 10x8, with MK4, once 3 Nuclear Reactors (Advanced count) have run at once: sells the Engineering Audit (advisor.js)
   SOLAR2:     'solar2',      // Solar Panel MK2 — 20 kW peak, higher upkeep
   SOLAR3:     'solar3',      // Solar Array — 6×4 sun-tracking array with a molten-salt night buffer. Unlocks via MK4 Research.
   WIND:       'wind',        // Wind Turbine — variable output, day+night

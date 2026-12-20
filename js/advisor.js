@@ -10,8 +10,8 @@
    what is wrong, why it matters, and numbered steps to put it right, with
    the tile coordinates to go to. Clicking a coordinate jumps there.
 
-   Sold by the Engineering Office (T.ENGOFFICE, unlocked once 3 Nuclear
-   Reactors have run at once): the audit button only shows while one stands, and an audit
+   Sold by the Engineering Office (T.ENGOFFICE, unlocked with MK4 once 3 Nuclear
+   Reactors, Advanced included, have run at once): the audit button only shows while one stands, and an audit
    can only be commissioned while it has power. Each audit costs AUDIT_FEE,
    takes between ten minutes and an hour and a half of game time depending on how
    much there is to find, and is a snapshot: it does not pick up new

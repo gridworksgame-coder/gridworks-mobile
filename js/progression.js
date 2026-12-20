@@ -47,7 +47,8 @@ const PUMPJACK2_FUEL_BURNED = 200000;
 const COKEOVEN_COAL_MINED = 250000;
 // Coke made (all ovens, all time) that unlocks the Graphitization Furnace.
 const GRAPHITE_COKE_MADE = 1500;
-// Nuclear Reactors running at once that unlocks the Engineering Office, with MK3.
+// Nuclear Reactors running at once (Advanced Nuclear Reactors count too) that
+// unlocks the Engineering Office, with the MK4 Research Station.
 const ENGOFFICE_REACTORS = 3;
 // Oil chain gates, all cumulative and saved. Spaced so one MK1 pump jack
 // (~3.9 crude/s) reaches the tank in ~6.5 min, the refinery ~11 min after,
@@ -87,8 +88,10 @@ const advFusionHasRun = () => {
 };
 // MK1 + MK2 panels on the map that unlock the Solar Array.
 const SOLAR3_PANELS = 25;
-// Trucks owned that unlock the Drone Port.
-const DRONE_PORT_TRUCKS = 5;
+// Truck deliveries (all time: a Waste Truck emptied at a waste facility, or a
+// Hauler emptied into a building or storage) that unlock the Drone Port.
+const DRONE_PORT_DELIVERIES = 20;
+const truckDeliveries = () => (typeof WasteSystem !== 'undefined' && WasteSystem.getTotalDeliveries?.()) || 0;
 // Income ($/s, the HUD's INCOME figure) that unlocks the Lightning Rod MK3.
 const LIGHTNINGROD3_INCOME = 4000;
 // Paid resource surveys (all kinds together) that unlock the Survey Station MK2.
@@ -615,11 +618,13 @@ const Progression = (() => {
       tier:  4,
       // Gated on the job it does (hauling and service runs), not on MOX:
       // it shared the Advanced Reactor's 100-rod gate and arrived buried
-      // under it. A fleet of trucks is the thing drones take over from,
-      // and it lands during the long spent-fuel wait instead.
+      // under it. A truck fleet that has actually worked is the thing
+      // drones take over from (Pierce, 2026-12-20: was 5 Trucks owned,
+      // which buying them met). Deliveries from before the count are
+      // estimated (WasteSystem.estimateLegacyDeliveries).
       label: 'Drone Port',
-      check: () => EntityRegistry.getByType(T.MK4RESEARCH).size > 0 && EntityRegistry.getByType(T.TRUCK).size >= DRONE_PORT_TRUCKS,
-      hint:  `Place the MK4 Research Station · Own ${DRONE_PORT_TRUCKS} Trucks`,
+      check: () => EntityRegistry.getByType(T.MK4RESEARCH).size > 0 && truckDeliveries() >= DRONE_PORT_DELIVERIES,
+      hint:  `Place the MK4 Research Station · Make ${DRONE_PORT_DELIVERIES} truck deliveries`,
     },
     {
       id:    T.DRONECHARGER,
@@ -632,15 +637,16 @@ const Progression = (() => {
     },
     {
       id:    T.ENGOFFICE,
-      // Tier 3, with the Nuclear Reactor it is gated on: at tier 4 it would
-      // also wait on the MK4 station, which the condition says nothing about.
-      tier:  3,
+      // Tier 4 (Pierce, 2026-12-20): with the MK4 station, once the fission
+      // plant is big enough that its pipe and fuel chains are worth an audit.
+      // Advanced Nuclear Reactors count toward the reactors, so a player who
+      // has moved on to MOX cores isn't sent back to build old ones.
+      tier:  4,
       label: 'Engineering Office',
-      // A fission plant big enough that its pipe and fuel chains are worth an
-      // audit. Sticky (hasReactorsRunning), so a reactor that drops out for a
-      // tick, or has since been removed, does not take the unlock back.
-      check: () => hasReactorsRunning(),
-      hint:  `Have ${ENGOFFICE_REACTORS} Nuclear Reactors running at once`,
+      // Sticky (hasReactorsRunning), so a reactor that drops out for a tick,
+      // or has since been removed, does not take the unlock back.
+      check: () => EntityRegistry.getByType(T.MK4RESEARCH).size > 0 && hasReactorsRunning(),
+      hint:  `Place the MK4 Research Station · Have ${ENGOFFICE_REACTORS} Nuclear Reactors running at once (Advanced ones count)`,
     },
     {
       id:    T.SULFURMINE2,
@@ -1476,13 +1482,14 @@ const Progression = (() => {
     return false;
   }
 
-  // Nuclear Reactors (fission) generating right now, and whether
-  // ENGOFFICE_REACTORS of them have ever been at once. Sticky, for the
+  // Fission reactors (Nuclear and Advanced Nuclear) generating right now, and
+  // whether ENGOFFICE_REACTORS of them have ever been at once. Sticky, for the
   // Engineering Office.
   let _reactorsRanAtOnce = false;
   function nuclearReactorsRunning() {
     let n = 0;
-    for (const e of EntityRegistry.getByType(T.NUCLEARREACTOR)) if (e._generating) n++;
+    for (const t of [T.NUCLEARREACTOR, T.ADVREACTOR])
+      for (const e of EntityRegistry.getByType(t)) if (e._generating) n++;
     return n;
   }
   function hasReactorsRunning() {
@@ -1876,7 +1883,10 @@ const Progression = (() => {
       // Nothing until the Research MK3 stands: a Monitoring Station is an
       // early-game building, and counting it as half the way there put the
       // MK2 at 50% from the first hour.
-      if (type === T.ENGOFFICE)  return hasReactorsRunning() ? 1 : Math.min(1, nuclearReactorsRunning() / ENGOFFICE_REACTORS);
+      if (type === T.ENGOFFICE)  {
+        if (EntityRegistry.getByType(T.MK4RESEARCH).size === 0) return 0;
+        return hasReactorsRunning() ? 1 : Math.min(1, nuclearReactorsRunning() / ENGOFFICE_REACTORS);
+      }
       if (type === T.MONITOR2)   return EntityRegistry.getByType(T.RESEARCH3).size > 0 && EntityRegistry.getByType(T.MONITOR).size > 0
                                    ? Math.min(1, PowerNetwork.stats.totalConsumed / 2000) : 0;
       if (type === T.BEACON)     return Math.min(1, PowerNetwork.stats.totalGenerated / 125);
@@ -1973,7 +1983,7 @@ const Progression = (() => {
       }
       if (type === T.DRONEPORT) {
         if (EntityRegistry.getByType(T.MK4RESEARCH).size === 0) return 0;
-        return Math.min(1, EntityRegistry.getByType(T.TRUCK).size / DRONE_PORT_TRUCKS);
+        return Math.min(1, truckDeliveries() / DRONE_PORT_DELIVERIES);
       }
       if (type === T.DRONECHARGER) {
         if (EntityRegistry.getByType(T.MK4RESEARCH).size === 0) return 0;

@@ -1505,6 +1505,7 @@ const SaveSystem = (() => {
         waterSinceMk3:        HydroSystem.getWaterSinceMk3(),
         zones:                ZoneSystem.serialise(),
         totalWasteProcessed:  WasteSystem.getTotalProcessed(),
+        totalTruckDeliveries: WasteSystem.getTotalDeliveries(),
         wasteSpawned: {
           coal:    WasteSystem.isTriggered(T.COALGENERATOR),
           oil:     WasteSystem.isTriggered(T.REFINERY),
@@ -1990,6 +1991,8 @@ const SaveSystem = (() => {
       OilSystem.loadTotalCrude(data.progression.totalCrudeProduced);
       if (data.progression.totalWasteProcessed != null) WasteSystem.loadTotalProcessed(data.progression.totalWasteProcessed);
       else WasteSystem.estimateLegacyProcessed(data.progression, data.grid);   // a save from before the count
+      if (data.progression.totalTruckDeliveries != null) WasteSystem.loadTotalDeliveries(data.progression.totalTruckDeliveries);
+      else WasteSystem.estimateLegacyDeliveries();   // a save from before the count: from the waste processed
       OilSystem.loadTotalFuelOil(data.progression.totalFuelOilProduced);
       OilSystem.loadTotalFuelBurned(data.progression.totalFuelBurned);
       OilSystem.loadTotalLpg(data.progression.totalLpgProduced || 0);

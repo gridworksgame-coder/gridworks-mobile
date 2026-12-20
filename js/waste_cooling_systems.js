@@ -206,6 +206,7 @@ const WasteSystem = (() => {
   // finished facility somewhere on the map instead of handing the player the
   // build tool.
   let _processed = 0;   // waste units processed at facilities (getTotalProcessed)
+  let _deliveries = 0;  // truck loads emptied at a destination (getTotalDeliveries)
   const _triggered = {
     [T.COALGENERATOR]:  false,
     [T.REFINERY]:       false,
@@ -241,6 +242,19 @@ const WasteSystem = (() => {
     getTotalProcessed()   { return _processed; },
     loadTotalProcessed(v) { _processed = +v || 0; },
     addProcessed(n)       { _processed += n; },
+    // Truck deliveries since the world began: a Waste Truck emptied at a
+    // waste facility, or a Hauler emptied into a building or storage
+    // (unlocks the Drone Port, progression.js DRONE_PORT_DELIVERIES).
+    getTotalDeliveries()   { return _deliveries; },
+    loadTotalDeliveries(v) { _deliveries = +v || 0; },
+    addDelivery()          { _deliveries++; },
+    // Saves from before the count (2026-12-20, Pierce: historical deliveries
+    // count too): one delivery per full Waste Truck load of waste processed.
+    // Hauler runs left no trace, so they are not in it.
+    estimateLegacyDeliveries() {
+      _deliveries = Math.floor(_processed / (EntityDefs[T.TRUCK].cargoCapacity || 100));
+      return _deliveries;
+    },
     // Saves from before the count (2026-12-17, Pierce: an old save's
     // progress "should just be where it's at"): rebuilt from what the save
     // does hold. Ash is made in step with coal burned (every throttle mode
@@ -272,6 +286,7 @@ const WasteSystem = (() => {
       _triggered[T.REPROCESSOR]    = false;
       _triggered[T.LEACHPLANT]     = false;
       _processed = 0;
+      _deliveries = 0;
     },
   };
 })();
@@ -568,7 +583,7 @@ const HaulSystem = (() => {
       trk._cargoAmount -= took;
       if (trk._cargoAmount <= 0.01 || room - took <= 0.01 || took <= 0) {
         done(); trk._haulerLeg = null;
-        if (trk._cargoAmount <= 0.01) emptied();
+        if (trk._cargoAmount <= 0.01) { emptied(); WasteSystem.addDelivery(); }
       }
       return;
     }
@@ -662,7 +677,7 @@ const HaulSystem = (() => {
         fac._wasteStored   = (fac._wasteStored || 0) + amt;
         trk._cargoAmount  -= amt;        if (trk._cargoAmount <= 0.01 || room - amt <= 0.01) {
           trk._haulState = null; trk._haulTarget = null;
-          if (trk._cargoAmount <= 0.01) { trk._cargoAmount = 0; trk._cargoFacility = null; trk._cargoLabel = null; }
+          if (trk._cargoAmount <= 0.01) { trk._cargoAmount = 0; trk._cargoFacility = null; trk._cargoLabel = null; WasteSystem.addDelivery(); }
         }
         return;
       }

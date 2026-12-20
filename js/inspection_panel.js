@@ -553,11 +553,11 @@ const InspectionPanel = (() => {
         {
           type: T.DRONEPORT,
           name: 'Drone Port',
-          desc: '9×9. $300,000, $60/s upkeep, 40 kW idle and up to 340 kW while the fleet recharges. A vertiport for ten autonomous drones; they fly straight lines with no roads inside the port\'s coverage square, at more than twice a truck\'s speed, repairing damage, shaving waste off plants about to stop, servicing loaded lines and flying cargo to storage flagged for Drone Supply. Storms slow them to half speed or less. Unlocks once you own 5 Trucks (MK4 Research Station required).',
+          desc: '9×9. $300,000, $60/s upkeep, 40 kW idle and up to 340 kW while the fleet recharges. A vertiport for ten autonomous drones; they fly straight lines with no roads inside the port\'s coverage square, at more than twice a truck\'s speed, repairing damage, shaving waste off plants about to stop, servicing loaded lines and flying cargo to storage flagged for Drone Supply. Storms slow them to half speed or less. Unlocks after 20 truck deliveries: a Waste Truck emptied at a waste facility, or a Hauler emptied into a building or storage (MK4 Research Station required).',
           cost: 0,
           getProgress() {
             if (EntityRegistry.getByType(T.MK4RESEARCH).size === 0) return { current: 0, target: 1, unit: 'MK4 Research Station needed' };
-            return { current: Math.min(EntityRegistry.getByType(T.TRUCK).size, DRONE_PORT_TRUCKS), target: DRONE_PORT_TRUCKS, unit: 'Trucks owned' };
+            return { current: Math.min(Math.floor(WasteSystem.getTotalDeliveries()), DRONE_PORT_DELIVERIES), target: DRONE_PORT_DELIVERIES, unit: 'truck deliveries' };
           },
         },
         {
@@ -976,9 +976,12 @@ const InspectionPanel = (() => {
         {
           type: T.ENGOFFICE,
           name: 'Engineering Office',
-          desc: '10×8. $180,000, $40/s upkeep, 30 kW. Sells the Engineering Audit: for a fee, an engineer walks your pipe and fuel chains and reports what is holding them back, why it matters, and the steps to fix it, with the tiles to go to. One per map. Unlocks with 3 Nuclear Reactors running at once (Research MK3 required).',
+          desc: '10×8. $180,000, $40/s upkeep, 30 kW. Sells the Engineering Audit: for a fee, an engineer walks your pipe and fuel chains and reports what is holding them back, why it matters, and the steps to fix it, with the tiles to go to. One per map. Unlocks with 3 Nuclear Reactors running at once, Advanced Nuclear Reactors included (MK4 Research Station required).',
           cost: 0,
-          getProgress() { return { current: Progression.engOfficeReactors(), target: Progression.engOfficeReactorsNeeded(), unit: 'Nuclear Reactors running at once' }; },
+          getProgress() {
+            if (EntityRegistry.getByType(T.MK4RESEARCH).size === 0) return { current: 0, target: 1, unit: 'MK4 Research Station needed' };
+            return { current: Progression.engOfficeReactors(), target: Progression.engOfficeReactorsNeeded(), unit: 'Nuclear Reactors running at once' };
+          },
         },
         {
           type: T.BEACON,
