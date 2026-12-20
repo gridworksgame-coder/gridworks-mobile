@@ -234,7 +234,16 @@ const WireReach = (() => {
     // whenever it has moved since the last join looked.
     if (Camera.x !== _camX || Camera.y !== _camY) {
       const d = Math.max(Math.abs(Camera.x - _camX), Math.abs(Camera.y - _camY)) * Camera.zoom;
-      if (d > FAST_PAN_PX_MS * Math.max(1, now - _camAt)) _fastUntil = now + FAST_PAN_HOLD_MS;
+      // Per frame, not per millisecond: at 30 fps the keyboard's top speed
+      // (14 screen px a frame) is 0.42 px/ms, under the line, so a pan across
+      // a zoomed-out city measured every building it met (two draws and a
+      // read-back each, ~60 ms a second of a first pan over Pierce City).
+      // A frame longer than 60 fps's counts as one at 60 fps.
+      // Zoomed out past REMEASURE_ZOOM, where a cable end is a pixel or two,
+      // any movement holds it: a pan's first second, still speeding up, met
+      // as many new buildings as the rest of it.
+      if (d > FAST_PAN_PX_MS * Math.max(1, Math.min(now - _camAt, 1000 / 60)) ||
+          (d > 0 && Camera.zoom < REMEASURE_ZOOM)) _fastUntil = now + FAST_PAN_HOLD_MS;
       _camX = Camera.x; _camY = Camera.y; _camAt = now;
     }
     // This runs for every wire-to-building join on screen, every frame. The

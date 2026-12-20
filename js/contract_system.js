@@ -2915,9 +2915,18 @@ const ContractSystem = (() => {
   // A big job's requirement list can run past the bottom of the window, so
   // the panel is capped at the space below wherever it sits and the rows
   // scroll inside it (header, tabs and buttons stay put).
+  // renderChecklist calls this every tick, and reading the panel's position
+  // made the browser lay the page out there and then: ~0.6 ms of every tick
+  // in a big city. The cap only changes when the panel moves (its inline
+  // left/top) or the window's height does, so it is re-measured only then.
+  // Measured while hidden (display none, or not in the page yet) the top
+  // reads 0, so that answer is used but not kept.
   function fitChecklistHeight(el) {
+    const key = el.style.left + '|' + el.style.top + '|' + window.innerHeight;
+    if (el._fitKey === key) return;
     const top = el.getBoundingClientRect().top;
     el.style.maxHeight = Math.max(140, window.innerHeight - top - 12) + 'px';
+    el._fitKey = el.isConnected && el.style.display !== 'none' ? key : null;
   }
 
   function ensureChecklistEl() {

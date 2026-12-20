@@ -2783,7 +2783,44 @@ function _wfLamp(x, y, S, t, accent, on) {
   ctx.globalAlpha = 1;
 }
 
+// The plate is the same picture every time for a given text, size, accent
+// and state, but its LED glow (a shadowBlur on the lettering) made it the
+// dearest part of a live-drawn building: ~0.6 ms a plate a frame on the main
+// canvas (Pierce City's Drone Charger, zoomed out). So it is drawn once into
+// a small canvas at the scale it is shown at (rounded up to a quarter
+// octave) and stamped from then on. A canvas with blur muted (building
+// bitmaps, GfxQuality.muteBlur) gets a plate baked without the glow, as it
+// drew before. Turned or skewed transforms draw it directly, as before.
+const _wfPlateCache = new Map();
 function _wfPlate(text, cx, cy, S, accent, on) {
+  const m = ctx.getTransform();
+  const sc = Math.abs(m.a);
+  if (m.b || m.c || !(sc > 0) || Math.abs(Math.abs(m.d) - sc) > sc * 1e-6) { _wfPlateDraw(text, cx, cy, S, accent, on); return; }
+  const muted = !!Object.getOwnPropertyDescriptor(ctx, 'shadowBlur');
+  const q = Math.pow(2, Math.ceil(Math.log2(sc) * 4 - 1e-9) / 4);
+  const key = text + '|' + S + '|' + accent + '|' + (on ? 1 : 0) + '|' + (muted ? 1 : 0) + '|' + q;
+  let en = _wfPlateCache.get(key);
+  if (!en) {
+    if (_wfPlateCache.size > 400) _wfPlateCache.clear();
+    const main = ctx;
+    main.save(); main.font = `bold ${Math.max(6, 7*S)}px Courier New`;
+    const tw = main.measureText(text).width + 12*S, th = 11.5*S;
+    main.restore();
+    const mg = 6*S + 4 / q;                           // room for the drop shadow and the glow
+    const ox = -tw/2 - mg, oy = -th/2 - 0.5*S - mg, w = tw + 2*mg, h = th + 2*mg;
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.ceil(w * q)); cv.height = Math.max(1, Math.ceil(h * q));
+    const g = cv.getContext('2d');
+    if (muted && typeof GfxQuality !== 'undefined' && GfxQuality.muteBlur) GfxQuality.muteBlur(g);
+    g.setTransform(q, 0, 0, q, -ox * q, -oy * q);
+    ctx = g;
+    try { _wfPlateDraw(text, 0, 0, S, accent, on); } finally { ctx = main; }
+    en = { cv, ox, oy, w: cv.width / q, h: cv.height / q };
+    _wfPlateCache.set(key, en);
+  }
+  ctx.drawImage(en.cv, cx + en.ox, cy + en.oy, en.w, en.h);
+}
+function _wfPlateDraw(text, cx, cy, S, accent, on) {
   // A gunmetal nameplate fixed to the plant: brushed face, a bevel catching
   // the light along its top, corner rivets, the accent as a thin edge, and
   // LED lettering that glows only while it runs. (It used to be a black pill

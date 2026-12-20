@@ -1313,9 +1313,12 @@ const PowerNetwork = (() => {
     // flagged, and the flag is what the info panel and the advisory below
     // report.
     const _netHasConductor = new Set();
+    // Spans of one network mostly come one after another: only a new id is added.
+    let _lastNet = -1;
     for (const type of [T.WIRE, T.POLE, T.POWERTOWER]) {
       for (const e of EntityRegistry.getByType(type)) {
-        if (e.networkId >= 0) _netHasConductor.add(e.networkId);
+        const nid = e.networkId;
+        if (nid >= 0 && nid !== _lastNet) { _netHasConductor.add(nid); _lastNet = nid; }
       }
     }
     let _strandedProtectors = 0;
@@ -1379,13 +1382,32 @@ const PowerNetwork = (() => {
     // (closed, undamaged, not just reclosed), counted in the order they are
     // judged below, and each network's roll once made.
     const _yellowSpans = new Map(), _yellowRoll = new Map();
-    for (const type of [T.WIRE, T.POLE]) for (const e of EntityRegistry.getByType(type)) {
-      if (!(e.networkId >= 0) || (e.failed && e._failedAt) || e._weatherFailed || e._prevFailed) continue;
+    // Every span of a network carries the network's load against the
+    // network's rating, so whether it can take the yellow-band roll below is
+    // the network's: settled, and between 0.8 and 1.0 of its rating. Only
+    // those networks' spans need counting, and most ticks there are none
+    // (this count used to walk every span on every tick).
+    const _settledNow = _loadGrace <= 0 && _topoSettle <= 0;
+    const _yellowNet = new Set();
+    if (_settledNow) for (const [nid, load] of networkDemand) {
+      const cap = _effectiveCap(nid);
+      const stress = cap > 0 ? (load || 0) / cap : 0;
+      if (stress > 0.8 && stress <= 1.0) _yellowNet.add(nid);
+    }
+    if (_yellowNet.size) for (const type of [T.WIRE, T.POLE]) for (const e of EntityRegistry.getByType(type)) {
+      if (!(e.networkId >= 0) || !_yellowNet.has(e.networkId) || (e.failed && e._failedAt) || e._weatherFailed || e._prevFailed) continue;
       _yellowSpans.set(e.networkId, (_yellowSpans.get(e.networkId) || 0) + 1);
     }
+    // Read once, not once per span: a global the page doesn't define is a
+    // slow lookup, and this loop runs over every cable each tick.
+    // The network's load and rating, looked up again only when the span
+    // belongs to a different network than the one before it.
+    let _lastNid = NaN, _lastLoad = 0, _lastCap = 0;
     const _applyLoad = (e) => {
-      e.load = networkDemand.get(e.networkId) || 0;
-      const effectiveThreshold = _effectiveCap(e.networkId);
+      const nid = e.networkId;
+      if (nid !== _lastNid) { _lastNid = nid; _lastLoad = networkDemand.get(nid) || 0; _lastCap = _effectiveCap(nid); }
+      e.load = _lastLoad;
+      const effectiveThreshold = _lastCap;
       // A tripped span stays OPEN until the reset pass recloses it
       // (WIRE_RECLOSE_MS). It used to be re-judged here on the very next
       // tick -- but an open wire is cut off from the network, so it read

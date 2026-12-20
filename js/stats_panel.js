@@ -512,6 +512,8 @@ function _peakPotential() {
   return total;
 }
 
+// Whether the .gp-advanced rows were last left locked (null: not yet set).
+let _gpAdvLocked = null;
 function updateStats() {
   const s = PowerNetwork.stats;
   document.getElementById('stat-gen').textContent      = `${formatPower(s.totalGenerated, 1)}`;
@@ -587,9 +589,14 @@ function updateStats() {
 
   // Show/hide advanced analytics based on Monitor Station
   const monitorActive = hasActiveMonitor();
-  document.querySelectorAll('.gp-advanced').forEach(el => {
-    el.classList.toggle('locked', !monitorActive);
-  });
+  // The rows are fixed in index.html and nothing else sets this class: a
+  // query of the whole page every tick only when it can change something.
+  if (_gpAdvLocked !== !monitorActive) {
+    _gpAdvLocked = !monitorActive;
+    document.querySelectorAll('.gp-advanced').forEach(el => {
+      el.classList.toggle('locked', !monitorActive);
+    });
+  }
   const hint = document.getElementById('gp-monitor-hint');
   if (hint) hint.style.display = monitorActive ? 'none' : 'block';
 

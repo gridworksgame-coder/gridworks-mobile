@@ -356,22 +356,37 @@ const WorldBackdrop = (() => {
 
   // Bake whatever hasn't been baked yet, one strip per idle slot, so the
   // first pan to an edge doesn't pay for it.
+  //
+  // In the idle time after a frame, not in back-to-back timer slices: those
+  // ran between any two frames, so with the frame already near its deadline
+  // (a big city zoomed out: 30 fps with a few ms to spare) each 6 ms slice
+  // pushed the next frame a whole refresh late, for the first minutes of
+  // every session (Pierce City: ~30 ms a second of it while panning). An
+  // idle callback says how long is left before the next frame is due and
+  // is only given that. A frame rate with no slack at all still bakes a
+  // short slice every IDLE_WAIT ms; a strip needed on screen before then is
+  // finished at once (_bake), as before.
+  const IDLE_WAIT = 500, SLICE_FORCED_MS = 2;
   function _queueIdle() {
     if (idleQueued) return;
     idleQueued = true;
     const gen = idleGen;
-    const next = () => {
+    const idle = (fn) => typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(fn, { timeout: IDLE_WAIT }) : setTimeout(() => fn(null), 16);
+    const next = (dl) => {
       if (gen !== idleGen || !strips) return;
       const s = strips.find(x => !x.canvas);
       if (!s) return;
+      const budget = !dl ? SLICE_MS : dl.didTimeout ? SLICE_FORCED_MS : Math.min(SLICE_MS, dl.timeRemaining() - 1);
+      if (budget <= 0) { idle(next); return; }
       if (!s.job) s.job = _bakeSteps(s);
       const t0 = performance.now();
       let done = false;
-      while (!(done = s.job.next().done) && performance.now() - t0 < SLICE_MS);
-      if (done) { s.job = null; setTimeout(next, 250); }
-      else setTimeout(next, 0);
+      while (!(done = s.job.next().done) && performance.now() - t0 < budget);
+      if (done) { s.job = null; setTimeout(() => idle(next), 250); }
+      else idle(next);
     };
-    setTimeout(next, 1500);
+    setTimeout(() => idle(next), 1500);
   }
 
   // ── Per-frame drawing (world space, before the ground layer) ────────

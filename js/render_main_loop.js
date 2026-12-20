@@ -307,12 +307,30 @@ const BuildingSpriteCache = (() => {
   // due in one frame 12 s later, a 3-4 s freeze after a zoom out.
   const _meas = new Map(), _MEAS_B = 16, _MEAS_S = 0.125, REMEAS_MS = 4;
   let _measCv = null, _remeasSpent = 0, _remeasReset = false;
+  // The key extent() and _measured() file a building's shape under, kept per
+  // building. Built afresh it was two string joins, two hashes of the new
+  // string and a clock read for every building in the rows the entity pass
+  // scans, every frame (~0.6 ms a frame zoomed out on Pierce City). The
+  // parts are compared each time, so a rotated or re-zoned building gets
+  // its new key at once.
+  const _shapeKeys = new WeakMap();
+  function _shapeKey(e) {
+    const ty = e.type, sub = e.commercialSubtype || '', bn = sub === 'factory' ? e.businessName || '' : '';
+    const w = e.width || 1, h = e.height || 1, rot = (e._rotation || e.rotation || 0) & 3;
+    let k = _shapeKeys.get(e);
+    if (k !== undefined && k.ty === ty && k.sub === sub && k.bn === bn && k.w === w && k.h === h && k.rot === rot) return k.s;
+    k = { ty, sub, bn, w, h, rot, s: ty + '|' + sub + '|' + bn + '|' + w + 'x' + h + '|' + rot };
+    _shapeKeys.set(e, k);
+    return k.s;
+  }
   function _measured(e) {
     if (!eligible(e.type)) return null;
     const w = e.width || 1, h = e.height || 1;
-    const ck = e.type + '|' + (e.commercialSubtype || '') + '|' + (e.commercialSubtype === 'factory' ? e.businessName || '' : '') + '|' + w + 'x' + h + '|' + ((e._rotation || e.rotation || 0) & 3);
-    const rec = _meas.get(ck), now = performance.now();
-    if (rec && (rec.tries >= 4 || now < rec.next)) return rec.v;
+    const ck = _shapeKey(e);
+    const rec = _meas.get(ck);
+    if (rec && rec.tries >= 4) return rec.v;
+    const now = performance.now();
+    if (rec && now < rec.next) return rec.v;
     if (rec) {
       if (_remeasSpent > REMEAS_MS) return rec.v;
       if (!_remeasReset) { _remeasReset = true; requestAnimationFrame(() => { _remeasSpent = 0; _remeasReset = false; }); }
@@ -380,7 +398,7 @@ const BuildingSpriteCache = (() => {
     return v._out;
   }
   function extent(e) {
-    const w = e.width || 1, h = e.height || 1, ck = e.type + '|' + (e.commercialSubtype || '') + '|' + (e.commercialSubtype === 'factory' ? e.businessName || '' : '') + '|' + w + 'x' + h + '|' + ((e._rotation || e.rotation || 0) & 3);
+    const w = e.width || 1, h = e.height || 1, ck = _shapeKey(e);
     let v = _ext.get(ck);
     if (v) return _extMeasured(e, v);
     const m = _margin(e.type), key = _artKey(e), L = key && IND_ART_LAYOUT[key], f = L && L.frame, r = L && L.rect;

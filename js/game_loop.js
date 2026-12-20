@@ -82,6 +82,7 @@ const GameLoop = (() => {
     } finally {
       const ms = performance.now() - t0;
       tk.ms += ms;
+      if (tk.part === part + 1) _partCost[part] += (ms - _partCost[part]) * 0.2;
       PerfMonitor.record(_PART_LABELS[part] || 'Tick part', ms);
       tk.topo = EntityRegistry.getTopologyVersion();
       if (done) { _tk = null; PerfMonitor.record('Total game tick time', tk.ms); }
@@ -519,6 +520,9 @@ const GameLoop = (() => {
   }
 
   const _TICK_PARTS = [_tickGrid, _tickMachinesA, _tickMachinesB, _tickMachinesC, _tickMachinesD, _tickWorld];
+  // What each part has been taking lately (ms, running average): the frame
+  // loop hands a tick's parts out by cost, not by count (see frame()).
+  const _partCost = _TICK_PARTS.map(() => 1);
   // Each part's own time, for the lag report (F8) and PerfMonitor.
   const _PART_LABELS = ['Tick: grid', 'Tick: machines A', 'Tick: machines B', 'Tick: machines C', 'Tick: machines D', 'Tick: world'];
 
@@ -1005,12 +1009,25 @@ const GameLoop = (() => {
     // frame ten times a second on exactly the machines that could least
     // afford it. Whatever is left when the next tick is due is still
     // finished first, so the sim never runs behind the clock.
+    //
+    // Spread by what the parts cost rather than how many there are: the
+    // grid part and machines C are each several times the others (Pierce
+    // City: ~8.5 and ~6.5 ms against 1-3), so two or three parts a frame
+    // by count could put 12 ms of tick into one frame and 3 into the next.
+    // Each frame takes parts in order while they fit its fair share of
+    // what is left (always at least one part, as before). At 30 fps that
+    // took the heaviest frame's tick from ~12 ms to ~10; at 60 fps it is
+    // still one part a frame.
     {
       let _tickMs = 0;
       if (_tk) {
-        const left = _TICK_PARTS.length - _tk.part;
         const framesLeft = Math.max(1, Math.round((lastTick + TICK_RATE - now) / Math.max(4, _frameIvMs)));
-        for (let n = Math.ceil(left / framesLeft); _tk && n > 0; n--) _tickMs += _tickRunPart();
+        let rest = 0;
+        for (let i = _tk.part; i < _TICK_PARTS.length; i++) rest += _partCost[i];
+        const share = rest / framesLeft;
+        let planned = 0;
+        do { planned += _partCost[_tk.part]; _tickMs += _tickRunPart(); }
+        while (_tk && planned + _partCost[_tk.part] <= share);
       }
       if (now - lastTick >= TICK_RATE) {
         while (_tk) _tickMs += _tickRunPart();
