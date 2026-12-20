@@ -33453,10 +33453,78 @@ function _renderSpaceport(e, px, py, W, H, t) {
 // in pass 8b (render_main_loop.js), above the darkness; anywhere else (the
 // intro's baked city, thumbnails) they draw straight away.
 const IndNightLights = (() => {
-  let q = [];
+  // q: queued lights [transform, fn, occluders drawn before it, owner's
+  // screen box]. occ: the cached building bitmaps blitted onto the main
+  // canvas this frame, in draw order (BuildingSpriteCache.draw notes them).
+  // A light is drawn after every building, so without them it shone through
+  // any building standing in front of its own (a research station's windows
+  // through the County Jail's roof, Pierce): at flush, a light whose owner's
+  // box meets a bitmap drawn after it is drawn in a scratch layer with those
+  // bitmaps cut out of it.
+  let q = [], occ = [], own = null, scr = null, sg = null;
+  const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   return {
-    add(fn) { if (ctx.canvas && ctx.canvas.isConnected && DayNight.darkness() > 0.05) { if (q.length > 600) q = []; q.push([ctx.getTransform(), fn]); } else fn(); },
-    flush(c) { if (!q.length) return; const saved = ctx; ctx = c; try { for (const [m, fn] of q) { c.save(); c.setTransform(m); try { fn(); } catch (_e) { /* one light failing leaves the rest */ } c.restore(); } } finally { ctx = saved; q = []; } },
+    add(fn) {
+      if (ctx.canvas && ctx.canvas.isConnected && DayNight.darkness() > 0.05) { if (q.length > 3000) q = []; q.push([ctx.getTransform(), fn, occ.length, own]); } else fn();
+    },
+    // The screen box (device px) of the building being drawn, so its lights
+    // know where they belong; returns the previous one (they nest).
+    own(box) { const prev = own; own = box; return prev; },
+    // A cached bitmap just blitted onto the main canvas: [canvas, transform,
+    // dx, dy, dw, dh, box].
+    occluder(rec) { if (occ.length > 4000) occ = []; occ.push(rec); },
+    flush(c) {
+      if (!q.length) { occ = []; return; }
+      const saved = ctx; ctx = c;
+      const run = (g, m, fn) => { g.save(); g.setTransform(m); try { fn(); } catch (_e) { /* one light failing leaves the rest */ } g.restore(); };
+      try {
+        const W = c.canvas.width, H = c.canvas.height;
+        // Occluders by 256 px screen cell, so a building only tests the ones
+        // near it (a big city zoomed out has thousands of both).
+        const CELL = 256, cells = new Map();
+        const cellsOf = (bx, f) => {
+          const c0 = Math.max(0, Math.floor(bx[0] / CELL)), c1 = Math.min(Math.floor(W / CELL), Math.floor(bx[2] / CELL));
+          const r0 = Math.max(0, Math.floor(bx[1] / CELL)), r1 = Math.min(Math.floor(H / CELL), Math.floor(bx[3] / CELL));
+          for (let r = r0; r <= r1; r++) for (let cc = c0; cc <= c1; cc++) f(r * 4096 + cc);
+        };
+        for (let k = 0; k < occ.length; k++) cellsOf(occ[k][6], key => { let l = cells.get(key); if (!l) cells.set(key, l = []); l.push(k); });
+        for (let i = 0; i < q.length; i++) {
+          const [m, fn, seq, box] = q[i];
+          if (!box || seq >= occ.length) { run(c, m, fn); continue; }
+          // This light and the ones after it from the same building. Its own
+          // bitmap (noted after its lights, so at index seq) shares its box
+          // and never counts.
+          let n = i + 1;
+          while (n < q.length && q[n][3] === box && q[n][2] === seq) n++;
+          let hit = null;
+          const seen = new Set();
+          cellsOf(box, key => { const l = cells.get(key); if (l) for (const k of l) if (k >= seq && !seen.has(k)) { seen.add(k); if (occ[k][6] !== box && meets(box, occ[k][6])) (hit || (hit = [])).push(k); } });
+          if (!hit) { for (let k = i; k < n; k++) run(c, q[k][0], q[k][1]); i = n - 1; continue; }
+          hit.sort((u, v) => u - v);
+          hit = hit.map(k => occ[k]);
+          // In a scratch layer the size of its box (on screen), the bitmaps
+          // in front cut out, then laid on the canvas.
+          const x0 = Math.max(0, Math.floor(box[0])), y0 = Math.max(0, Math.floor(box[1]));
+          const x1 = Math.min(W, Math.ceil(box[2])), y1 = Math.min(H, Math.ceil(box[3]));
+          if (x1 <= x0 || y1 <= y0) { i = n - 1; continue; }
+          if (!scr) { scr = document.createElement('canvas'); sg = scr.getContext('2d'); }
+          if (scr.width < x1 - x0 || scr.height < y1 - y0) { scr.width = Math.max(scr.width, x1 - x0); scr.height = Math.max(scr.height, y1 - y0); }
+          sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalAlpha = 1; sg.globalCompositeOperation = 'source-over';
+          sg.clearRect(0, 0, x1 - x0, y1 - y0);
+          const off = new DOMMatrix([1, 0, 0, 1, -x0, -y0]);
+          ctx = sg;
+          for (let k = i; k < n; k++) run(sg, off.multiply(q[k][0]), q[k][1]);
+          ctx = c;
+          sg.save(); sg.globalCompositeOperation = 'destination-out';
+          for (const [cv, om, dx, dy, dw, dh] of hit) { sg.setTransform(off.multiply(om)); sg.drawImage(cv, dx, dy, dw, dh); }
+          sg.restore();
+          c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+          c.drawImage(scr, 0, 0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+          c.restore();
+          i = n - 1;
+        }
+      } finally { ctx = saved; q = []; occ = []; }
+    },
   };
 })();
 // Hyperion Spire night light show (2026-12-01, Pierce: "make it cool,

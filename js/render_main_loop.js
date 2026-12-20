@@ -1041,12 +1041,25 @@ const BuildingSpriteCache = (() => {
   }
 
   // m: the world transform in effect; W/H: canvas size in pixels.
+  // After dark, the building's lights are told its screen box and its bitmap
+  // is noted as one that stands in front of everything drawn before it
+  // (IndNightLights), so lights behind it don't shine through it.
   function draw(e, x, y, t, now, lv, m, W, H) {
+    const NL = typeof IndNightLights !== 'undefined' && IndNightLights.own && DayNight.darkness() > 0.05 ? IndNightLights : null;
+    if (!NL) { _draw(e, x, y, t, now, lv, m, W, H, null); return; }
+    const mg = _marginOf(e);
+    const sx = m.a * (x - mg * TILE) + m.e, sy = m.d * (y - mg * TILE) + m.f;
+    const box = [sx, sy, sx + ((e.width || 1) + mg * 2) * TILE * m.a, sy + ((e.height || 1) + mg * 2) * TILE * m.d];
+    const prev = NL.own(box);
+    try { _draw(e, x, y, t, now, lv, m, W, H, NL, box); } finally { NL.own(prev); }
+  }
+  function _draw(e, x, y, t, now, lv, m, W, H, NL, box) {
     const mg = _marginOf(e);
     const wx0 = x - mg * TILE, wy0 = y - mg * TILE;
     const ww = ((e.width || 1) + mg * 2) * TILE, wh = ((e.height || 1) + mg * 2) * TILE;
     const sx = m.a * wx0 + m.e, sy = m.d * wy0 + m.f;
     if (sx > W || sy > H || sx + ww * m.a < 0 || sy + wh * m.d < 0) return;   // entirely off screen
+    let blit = null;
 
     const zoom = m.a;
     let en = entries.get(e);
@@ -1096,9 +1109,11 @@ const BuildingSpriteCache = (() => {
                        _viewMoving ? sx : Math.round(sx),
                        _viewMoving ? sy : Math.round(sy));
       ctx.drawImage(en.cv, 0, 0);
+      if (NL) blit = [en.cv, ctx.getTransform(), 0, 0, en.cv.width, en.cv.height, box];
       ctx.setTransform(m);
     } else {
       ctx.drawImage(en.cv, wx0, wy0, en.cv.width / en.scale, en.cv.height / en.scale);
+      if (NL) blit = [en.cv, ctx.getTransform(), wx0, wy0, en.cv.width / en.scale, en.cv.height / en.scale, box];
     }
 
     // ...and the moving parts, live on top. This is the whole point of the
@@ -1109,6 +1124,10 @@ const BuildingSpriteCache = (() => {
       _splitMs += performance.now() - _ot0;
       _splitSeen++;
     }
+    // Noted last, so this building's own lights (queued above) aren't cut
+    // by its own bitmap. Only a full-strength blit onto the main canvas: a
+    // faded building (OcclusionFade) is drawn in a layer of its own.
+    if (blit && ctx.canvas && ctx.canvas.isConnected && ctx.globalAlpha > 0.99) NL.occluder(blit);
   }
 
   return { eligible, draw, beginFrame, endFrame, clear, useCache, stats, setPinned, prebake, coverTop, extent, reach };
