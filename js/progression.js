@@ -90,7 +90,7 @@ const advFusionHasRun = () => {
 const SOLAR3_PANELS = 25;
 // Truck deliveries (all time: a Waste Truck emptied at a waste facility, or a
 // Hauler emptied into a building or storage) that unlock the Drone Port.
-const DRONE_PORT_DELIVERIES = 30;
+const DRONE_PORT_DELIVERIES = 50;
 const truckDeliveries = () => (typeof WasteSystem !== 'undefined' && WasteSystem.getTotalDeliveries?.()) || 0;
 // Income ($/s, the HUD's INCOME figure) that unlocks the Lightning Rod MK3.
 const LIGHTNINGROD3_INCOME = 4000;

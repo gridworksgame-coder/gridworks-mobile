@@ -553,7 +553,7 @@ const InspectionPanel = (() => {
         {
           type: T.DRONEPORT,
           name: 'Drone Port',
-          desc: '9×9. $300,000, $60/s upkeep, 40 kW idle and up to 340 kW while the fleet recharges. A vertiport for ten autonomous drones; they fly straight lines with no roads inside the port\'s coverage square, at more than twice a truck\'s speed, repairing damage, shaving waste off plants about to stop, servicing loaded lines and flying cargo to storage flagged for Drone Supply. Storms slow them to half speed or less. Unlocks after 30 truck deliveries: a Waste Truck emptied at a waste facility, or a Hauler emptied into a building or storage (MK4 Research Station required).',
+          desc: '9×9. $300,000, $60/s upkeep, 40 kW idle and up to 340 kW while the fleet recharges. A vertiport for ten autonomous drones; they fly straight lines with no roads inside the port\'s coverage square, at more than twice a truck\'s speed, repairing damage, shaving waste off plants about to stop, servicing loaded lines and flying cargo to storage flagged for Drone Supply. Storms slow them to half speed or less. Unlocks after 50 truck deliveries: a Waste Truck emptied at a waste facility, or a Hauler emptied into a building or storage (MK4 Research Station required).',
           cost: 0,
           getProgress() {
             if (EntityRegistry.getByType(T.MK4RESEARCH).size === 0) return { current: 0, target: 1, unit: 'MK4 Research Station needed' };
