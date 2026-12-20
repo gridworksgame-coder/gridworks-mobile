@@ -292,25 +292,31 @@ const BuildingSpriteCache = (() => {
   // loading draws short, so each kind is measured again a few times over its
   // first half-minute and keeps the largest reach (a bitmap baked with a
   // smaller margin is then rebaked: see draw()).
-  // Each is a draw and a read-back, 5-60 ms in a big city's first seconds,
-  // and a big city has a few hundred kinds: all at once they held its first
-  // frames for seconds (5.6 s of a Pierce City load in the browser pane). So
-  // a frame measures until it has spent MEAS_MS (more under the load screen,
-  // where frames aren't play) and the rest wait for the next; one not
-  // measured yet uses the hand-set reach. A kind whose draw found every
+  // Each kind is measured the first time it is drawn, all of them in that
+  // frame. A per-frame budget (0.9.62) left kinds unmeasured for seconds
+  // after a load or a zoom out: each was baked cropped to its hand-set
+  // margin, then thrown away and baked again once measured, one kind a
+  // frame, so tops and stacks popped in and the frames between were slow
+  // (Pierce: "a lot of pop in"; zoomed out on Pierce City in the Steam exe
+  // 13 fps in 0.9.61, 5.6 in 0.9.62). What stays cheaper: the draw goes
+  // without its ground shadow (below), and a kind whose draw found every
   // sprite in (ArtLoad.collect) is looked at once more, at 12 s, rather than
-  // three more times.
-  const _meas = new Map(), _MEAS_B = 16, _MEAS_S = 0.125, MEAS_MS = 4, MEAS_LOAD_MS = 40;
-  let _measCv = null, _measSpent = 0, _measReset = false;
+  // three more times. Those second looks can wait (the kind keeps its reach
+  // meanwhile, so nothing pops): a frame spends at most REMEAS_MS on them and
+  // their times are spread, since every kind first seen in one frame came
+  // due in one frame 12 s later, a 3-4 s freeze after a zoom out.
+  const _meas = new Map(), _MEAS_B = 16, _MEAS_S = 0.125, REMEAS_MS = 4;
+  let _measCv = null, _remeasSpent = 0, _remeasReset = false;
   function _measured(e) {
     if (!eligible(e.type)) return null;
     const w = e.width || 1, h = e.height || 1;
     const ck = e.type + '|' + (e.commercialSubtype || '') + '|' + (e.commercialSubtype === 'factory' ? e.businessName || '' : '') + '|' + w + 'x' + h + '|' + ((e._rotation || e.rotation || 0) & 3);
     const rec = _meas.get(ck), now = performance.now();
     if (rec && (rec.tries >= 4 || now < rec.next)) return rec.v;
-    const loading = typeof LoadScreen !== 'undefined' && LoadScreen.isOn && LoadScreen.isOn();
-    if (_measSpent > (loading ? MEAS_LOAD_MS : MEAS_MS)) return rec ? rec.v : null;
-    if (!_measReset) { _measReset = true; requestAnimationFrame(() => { _measSpent = 0; _measReset = false; }); }
+    if (rec) {
+      if (_remeasSpent > REMEAS_MS) return rec.v;
+      if (!_remeasReset) { _remeasReset = true; requestAnimationFrame(() => { _remeasSpent = 0; _remeasReset = false; }); }
+    }
     let v = null, waiting = null;
     const B = _MEAS_B * TILE, s = _MEAS_S, cw = Math.ceil((w * TILE + 2 * B) * s), chh = Math.ceil((h * TILE + 2 * B) * s);
     if (!_measCv) _measCv = document.createElement('canvas');
@@ -348,8 +354,8 @@ const BuildingSpriteCache = (() => {
     if (old && v) v = (v.l > old.l || v.r > old.r || v.t > old.t || v.b > old.b)
       ? { l: Math.max(v.l, old.l), r: Math.max(v.r, old.r), t: Math.max(v.t, old.t), b: Math.max(v.b, old.b) } : old;
     else v = v || old || null;
-    _meas.set(ck, { v, tries, next: now + [1000, 4000, 12000, 30000][tries - 1] });
-    _measSpent += performance.now() - now;
+    _meas.set(ck, { v, tries, next: now + [1000, 4000, 12000, 30000][tries - 1] * (0.75 + Math.random() * 0.5) });
+    if (rec) _remeasSpent += performance.now() - now;
     return v;
   }
   const _marginOf = (e) => { const v = _measured(e); return Math.max(_margin(e.type), _artMargin(e), v ? Math.max(v.l, v.r, v.t, v.b) : 0); };
