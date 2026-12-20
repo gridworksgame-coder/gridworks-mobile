@@ -762,6 +762,13 @@ const WaterLook = (() => {
       const ch = chunks.get(`${COARSE}:${Math.floor(c / CH)},${Math.floor(r / CH)}`);
       return !!ch && !!ch.canvas;
     },
+    // covers() for a whole chunk (chunk coordinates, CHUNK tiles a side):
+    // its coarse bake exists, so every water tile in it is painted.
+    CHUNK: CH,
+    chunkReady(cx, cy) {
+      const ch = chunks.get(`${COARSE}:${cx},${cy}`);
+      return !!ch && !!ch.canvas;
+    },
 
     // The colour a flat fill should use while the look is on: mid shallows,
     // which is what a river tile mostly is.

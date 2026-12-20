@@ -2353,12 +2353,39 @@ function _spanLoad(ents) {
   }
   return Math.min(1, lp);
 }
+// Zoomed out (no shine, no shadow) a plain live or dead span is a few flat
+// strokes in one of three colours. While renderTowerSpans has _spanBatch
+// set, those strokes go into one path per colour and width, stroked once
+// at the end (or before any span drawn its own way, to keep the order):
+// ~280 strokes a frame over a city's lines became three or four. The
+// colours are opaque, so the only difference is which of two lines of
+// different colours is on top where they cross.
+let _spanBatch = null;
+function _spanFlush() {
+  if (!_spanBatch || !_spanBatch.size) return;
+  for (const b of _spanBatch.values()) { ctx.strokeStyle = b.ss; ctx.lineWidth = b.lw; ctx.stroke(b.p); }
+  _spanBatch.clear();
+}
 function _drawOverheadSpan(TA, TB, ground, state, t, lwMul = 1, hl = false, loadPct = 0) {
   const zoom = Camera.zoom, lw = Math.max(1.2, 1.0 / zoom) * lwMul, detail = zoom > 0.5;
   const A = [...TA.c.slice(0, TB.c.length), ...TA.g.slice(0, TB.g.length)];
   const B = [...TB.c.slice(0, TA.c.length), ...TB.g.slice(0, TA.g.length)];
   const nC = Math.min(TA.c.length, TB.c.length);
   const [ax, ay, bx, by] = ground, len = Math.hypot(bx - ax, by - ay), sag = 6 + len * 0.035;
+  if (_spanBatch) {
+    if (!detail && !hl && (state === 'dead' || (state === 'live' && !(loadPct >= _WIRE_HOT)))) {
+      for (let i = 0; i < A.length; i++) {
+        const [x0, y0] = A[i], [x1, y1] = B[i], earth = i >= nC;
+        const ss = earth ? '#3a4048' : state === 'live' ? '#2a3038' : '#4a4e54', w = lw * (earth ? 0.7 : 1);
+        const k = ss + w;
+        let b = _spanBatch.get(k);
+        if (!b) _spanBatch.set(k, b = { ss, lw: w, p: new Path2D() });
+        b.p.moveTo(x0, y0); b.p.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + sag * (earth ? 0.8 : 1), x1, y1);
+      }
+      return;
+    }
+    _spanFlush();
+  }
   if (detail) {
     ctx.strokeStyle = 'rgba(0,0,0,0.13)'; ctx.lineWidth = 5 * lwMul;
     ctx.beginPath(); ctx.moveTo(ax + 18, ay - 14); ctx.lineTo(bx + 18, by - 14); ctx.stroke();
@@ -2463,6 +2490,8 @@ function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
   if (!S.length) return;
   const vx0 = cStart * TILE, vx1 = (cEnd + 1) * TILE, vy0 = (rStart - 2) * TILE, vy1 = (rEnd + 2) * TILE;
   ctx.save(); ctx.lineCap = 'round';
+  _spanBatch = _spanBatch0;
+  try {
   for (const { a, b, path, drop } of S) {
     if (drop) { _drawServiceDrop(a, b, path, drop, t, vx0, vx1, vy0, vy1); continue; }
     const ax = (a.col + (a.width || 1) / 2) * TILE, ay = (a.row + (a.height || 1)) * TILE, bx = (b.col + (b.width || 1) / 2) * TILE, by = (b.row + (b.height || 1)) * TILE;
@@ -2477,8 +2506,11 @@ function renderTowerSpans(t, cStart, cEnd, rStart, rEnd) {
     const poles = (a.type === T.POLE) + (b.type === T.POLE);
     _drawOverheadSpan(towerTips(a), towerTips(b), [ax, ay, bx, by], state, t, poles === 2 ? 0.7 : 0.85, _onHoverNet(a, b), _spanLoad([a, b, ...path]));
   }
+  _spanFlush();
+  } finally { _spanBatch0.clear(); _spanBatch = null; }
   ctx.restore();
 }
+const _spanBatch0 = new Map();
 
 // ── HV overhead lines ───────────────────────────────────────────────────
 // The lines between linked HV pylons (PowerNetwork.hvLinks), drawn after
@@ -7245,6 +7277,24 @@ function _amDraw(F, im, rect, k, ox = 0, oy = 0) {
 }
 const _amPK = (F, k) => (x, y, z = 0) => F.P(x * k, y * k, z * k);
 // LED lettering lit on a rendered board ([bottom-left, bottom-right, top-left]).
+// The font each line ends up in depends only on its text and the board's
+// size, so it is worked out once (a font parse and a measureText, twice
+// when the text is too wide) and kept: ~0.6 ms a frame over a city's fibre
+// hubs went on redoing it.
+const _amFontFit = new Map();
+function _amBoardFont(txt, lh, w) {
+  const k = txt + '|' + lh.toFixed(2) + '|' + w.toFixed(2);
+  let f = _amFontFit.get(k);
+  if (f === undefined) {
+    let fs = lh * 0.8;
+    f = `bold ${fs.toFixed(1)}px Courier New`;
+    ctx.font = f;
+    const tw = ctx.measureText(txt).width; if (tw > w * 0.9) { fs *= w * 0.9 / tw; f = `bold ${fs.toFixed(1)}px Courier New`; }
+    if (_amFontFit.size > 2000) _amFontFit.clear();
+    _amFontFit.set(k, f);
+  }
+  return f;
+}
 function _amBoardText(F, pts, lines, on) {
   const [b0, b1, b2] = pts.map(p => F.P(...p)), x = b0[0], y = b2[1], w = b1[0] - b0[0], h = b0[1] - b2[1];
   if (!on || w < 4) return;
@@ -7253,13 +7303,16 @@ function _amBoardText(F, pts, lines, on) {
   const n = lines.length, tot = lines.reduce((s, l) => s + l[2], 0);
   let yy = y + h * 0.08;
   lines.forEach(([txt, rgb, wt]) => {
-    const lh = h * 0.84 * wt / tot; let fs = lh * 0.8;
-    ctx.font = `bold ${fs.toFixed(1)}px Courier New`;
-    const tw = ctx.measureText(txt).width; if (tw > w * 0.9) { fs *= w * 0.9 / tw; ctx.font = `bold ${fs.toFixed(1)}px Courier New`; }
+    const lh = h * 0.84 * wt / tot;
+    const f = _amBoardFont(txt, lh, w);
+    ctx.font = f;
     ctx.fillStyle = `rgba(${rgb},0.92)`; ctx.fillText(txt, x + w / 2, yy + lh / 2); yy += lh;
   });
   ctx.globalCompositeOperation = 'source-over';
-  if (h > 10) { ctx.fillStyle = 'rgba(0,0,0,0.28)'; const st = Math.max(1, h / 16); for (let q = y; q < y + h; q += st) ctx.fillRect(x, q, w, st * 0.35); }
+  if (h > 10) {
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; const st = Math.max(1, h / 16);
+    ctx.beginPath(); for (let q = y; q < y + h; q += st) ctx.rect(x, q, w, st * 0.35); ctx.fill();
+  }
   ctx.restore();
 }
 function _amLed(x, y, r, rgb, a) { if (a > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; _anGlow(x, y, r, rgb, a); ctx.restore(); } }

@@ -2820,7 +2820,13 @@ RenderSystem.render = function (t, inputState) {
           if (_hwx < (viewC0 - 8) * TILE || _hwx > (viewC1 + 8) * TILE || _hwy < (viewR0 - 8) * TILE || _hwy > (viewR1 + 8) * TILE) continue;
           _rowPut(_hvRows, BioHarvester.sortRow(_hv), _hv, _hvBefore, _hvAfter);
         }
-        for (const _f of BioHarvester.falls()) _rowPut(_fallRows, BioHarvester.fallSortRow(_f), _f, _fallBefore, _fallAfter);
+        for (const _f of BioHarvester.falls()) {
+          // Off screen: not drawn, as for the harvesters above (a burst's logs,
+          // shards and leaves land within a few tiles of the stump). One
+          // felling across the map was ~700 draw calls a frame.
+          if (_f.fx < (viewC0 - 8) * TILE || _f.fx > (viewC1 + 8) * TILE || _f.fy < (viewR0 - 8) * TILE || _f.fy > (viewR1 + 8) * TILE) continue;
+          _rowPut(_fallRows, BioHarvester.fallSortRow(_f), _f, _fallBefore, _fallAfter);
+        }
         for (const _f of _fallBefore) BioHarvester.renderFall(ctx, _f, t);
         for (const _hv of _hvBefore) BioHarvester.render(ctx, _hv, t);
       }

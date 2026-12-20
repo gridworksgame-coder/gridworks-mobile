@@ -9528,11 +9528,29 @@ function _anBoard(F, pts, lines, S, glowRGB) {
   lines.forEach(([txt, col], i) => { ctx.fillStyle = col; ctx.fillText(txt, x + 2 * S, y + h * (i + 0.75) / (lines.length + 0.5)); });
   ctx.textBaseline = 'alphabetic';
 }
+// A soft round glow: the colour at alpha a in the middle, fading to nothing
+// at r. Drawn from one cached blob per colour (alpha 1 to 0) at globalAlpha
+// a: the same falloff as the radial gradient it replaced, without building
+// a gradient (and the GPU its shader) for every glow every frame.
+const _anGlowBlobs = new Map();
+function _anGlowBlob(rgb) {
+  let c = _anGlowBlobs.get(rgb);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    if (_anGlowBlobs.size > 256) _anGlowBlobs.clear();
+    _anGlowBlobs.set(rgb, c);
+  }
+  return c;
+}
 function _anGlow(x, y, r, rgb, a) {
-  if (a <= 0.005) return;
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, `rgba(${rgb},${a.toFixed(3)})`); g.addColorStop(1, `rgba(${rgb},0)`);
-  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  if (a <= 0.005 || !(r > 0)) return;
+  const ga = ctx.globalAlpha;
+  ctx.globalAlpha = ga * Math.min(1, a);
+  ctx.drawImage(_anGlowBlob(rgb), x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = ga;
 }
 
 // ── Spent Fuel Pool ──

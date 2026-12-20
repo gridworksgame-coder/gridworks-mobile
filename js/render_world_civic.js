@@ -8025,21 +8025,35 @@ function renderWaterBaseFill(cStart, cEnd, rStart, rEnd, t) {
   }
   const path = new Path2D();
   let any = false;
-  for (let r = rStart; r < rEnd; r++) {
-    for (let c = cStart; c < cEnd; c++) {
-      const e = GridManager.getEntity(c, r);
-      if (!e) continue;
-      // A Water Extractor floats on the lake but claims its tiles in the grid;
-      // its sprite doesn't cover the whole footprint, so the water under it
-      // still needs painting (the tiles stay in WaterSystem's water set).
-      // Same for a bridge: the deck is narrower than its 6×6 piece.
-      const underExtractor = (e.type === T.WATEREXTRACTOR || (e.type === T.ROAD && e._bridge)) && WaterSystem.isWater(c, r);
-      if (!underExtractor && (e.type !== T.WATER || e._reservoirId !== undefined)) continue;
-      const { x, y } = GridManager.tileToWorld(c, r);
-      path.rect(x, y, TILE, TILE);
-      any = true;
+  const scan = (c0, c1, r0, r1) => {
+    for (let r = r0; r < r1; r++) {
+      for (let c = c0; c < c1; c++) {
+        const e = GridManager.getEntity(c, r);
+        if (!e) continue;
+        // A Water Extractor floats on the lake but claims its tiles in the grid;
+        // its sprite doesn't cover the whole footprint, so the water under it
+        // still needs painting (the tiles stay in WaterSystem's water set).
+        // Same for a bridge: the deck is narrower than its 6×6 piece.
+        const underExtractor = (e.type === T.WATEREXTRACTOR || (e.type === T.ROAD && e._bridge)) && WaterSystem.isWater(c, r);
+        if (!underExtractor && (e.type !== T.WATER || e._reservoirId !== undefined)) continue;
+        const { x, y } = GridManager.tileToWorld(c, r);
+        path.rect(x, y, TILE, TILE);
+        any = true;
+      }
     }
-  }
+  };
+  // With the look on, a chunk it has baked is opaque over all its water
+  // (water_look.js), so the flat fill only matters in chunks not baked yet.
+  // Scanning every tile in view for it was ~15,000 lookups a frame zoomed
+  // out, all painted over.
+  const CHK = look && WaterLook.chunkReady ? WaterLook.CHUNK : 0;
+  if (CHK) {
+    for (let cy = Math.floor(rStart / CHK); cy * CHK < rEnd; cy++)
+      for (let cx = Math.floor(cStart / CHK); cx * CHK < cEnd; cx++) {
+        if (WaterLook.chunkReady(cx, cy)) continue;
+        scan(Math.max(cStart, cx * CHK), Math.min(cEnd, cx * CHK + CHK), Math.max(rStart, cy * CHK), Math.min(rEnd, cy * CHK + CHK));
+      }
+  } else scan(cStart, cEnd, rStart, rEnd);
   if (any) ctx.fill(path);
   // The baked look goes over the flat fill, which stays as what shows
   // through while a chunk is still waiting to be baked (see water_look.js).
