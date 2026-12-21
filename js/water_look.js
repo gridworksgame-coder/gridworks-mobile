@@ -93,6 +93,12 @@ const WaterLook = (() => {
   // the moment the building filling it is removed, not some seconds later.
   const urgent = new Set();
   let bytes = 0, frame = 0, zoneVer = null;
+  // The camera's speed (world px a second, smoothed), so coarse chunks can be
+  // baked ahead of a pan: baked only once on screen, a fast pan outran them
+  // and a lake showed as its flat tile staircase, a screen-sized block at a
+  // time, until they caught up (Pierce, 2026-12-21).
+  let panX = null, panY = 0, panT = 0, velX = 0, velY = 0;
+  const AHEAD_S = 0.6, AHEAD_MS = 3;
   let small = null, smallCtx = null, mid = null, midCtx = null, big = null, bigCtx = null;
   const MID = 4;                 // pixels per tile the fields are blurred at
 
@@ -713,6 +719,33 @@ const WaterLook = (() => {
         }
       }
       ctx.restore();
+      // Ahead of a pan: coarse chunks round the view, out to where it will
+      // be in AHEAD_S (a chunk all round when still), nearest that point
+      // first, for what is left of the coarse allowance or AHEAD_MS.
+      {
+        const now = performance.now(), dt = (now - panT) / 1000;
+        if (panX === null || dt <= 0 || dt > 0.5 || (typeof RenderCut !== 'undefined' && RenderCut.active)) velX = velY = 0;
+        else { const k = Math.min(1, dt * 8); velX += ((Camera.x - panX) / dt - velX) * k; velY += ((Camera.y - panY) / dt - velY) * k; }
+        panX = Camera.x; panY = Camera.y; panT = now;
+        const S = CH * TILE, ox = velX * AHEAD_S, oy = velY * AHEAD_S;
+        const vx0 = Math.floor(cStart / CH), vx1 = Math.floor((cEnd - 1) / CH), vy0 = Math.floor(rStart / CH), vy1 = Math.floor((rEnd - 1) / CH);
+        const mx = Math.ceil(COLS / CH) - 1, my = Math.ceil(ROWS / CH) - 1;
+        const ax0 = Math.max(0, Math.min(vx0, Math.floor((cStart * TILE + ox) / S)) - 1), ax1 = Math.min(mx, Math.max(vx1, Math.floor((cEnd * TILE + ox) / S)) + 1);
+        const ay0 = Math.max(0, Math.min(vy0, Math.floor((rStart * TILE + oy) / S)) - 1), ay1 = Math.min(my, Math.max(vy1, Math.floor((rEnd * TILE + oy) / S)) + 1);
+        const px = (cStart + cEnd) / 2 * TILE + ox, py = (rStart + rEnd) / 2 * TILE + oy;
+        const todo = [];
+        for (let cy = ay0; cy <= ay1; cy++) for (let cx = ax0; cx <= ax1; cx++) {
+          if (cx >= vx0 && cx <= vx1 && cy >= vy0 && cy <= vy1) continue;
+          const old = chunks.get(`${COARSE}:${cx},${cy}`);
+          if (old && !old.stale) { old.used = frame; continue; }
+          todo.push([Math.hypot((cx + 0.5) * S - px, (cy + 0.5) * S - py), cx, cy]);
+        }
+        if (todo.length) {
+          todo.sort((a, b) => a[0] - b[0]);
+          const ahead = { left: Math.max(coarseBudget.left, AHEAD_MS) };
+          for (const [, cx, cy] of todo) { if (ahead.left <= 0) break; ensure(COARSE, cx, cy, ahead); }
+        }
+      }
       lastDrawn = drawn;
       trim();
     },

@@ -336,13 +336,24 @@ const FrostSystem = (() => {
   // edge stays about a screen pixel or two wide rather than smearing out as
   // the view closes in.
   const N           = 192;                       // samples a side per chunk
-  const TIER_SUB    = [3, 6, 12];                // samples per tile, by tier
-  const TIER_TILES  = TIER_SUB.map(s => N / s);  // tiles a side per chunk: 64, 32, 16
+  // Tier 0 is never drawn for its own sake: a stand-in, a sample to a tile
+  // in chunks 192 tiles a side, kept baked over the view and a ring round
+  // it (ahead of a pan first), so ground a fast pan brings on screen always
+  // has snow at once, soft, and the view's own tier sharpens it a moment
+  // later. Before it the coarsest drawn tier stood in, a 64-tile chunk at a
+  // time, baked only once on screen: a quick pan ran onto ground with
+  // nothing baked and it showed bare green, a screen-sized block at a time,
+  // until it caught up (Pierce, 2026-12-21, Last Park in a blizzard).
+  const STAND       = 0;
+  const TIER_SUB    = [1, 3, 6, 12];             // samples per tile, by tier
+  const TIER_TILES  = TIER_SUB.map(s => N / s);  // tiles a side per chunk: 192, 64, 32, 16
   const STEPS       = 96;            // coverage is baked in this many steps (fine enough that the blend between two is no wider than an edge)
   const MAX_CHUNKS  = 72;            // baked chunks kept (more while more are on screen)
   const BAKE_BUDGET_MS = 5;          // working out fields per frame, at least a slice of one
   const NEW_BUDGET_MS  = 8;          // ...and for chunks just come into view
   const RING_BUDGET_MS = 3;          // ...and for the ring just off screen, baked ahead of a pan
+  const STAND_SLICE_MS = 2.5;        // the stand-in's ring gets at least this every frame it has work
+  const LOOKAHEAD_S    = 0.6;        // the ring is baked nearest where the pan will be this far ahead
   const CUT_BUDGET_MS  = 70;         // ...and on a camera cut, for what is on screen (RenderCut, render_core.js)
   const SLICE_MS       = 2.5;        // the least a field gets in a frame it is worked on
   const PAINT_BUDGET_MS = 8;         // painting steps from them (well under a millisecond each)
@@ -370,16 +381,21 @@ const FrostSystem = (() => {
     return out;
   }
   const _chunks = new Map();         // "tier|cx,cy" -> { lo, hi }: the two steps either side of the cover
-  let _tier = 1;
+  const _stand  = new Map();         // the stand-in's chunks, kept apart so a fast pan's many fine chunks don't push them out
+  const STAND_KEEP = 30;             // stand-in chunks kept (each ~0.7 MB; a 1931x1155 map has 77)
+  const _clearChunks = () => { _chunks.clear(); _stand.clear(); };
+  const _mapFor = u => u === STAND ? _stand : _chunks;
+  let _tier = 2;
+  let _panX = null, _panY = 0, _panT = 0, _velX = 0, _velY = 0;   // the camera's speed, world px a second, smoothed
   let _comp = null, _compCtx = null; // the view's snow, put together a sample to a pixel, then drawn once
   let _rimeMask = null, _rimeMaskCtx = null;   // a cold snap's thick frost, at screen resolution
   function _tierFor(zoom) {
     // a little hysteresis, so a zoom sitting on a threshold doesn't rebake
     const up = [0.5, 0.75], down = [0.42, 0.65];
-    let t = _tier;
+    let t = _tier - 1;
     while (t < 2 && zoom > up[t]) t++;
     while (t > 0 && zoom < down[t - 1]) t--;
-    return t;
+    return t + 1;    // 1..3: tier 0 is the stand-in
   }
 
   // The snow field at a point, in tiles: how readily the spot holds snow
@@ -503,14 +519,19 @@ const FrostSystem = (() => {
     if (typeof ZoneSystem !== 'undefined' && ZoneSystem.getZoneRects) for (const k of ['residential', 'commercial', 'industrial'])
       for (const r of (ZoneSystem.getZoneRects(k) || [])) if (r.maxC >= b0c && r.minC <= b0c + M && r.maxR >= b0r && r.minR <= b0r + M) rects.push(r);
     const gov = _govRects(b0c, b0r, b0c + M, b0r + M);
+    // Each rect is laid into the grid (the government ones first, the first
+    // of them on top as _govW has it, then the zones over them): a stand-in
+    // chunk is 40,000 tiles, too many to test every tile against every rect.
     let zone = new Float32Array(M * M), any = false;
-    for (let tr = 0; tr < M; tr++) for (let tc = 0; tc < M; tc++) {
-      const c = b0c + tc, r = b0r + tr;
-      let z = 0;
-      for (let q = 0; q < rects.length; q++) { const R = rects[q]; if (c >= R.minC && c <= R.maxC && r >= R.minR && r <= R.maxR) { z = 1; break; } }
-      if (!z && gov.length) z = _govW(c, r, gov);
-      if (z) { zone[tr * M + tc] = z; any = true; }
-    }
+    const lay = (R, z) => {
+      const c0 = Math.max(0, R.minC - b0c), c1 = Math.min(M - 1, R.maxC - b0c);
+      const r0 = Math.max(0, R.minR - b0r), r1 = Math.min(M - 1, R.maxR - b0r);
+      if (c0 > c1 || r0 > r1) return;
+      for (let tr = r0; tr <= r1; tr++) zone.fill(z, tr * M + c0, tr * M + c1 + 1);
+      any = true;
+    };
+    for (let q = gov.length - 1; q >= 0; q--) lay(gov[q], gov[q]._i > 0 ? NATIONAL_ZONE : 1);
+    for (const R of rects) lay(R, 1);
     if (any) for (let pass = 0; pass < 2; pass++) {          // two box blurs: a soft ~2 tile edge
       const out = new Float32Array(M * M);
       for (let tr = 0; tr < M; tr++) for (let tc = 0; tc < M; tc++) {
@@ -526,10 +547,12 @@ const FrostSystem = (() => {
     }
     // The route through every tile, worked out once per tile rather than
     // once per sample.
+    // (none for the stand-in: they are under a sample wide there, and a
+    // stand-in chunk is 40,000 tiles)
     const route = new Uint16Array(M * M);
-    if (any) for (let tr = 0; tr < M; tr++) for (let tc = 0; tc < M; tc++) route[tr * M + tc] = _routeTile(b0c + tc, b0r + tr);
+    if (any && tier !== STAND) for (let tr = 0; tr < M; tr++) for (let tc = 0; tc < M; tc++) route[tr * M + tc] = _routeTile(b0c + tc, b0r + tr);
     // ...and the roads between zones, kept apart since they clear further.
-    const conn = _connectorsReady() ? new Uint16Array(M * M) : null;
+    const conn = _connectorsReady() && tier !== STAND ? new Uint16Array(M * M) : null;
     let anyConn = false;
     if (conn) for (let tr = 0; tr < M; tr++) for (let tc = 0; tc < M; tc++) { const v = _connectorTile(b0c + tc, b0r + tr); if (v) { conn[tr * M + tc] = v; anyConn = true; } }
     const zoneAt = (tx, ty) => {                             // tile coords, bilinear between tile centres
@@ -670,7 +693,7 @@ const FrostSystem = (() => {
       if (Number.isFinite(d.patX) && Number.isFinite(d.patY)) { patX = d.patX; patY = d.patY; }
       else { patX = _rollPattern(); patY = _rollPattern(); }
       bare = false;
-      _chunks.clear();
+      _clearChunks();
     },
     serialise() { return { snow, coverage, rime, target, patX, patY }; },
 
@@ -700,7 +723,7 @@ const FrostSystem = (() => {
       coverage = Math.max(0, Math.min(1, coverage));
       // Fresh pattern for the next frost, chosen while there is none to see.
       if (coverage < 0.002) bare = true;
-      else if (bare) { bare = false; patX = _rollPattern(); patY = _rollPattern(); _chunks.clear(); }
+      else if (bare) { bare = false; patX = _rollPattern(); patY = _rollPattern(); _clearChunks(); }
     },
 
     // Draws the snow cover over the visible ground. Assumes ctx already has
@@ -768,7 +791,7 @@ const FrostSystem = (() => {
         ctx.drawImage(_seasonCv, 0, 0);
         ctx.restore();
       }
-      if (coverage < 0.002) { if (_chunks.size) _chunks.clear(); return; }   // low, so the first patches fade in rather than pop
+      if (coverage < 0.002) { if (_chunks.size || _stand.size) _clearChunks(); return; }   // low, so the first patches fade in rather than pop
       const tier = _tier = _tierFor(zoom);
       const S = TIER_SUB[tier], CT = TIER_TILES[tier], size = CT * TILE;
       const cx0 = Math.max(0, Math.floor(worldLeft / size)), cx1 = Math.min(Math.ceil(COLS / CT) - 1, Math.floor((worldLeft + worldW) / size));
@@ -783,7 +806,7 @@ const FrostSystem = (() => {
       const zoneVer = typeof ZoneSystem !== 'undefined' && ZoneSystem.getVersion ? ZoneSystem.getVersion() : 0;
       // Never evict a chunk that is on screen, nor the other tiers' chunks
       // that are standing in for ones still to bake.
-      const cap = Math.max(MAX_CHUNKS, (cx1 - cx0 + 3) * (cy1 - cy0 + 3) * 2 + 8);
+      const cap = Math.max(MAX_CHUNKS, (cx1 - cx0 + 3) * (cy1 - cy0 + 3) * 2 + 24);
       // The view's snow is put together in one bitmap, a sample to a pixel,
       // and laid down in one go. Drawn chunk by chunk, each scaled on its
       // own, they met at fractional screen pixels and left a faint grid
@@ -828,14 +851,14 @@ const FrostSystem = (() => {
       // there at once, a little soft, and sharpens a moment later.
       const borrow = (cx, cy, dx, dy) => {
         const tc0 = cx * CT, tr0 = cy * CT;
-        for (const u of [tier - 1, tier - 2, tier + 1, tier + 2]) {
-          if (u < 0 || u > 2) continue;
+        for (const u of [tier - 1, tier - 2, tier - 3, tier + 1, tier + 2]) {
+          if (u < 0 || u > 3) continue;
           const CU = TIER_TILES[u], SU = TIER_SUB[u];
           const kx0 = Math.floor(tc0 / CU), kx1 = Math.floor((tc0 + CT - 1) / CU);
           const ky0 = Math.floor(tr0 / CU), ky1 = Math.floor((tr0 + CT - 1) / CU);
           let drew = false;
           for (let ky = ky0; ky <= ky1; ky++) for (let kx = kx0; kx <= kx1; kx++) {
-            const och = _chunks.get(u + '|' + kx + ',' + ky);
+            const och = _mapFor(u).get(u + '|' + kx + ',' + ky);
             if (!och) continue;
             // the overlap of that chunk and this one, in tiles
             const a0 = Math.max(tc0, kx * CU), a1 = Math.min(tc0 + CT, (kx + 1) * CU);
@@ -853,12 +876,13 @@ const FrostSystem = (() => {
       const onCut = typeof RenderCut !== 'undefined' && RenderCut.active;
       const chunk = (u, cx, cy) => {
         const key = u + '|' + cx + ',' + cy;
-        let ch = _chunks.get(key);
-        if (ch) { _chunks.delete(key); _chunks.set(key, ch); }         // most recently used last
+        const map = _mapFor(u), keep = u === STAND ? STAND_KEEP : cap;
+        let ch = map.get(key);
+        if (ch) { map.delete(key); map.set(key, ch); }                 // most recently used last
         else {
           ch = { fld: null, lo: { canvas: null, ctx: null, img: null, step: -1, fld: null }, hi: { canvas: null, ctx: null, img: null, step: -1, fld: null } };
-          _chunks.set(key, ch);
-          while (_chunks.size > cap) _chunks.delete(_chunks.keys().next().value);
+          map.set(key, ch);
+          while (map.size > keep) map.delete(map.keys().next().value);
         }
         return ch;
       };
@@ -891,16 +915,26 @@ const FrostSystem = (() => {
         for (const [layer, want] of [[ch.lo, lo], [ch.hi, hi]])
           if ((layer.step !== want || layer.fld !== ch.fld) && (!layer.canvas || performance.now() - t0 < PAINT_BUDGET_MS)) _bake(layer, ch.fld, want);
       };
-      // The base: the view at the coarsest tier, a bake of which covers 4 or
-      // 16 of this tier's chunks. Kept baked first, so there is always
-      // something to borrow; it costs a bake or two when new ground comes
-      // into view, and follows the cover with the rest.
-      if (tier > 0) {
-        const C0 = TIER_TILES[0] * TILE;
-        const bx0 = Math.max(0, Math.floor(worldLeft / C0)), bx1 = Math.min(Math.ceil(COLS / TIER_TILES[0]) - 1, Math.floor((worldLeft + worldW) / C0));
-        const by0 = Math.max(0, Math.floor(worldTop / C0)),  by1 = Math.min(Math.ceil(ROWS / TIER_TILES[0]) - 1, Math.floor((worldTop + worldH) / C0));
-        for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) update(chunk(0, bx, by), 0, bx, by, onCut ? CUT_BUDGET_MS : undefined);
+      // The camera's speed, for baking ahead of a pan: world px a second,
+      // smoothed over a few frames; a jump (a cut, a load) resets it.
+      {
+        const now = performance.now(), dt = (now - _panT) / 1000;
+        if (_panX === null || dt <= 0 || dt > 0.5 || onCut) { _velX = _velY = 0; }
+        else {
+          const k = Math.min(1, dt * 8);
+          _velX += ((worldLeft - _panX) / dt - _velX) * k;
+          _velY += ((worldTop - _panY) / dt - _velY) * k;
+        }
+        _panX = worldLeft; _panY = worldTop; _panT = now;
       }
+      // The stand-in: every chunk of it the view touches, kept baked first,
+      // so there is always something to borrow; it follows the cover with
+      // the rest.
+      const C0 = TIER_TILES[STAND] * TILE;
+      const smx = Math.ceil(COLS / TIER_TILES[STAND]) - 1, smy = Math.ceil(ROWS / TIER_TILES[STAND]) - 1;
+      const bx0 = Math.max(0, Math.floor(worldLeft / C0)), bx1 = Math.min(smx, Math.floor((worldLeft + worldW) / C0));
+      const by0 = Math.max(0, Math.floor(worldTop / C0)),  by1 = Math.min(smy, Math.floor((worldTop + worldH) / C0));
+      for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) update(chunk(STAND, bx, by), STAND, bx, by, onCut ? CUT_BUDGET_MS : undefined);
       for (let cy = cy0; cy <= cy1; cy++) {
         for (let cx = cx0; cx <= cx1; cx++) {
           const ch = chunk(tier, cx, cy);
@@ -909,18 +943,42 @@ const FrostSystem = (() => {
           if (!put(ch, 1, 1, N, N, dx, dy, N, N)) borrow(cx, cy, dx, dy);
         }
       }
-      // Time to spare: bake one chunk of the ring just off screen, so a pan
-      // finds it ready.
+      // Ahead of a pan: the ring of stand-in chunks round the view (two deep
+      // on the side it is moving to), nearest where the view will be in
+      // LOOKAHEAD_S first. Only their fields: their snow is painted once they
+      // are on screen. One is worked on a slice every frame, whatever the
+      // view's own chunks took, so a pan can't outrun it for long.
+      const ax = worldLeft + worldW / 2 + _velX * LOOKAHEAD_S, ay = worldTop + worldH / 2 + _velY * LOOKAHEAD_S;
+      const sp = Math.hypot(_velX, _velY) > 50;
+      const rx0 = Math.max(0, bx0 - 1 - (sp && _velX < 0 ? 1 : 0)), rx1 = Math.min(smx, bx1 + 1 + (sp && _velX > 0 ? 1 : 0));
+      const ry0 = Math.max(0, by0 - 1 - (sp && _velY < 0 ? 1 : 0)), ry1 = Math.min(smy, by1 + 1 + (sp && _velY > 0 ? 1 : 0));
+      let ahead = null, aheadD = Infinity;
+      for (let ry = ry0; ry <= ry1; ry++) for (let rx = rx0; rx <= rx1; rx++) {
+        if (rx >= bx0 && rx <= bx1 && ry >= by0 && ry <= by1) continue;
+        const och = _stand.get(STAND + '|' + rx + ',' + ry);
+        if (och && och.fld && och.fld.zoneVer === zoneVer) continue;
+        const d = Math.hypot((rx + 0.5) * C0 - ax, (ry + 0.5) * C0 - ay);
+        if (d < aheadD) { aheadD = d; ahead = [rx, ry]; }
+      }
+      if (ahead) {
+        const ch = chunk(STAND, ahead[0], ahead[1]);
+        if (!ch.job || ch.job.zoneVer !== zoneVer) ch.job = _bakeField(STAND, ahead[0], ahead[1], zoneVer);
+        if (ch.job.rows(Math.max(t0 + RING_BUDGET_MS, performance.now() + STAND_SLICE_MS))) { ch.fld = ch.job.fld; ch.job = null; }
+      }
+      // Time to spare: bake one chunk of this tier's ring just off screen,
+      // the one nearest where the pan is going, so a pan finds it ready.
       if (performance.now() - t0 < BAKE_BUDGET_MS) {
         const mx = Math.ceil(COLS / CT) - 1, my = Math.ceil(ROWS / CT) - 1;
-        ring: for (let cy = cy0 - 1; cy <= cy1 + 1; cy++) for (let cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+        let best = null, bestD = Infinity;
+        for (let cy = cy0 - 1; cy <= cy1 + 1; cy++) for (let cx = cx0 - 1; cx <= cx1 + 1; cx++) {
           if (cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1) continue;
           if (cx < 0 || cy < 0 || cx > mx || cy > my) continue;
-          const key = tier + '|' + cx + ',' + cy, ch = _chunks.get(key);
-          if (ch && ch.fld) continue;
-          update(chunk(tier, cx, cy), tier, cx, cy, RING_BUDGET_MS);
-          break ring;
+          const och = _chunks.get(tier + '|' + cx + ',' + cy);
+          if (och && och.fld) continue;
+          const d = Math.hypot((cx + 0.5) * size - ax, (cy + 0.5) * size - ay);
+          if (d < bestD) { bestD = d; best = [cx, cy]; }
         }
+        if (best) update(chunk(tier, best[0], best[1]), tier, best[0], best[1], RING_BUDGET_MS);
       }
       ctx.save();
       ctx.imageSmoothingEnabled = true;
