@@ -33516,7 +33516,11 @@ const IndNightLights = (() => {
           for (let k = i; k < n; k++) run(sg, off.multiply(q[k][0]), q[k][1]);
           ctx = c;
           sg.save(); sg.globalCompositeOperation = 'destination-out';
-          for (const [cv, om, dx, dy, dw, dh] of hit) { sg.setTransform(off.multiply(om)); sg.drawImage(cv, dx, dy, dw, dh); }
+          // A bitmap can be dropped (sized 0 x 0) after it was noted and before
+          // this runs: a re-bake, a failed bake or a cache sweep the same frame.
+          // drawImage throws on one, which used to stop the frame loop and
+          // freeze the world (2026-12-21): skip it.
+          for (const [cv, om, dx, dy, dw, dh] of hit) { if (!cv.width || !cv.height) continue; sg.setTransform(off.multiply(om)); sg.drawImage(cv, dx, dy, dw, dh); }
           sg.restore();
           c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
           c.drawImage(scr, 0, 0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);

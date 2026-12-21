@@ -33,10 +33,26 @@
        job { kind: 'png' }        done(Blob) of the w x h picture as a PNG,
                                   encoded in the worker
      done(null) on any failure (tainted canvas, worker error).
+
+   No answer within TIMEOUT_MS counts as a failure (done(null)), and after
+   GIVE_UP of those, or a worker error, it is off for the session: ready()
+   false, every caller back on the old in-frame read-back, slower but sure.
+   (Pierce, 2026-12-21: on another PC 0.9.68's world froze while the UI
+   ran. A kind of building waiting on its answer is drawn live, not from
+   its bitmap, and an answer that never came left a whole city drawn live
+   every frame, seconds a frame.)
    ═══════════════════════════════════════════════════════════════════ */
 const AsyncPixels = (() => {
-  let ok = null, worker = null, seq = 0, inFlight = 0;
+  let ok = null, worker = null, seq = 0, inFlight = 0, late = 0;
   const waiters = new Map();
+  const TIMEOUT_MS = 2000, GIVE_UP = 3;
+  // Off for good: every read still waiting fails now.
+  function _off() {
+    ok = false;
+    try { if (worker) worker.terminate(); } catch (_e) { /* gone already */ }
+    worker = null;
+    for (const id of [...waiters.keys()]) _finish(id, null);
+  }
   const SRC = `
 let cv = null, cx = null;
 try {
@@ -81,9 +97,11 @@ onmessage = async (ev) => {
   postMessage({ id: m.id, out }, out && out.buffer ? [out.buffer] : []);
 };`;
   function _finish(id, out) {
-    const f = waiters.get(id);
-    if (!f) return;
+    const w = waiters.get(id);
+    if (!w) return;
     waiters.delete(id);
+    clearTimeout(w.timer);
+    const f = w.done;
     inFlight = Math.max(0, inFlight - 1);
     try { f(out); } catch (e) { console.error(e); }
   }
@@ -95,11 +113,13 @@ onmessage = async (ev) => {
       // A blob worker, so it also runs from app:// and file://.
       worker = new Worker(URL.createObjectURL(new Blob([SRC], { type: 'text/javascript' })));
       worker.onmessage = (ev) => {
-        if ('hello' in ev.data) { ok = ev.data.hello ? true : false; if (!ok) worker.terminate(); return; }
+        if ('hello' in ev.data) { if (ok === 'wait') { ok = ev.data.hello ? true : false; if (!ok) _off(); } return; }
         _finish(ev.data.id, ev.data.out);
       };
-      worker.onerror = () => { ok = false; for (const id of [...waiters.keys()]) _finish(id, null); };
+      worker.onerror = () => _off();
       ok = 'wait';
+      // A worker that never says hello: the old way for good.
+      setTimeout(() => { if (ok === 'wait') _off(); }, 10000);
     } catch (_e) { ok = false; }
     return false;
   }
@@ -109,12 +129,18 @@ onmessage = async (ev) => {
     try { p = createImageBitmap(cv, 0, 0, w, h); } catch (_e) { return false; }
     const id = ++seq;
     inFlight++;
-    waiters.set(id, done);
+    const timer = setTimeout(() => {
+      if (!waiters.has(id)) return;
+      _finish(id, null);
+      if (++late >= GIVE_UP) _off();
+    }, TIMEOUT_MS);
+    waiters.set(id, { done, timer });
     p.then(bm => {
       if (ok !== true || !waiters.has(id)) { bm.close(); _finish(id, null); return; }
-      worker.postMessage({ id, bm, w, h, kind: job.kind, thr: job.thr }, [bm]);
+      try { worker.postMessage({ id, bm, w, h, kind: job.kind, thr: job.thr }, [bm]); }
+      catch (_e) { try { bm.close(); } catch (_e2) { /* closed */ } _finish(id, null); }
     }, () => _finish(id, null));
     return true;
   }
-  return { ready, read, get inFlight() { return inFlight; } };
+  return { ready, read, get inFlight() { return inFlight; }, get state() { return ok; }, _off };
 })();

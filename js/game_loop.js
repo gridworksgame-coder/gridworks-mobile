@@ -828,7 +828,23 @@ const GameLoop = (() => {
     return horiz ? { col, row: L.r } : { col: L.c, row };
   }
 
+  // _frame asks for the next frame as its last step, so an error thrown
+  // anywhere in it used to end the loop for good: the world and the clock
+  // stood still while the menus and panels went on working (2026-12-21, a
+  // night-lights drawImage on a dropped bitmap). Now the error is logged
+  // and the next frame is asked for all the same.
   function frame(now) {
+    let done = false;
+    try { _frame(now); done = true; }
+    catch (err) { _frameError(err); }
+    finally { if (!done) requestAnimationFrame(frame); }
+  }
+  const _frameErrSeen = new Set();
+  function _frameError(err) {
+    const key = String(err && err.stack || err).slice(0, 300);
+    if (_frameErrSeen.size < 50 && !_frameErrSeen.has(key)) { _frameErrSeen.add(key); console.error('[frame] error caught, loop kept running:', err); }
+  }
+  function _frame(now) {
     const _cap = GfxQuality.fpsCap();
     if (_cap) {
       const iv = 1000 / _cap;

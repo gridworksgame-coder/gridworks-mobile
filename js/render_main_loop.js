@@ -336,8 +336,11 @@ const BuildingSpriteCache = (() => {
   function _measPending(e) {
     if (!eligible(e.type)) return false;
     const rec = _meas.get(_shapeKey(e));
-    return !!(rec && rec.pend && !rec.tries);
+    // Drawn live for PEND_LIVE_MS at most: a slow answer (a weak PC, a
+    // busy worker) must not leave a city drawn live frame after frame.
+    return !!(rec && rec.pend && !rec.tries && performance.now() - rec.at < PEND_LIVE_MS);
   }
+  const PEND_LIVE_MS = 600;
   function _measured(e) {
     if (!eligible(e.type)) return null;
     const w = e.width || 1, h = e.height || 1;
@@ -402,7 +405,7 @@ const BuildingSpriteCache = (() => {
       return v;
     };
     if (async && v === null) {
-      const pend = { v: rec ? rec.v : null, tries: rec ? rec.tries : 0, pend: true, prevRec: rec };
+      const pend = { v: rec ? rec.v : null, tries: rec ? rec.tries : 0, pend: true, prevRec: rec, at: now };
       _meas.set(ck, pend);
       const started = AsyncPixels.read(_measGcv, cw, chh, { kind: 'bbox', thr: 24 }, (bx) => {
         if (_meas.get(ck) !== pend) return;   // cleared meanwhile
