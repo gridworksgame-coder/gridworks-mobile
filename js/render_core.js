@@ -123,6 +123,22 @@ const GRASS_DETAIL_ALPHA = 0.55;
 const GD_BLOCK = 3;                  // lush/dry mask: one circle per 3×3 tiles
 const GD_MAX_CIRCLES = 1200;         // more than this in a band: meadow only (GPU hang guard)
 const _grassVarCache = new Map();    // tile key -> [lush, dry] blend weights (cleared with _grassBucketCache)
+// True for a context made with { willReadFrequently: true }: painted on the
+// CPU. Code that reads its drawing back (icon thumbnails, cable-end
+// measuring, building measuring) draws into one, and a GPU-held bitmap drawn
+// into it is read back from the GPU every time, so small cached canvases
+// (glows, nameplates, pipe bands) keep a CPU copy for these and pick it
+// with this.
+const _cpuCtx = new WeakMap();
+function ctxIsCpu(c) {
+  if (!c) return false;
+  let v = _cpuCtx.get(c);
+  if (v === undefined) {
+    try { v = !!(c.getContextAttributes && c.getContextAttributes().willReadFrequently); } catch (_e) { v = false; }
+    _cpuCtx.set(c, v);
+  }
+  return v;
+}
 const _gdHash = (x, y, s) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.3) * 43758.5453; return v - Math.floor(v); };
 function _gdNoise(c, r, cell, s) {
   const x = c / cell, y = r / cell, x0 = Math.floor(x), y0 = Math.floor(y);

@@ -1443,12 +1443,14 @@ function _portSprite(name, a, S) {
   ctx.drawImage(im, a.x - fw / 2, a.y - fw / 2 + PORT_LAYOUT.z * _CW_TAN * 20 * S, fw, fw);
 }
 function _portBand(a, S, col) {                  // the barrel's colour band, tinted once per face and colour
-  const key = a.face + '|' + col;
+  // A CPU copy for a CPU canvas (ctxIsCpu: measuring, icon thumbnails),
+  // where the GPU one was read back on every band drawn
+  const cpu = ctxIsCpu(ctx), key = a.face + '|' + col + (cpu ? '|cpu' : '');
   let cv = _portTint.get(key);
   if (!cv) {
     const im = CoalWaterArt.get('port_band_' + a.face); if (!im) return;
     cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
-    const g = cv.getContext('2d');
+    const g = cpu ? cv.getContext('2d', { willReadFrequently: true }) : cv.getContext('2d');
     g.drawImage(im, 0, 0);
     g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(0, 0, cv.width, cv.height);
     g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
@@ -9532,16 +9534,19 @@ function _anBoard(F, pts, lines, S, glowRGB) {
 // at r. Drawn from one cached blob per colour (alpha 1 to 0) at globalAlpha
 // a: the same falloff as the radial gradient it replaced, without building
 // a gradient (and the GPU its shader) for every glow every frame.
+// cpu: a copy for a CPU canvas (ctxIsCpu: building measuring, icon
+// thumbnails), where a GPU blob made every glow wait on a read-back.
 const _anGlowBlobs = new Map();
-function _anGlowBlob(rgb) {
-  let c = _anGlowBlobs.get(rgb);
+function _anGlowBlob(rgb, cpu) {
+  const key = cpu ? rgb + '|cpu' : rgb;
+  let c = _anGlowBlobs.get(key);
   if (!c) {
     c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    const g = cpu ? c.getContext('2d', { willReadFrequently: true }) : c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(1, `rgba(${rgb},0)`);
     g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     if (_anGlowBlobs.size > 256) _anGlowBlobs.clear();
-    _anGlowBlobs.set(rgb, c);
+    _anGlowBlobs.set(key, c);
   }
   return c;
 }
@@ -9549,7 +9554,7 @@ function _anGlow(x, y, r, rgb, a) {
   if (a <= 0.005 || !(r > 0)) return;
   const ga = ctx.globalAlpha;
   ctx.globalAlpha = ga * Math.min(1, a);
-  ctx.drawImage(_anGlowBlob(rgb), x - r, y - r, r * 2, r * 2);
+  ctx.drawImage(_anGlowBlob(rgb, ctxIsCpu(ctx)), x - r, y - r, r * 2, r * 2);
   ctx.globalAlpha = ga;
 }
 

@@ -127,11 +127,18 @@ const WireReach = (() => {
   // once (its signature), and a stale one catches up when the view zooms in.
   const REMEASURE_ZOOM = 0.35;
   const SIG_CHECK_MS = 250;
-  // Pacing of measurements, see reach(): this much measuring per window (a
-  // frame, near enough), at least one building; a stale one is looked at
-  // again after MEASURE_RETRY_MS.
-  const MEASURE_BUDGET_MS = 2.5, MEASURE_WINDOW_MS = 14, MEASURE_RETRY_MS = 60;
-  let _winAt = 0, _winSpent = 0;
+  // Pacing of measurements, see reach(): this much measuring a frame, at
+  // least one building; a stale one is looked at again after
+  // MEASURE_RETRY_MS. The budget comes back with the next frame. It used to
+  // come back every 14 ms of clock time, so a frame that was already slow
+  // (a first sight of a district: the title screen showcase, a load) got a
+  // fresh budget after every measurement and measured everything in view
+  // at once: 1.6 s of one 4 s frame behind the main menu.
+  const MEASURE_BUDGET_MS = 2.5, MEASURE_RETRY_MS = 60;
+  let _winSpent = 0, _winNext = false;
+  // When a measurement was last put off: the title screen showcase draws a
+  // place out of sight until there are none left (attract_mode.js warm)
+  let _putOffAt = -1e9;
   // A pan faster than this (about 10 screen px a frame at 60fps: the keyboard
   // tops out at 14, a truck being followed stays well under) puts measuring
   // off until FAST_PAN_HOLD_MS after it eases.
@@ -259,8 +266,8 @@ const WireReach = (() => {
         // frame of 10-20ms in the wire pass. Until its turn, a building
         // measured before keeps the cable it has, and a new one's stops at
         // the plot line.
-        if (now - _winAt > MEASURE_WINDOW_MS) { _winAt = now; _winSpent = 0; }
         if (_winSpent >= MEASURE_BUDGET_MS || now < _fastUntil) {
+          _putOffAt = now;
           if (!c) return NO_REACH;
           c.sigAt = now - SIG_CHECK_MS + MEASURE_RETRY_MS;
         } else {
@@ -268,6 +275,7 @@ const WireReach = (() => {
           c = { sig, at: now, sigAt: now, m, depths: new Map() };
           _cache.set(n, c);
           _winSpent += performance.now() - now;
+          if (!_winNext) { _winNext = true; requestAnimationFrame(() => { _winSpent = 0; _winNext = false; }); }
         }
       } else c.sigAt = now;
     }
@@ -347,7 +355,7 @@ const WireReach = (() => {
     return data[(iy * sw + ix) * 4 + 3] >= SOLID_ALPHA;
   }
 
-  return { depth, reach, solidAt };
+  return { depth, reach, solidAt, get putOffAt() { return _putOffAt; } };
 })();
 
 // Sockets queued by renderWire this frame, flat as [x, y, dc, dr, led, ...].

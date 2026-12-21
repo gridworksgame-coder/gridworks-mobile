@@ -2797,8 +2797,11 @@ function _wfPlate(text, cx, cy, S, accent, on) {
   const sc = Math.abs(m.a);
   if (m.b || m.c || !(sc > 0) || Math.abs(Math.abs(m.d) - sc) > sc * 1e-6) { _wfPlateDraw(text, cx, cy, S, accent, on); return; }
   const muted = !!Object.getOwnPropertyDescriptor(ctx, 'shadowBlur');
+  // A CPU copy for a CPU canvas (ctxIsCpu: building measuring, icon
+  // thumbnails): stamping the GPU one there read it back every time
+  const cpu = ctxIsCpu(ctx);
   const q = Math.pow(2, Math.ceil(Math.log2(sc) * 4 - 1e-9) / 4);
-  const key = text + '|' + S + '|' + accent + '|' + (on ? 1 : 0) + '|' + (muted ? 1 : 0) + '|' + q;
+  const key = text + '|' + S + '|' + accent + '|' + (on ? 1 : 0) + '|' + (muted ? 1 : 0) + '|' + q + (cpu ? '|cpu' : '');
   let en = _wfPlateCache.get(key);
   if (!en) {
     if (_wfPlateCache.size > 400) _wfPlateCache.clear();
@@ -2810,7 +2813,7 @@ function _wfPlate(text, cx, cy, S, accent, on) {
     const ox = -tw/2 - mg, oy = -th/2 - 0.5*S - mg, w = tw + 2*mg, h = th + 2*mg;
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.ceil(w * q)); cv.height = Math.max(1, Math.ceil(h * q));
-    const g = cv.getContext('2d');
+    const g = cpu ? cv.getContext('2d', { willReadFrequently: true }) : cv.getContext('2d');
     if (muted && typeof GfxQuality !== 'undefined' && GfxQuality.muteBlur) GfxQuality.muteBlur(g);
     g.setTransform(q, 0, 0, q, -ox * q, -oy * q);
     ctx = g;
