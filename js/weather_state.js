@@ -349,6 +349,26 @@ const FrostSystem = (() => {
   const EDGE_ROUGH  = 0.05;          // how ragged a patch's edge is
   const EDGE_BAND   = 0.012;         // and how hard: about a sample wide, which the smoothed drawing antialiases
   const ZONE_LESS   = 0.8;           // how much higher a zone's ground sets the bar for snow to lie: its streets and lots are ploughed and trodden
+  const NATIONAL_ZONE = 0.3;         // ...and the National Government Zone's share of that: mostly lawns and gardens, only its paths are cleared
+  // How much a tile counts as government zone ground for the snow: the town
+  // square fully, the National Government Zone (a detached rect, index > 0)
+  // lightly, nothing outside their outlines. This used ZoneSystem.isInGovZone,
+  // which is for keeping houses away: it takes in a 16-tile buffer round the
+  // national zone and all the land held for it to grow into, so a blizzard
+  // left a wide ring of open country round it bare and its lawns nearly so
+  // (Pierce, 2026-12-21, Last Park).
+  function _govW(c, r, rects) {
+    for (const R of rects) if (c >= R.minC && c <= R.maxC && r >= R.minR && r <= R.maxR) return R._i > 0 ? NATIONAL_ZONE : 1;
+    return 0;
+  }
+  function _govRects(c0, r0, c1, r1) {
+    const out = [];
+    if (typeof ZoneSystem === 'undefined' || !ZoneSystem.getZoneRects) return out;
+    (ZoneSystem.getZoneRects('government') || []).forEach((R, i) => {
+      if (R.maxC >= c0 && R.minC <= c1 && R.maxR >= r0 && R.minR <= r1) out.push({ minC: R.minC, maxC: R.maxC, minR: R.minR, maxR: R.maxR, _i: i });
+    });
+    return out;
+  }
   const _chunks = new Map();         // "tier|cx,cy" -> { lo, hi }: the two steps either side of the cover
   let _tier = 1;
   let _comp = null, _compCtx = null; // the view's snow, put together a sample to a pixel, then drawn once
@@ -389,14 +409,14 @@ const FrostSystem = (() => {
     const rects = [];
     for (const k of ['residential', 'commercial', 'industrial'])
       for (const R of (ZoneSystem.getZoneRects(k) || [])) if (R.maxC >= c - 2 && R.minC <= c + 2 && R.maxR >= r - 2 && R.minR <= r + 2) rects.push(R);
-    const gov = !!ZoneSystem.isInGovZone;
+    const gov = _govRects(c - 2, r - 2, c + 2, r + 2);
     let s = 0;
     for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
       const cc = c + dc, rr = r + dr;
-      let z = false;
-      for (const R of rects) if (cc >= R.minC && cc <= R.maxC && rr >= R.minR && rr <= R.maxR) { z = true; break; }
-      if (!z && gov) z = ZoneSystem.isInGovZone(cc, rr);
-      if (z) s += _ZW[dr + 2] * _ZW[dc + 2];
+      let z = 0;
+      for (const R of rects) if (cc >= R.minC && cc <= R.maxC && rr >= R.minR && rr <= R.maxR) { z = 1; break; }
+      if (!z && gov.length) z = _govW(cc, rr, gov);
+      if (z) s += z * _ZW[dr + 2] * _ZW[dc + 2];
     }
     return s / 81;
   }
@@ -482,14 +502,14 @@ const FrostSystem = (() => {
     const rects = [];
     if (typeof ZoneSystem !== 'undefined' && ZoneSystem.getZoneRects) for (const k of ['residential', 'commercial', 'industrial'])
       for (const r of (ZoneSystem.getZoneRects(k) || [])) if (r.maxC >= b0c && r.minC <= b0c + M && r.maxR >= b0r && r.minR <= b0r + M) rects.push(r);
-    const gov = typeof ZoneSystem !== 'undefined' && !!ZoneSystem.isInGovZone;
+    const gov = _govRects(b0c, b0r, b0c + M, b0r + M);
     let zone = new Float32Array(M * M), any = false;
     for (let tr = 0; tr < M; tr++) for (let tc = 0; tc < M; tc++) {
       const c = b0c + tc, r = b0r + tr;
       let z = 0;
       for (let q = 0; q < rects.length; q++) { const R = rects[q]; if (c >= R.minC && c <= R.maxC && r >= R.minR && r <= R.maxR) { z = 1; break; } }
-      if (!z && gov && ZoneSystem.isInGovZone(c, r)) z = 1;
-      if (z) { zone[tr * M + tc] = 1; any = true; }
+      if (!z && gov.length) z = _govW(c, r, gov);
+      if (z) { zone[tr * M + tc] = z; any = true; }
     }
     if (any) for (let pass = 0; pass < 2; pass++) {          // two box blurs: a soft ~2 tile edge
       const out = new Float32Array(M * M);
