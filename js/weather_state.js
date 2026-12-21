@@ -1336,6 +1336,20 @@ const BuildingSnow = (() => {
   // then rather than snapping onto every building of that kind at once.
   const ARRIVE_MS = 600;
   const _arrived = new Map();        // key -> when its overlay was first drawn (performance.now)
+  // Snow popping in on a pan (Pierce, 2026-12-21, Last Park in winter): a
+  // kind (or a family home, baked one apiece) was only queued once it was on
+  // screen, and the queue only ran in idle time, which a pan hardly leaves:
+  // one pass every ~250 ms, so on new ground roofs stood bare for seconds,
+  // then faded in. Now what is on screen is baked right after the frame
+  // (`_urgent`, URGENT_MS), buildings up to AHEAD of a view's width off
+  // screen are queued before they come in, an overlay baked before its
+  // building came into view is shown at once (`_bakedAt`), and a home whose
+  // key changes (its rendered sprite came in) keeps its last overlay until
+  // the new one is baked (`_lastKey`).
+  const _urgent = new Map();         // key -> entity: on screen, not baked yet
+  const _bakedAt = new Map();        // key -> when its bake finished
+  const _lastKey = new WeakMap();    // entity -> the key of the overlay last laid on it
+  const URGENT_MS = 6, AHEAD = 0.5;
   let _types = null;
 
   function _typeList() {
@@ -1587,22 +1601,31 @@ const BuildingSnow = (() => {
 
   // One baking pass, in a task of its own between frames (idle time when
   // there is any, and within 250 ms regardless).
+  let _passIdle = false;
   function _schedule() {
-    if (_pass || !_queue.size) return;
+    if (_pass && _passIdle && _urgent.size) { cancelIdleCallback(_pass); _pass = 0; }   // something on screen came up: don't wait for idle
+    if (_pass || (!_queue.size && !_urgent.size)) return;
     const run = () => {
       _pass = 0;
       const t0 = performance.now();
-      for (const [key, e] of _queue) {
+      for (const [key, e] of _urgent) {
+        _urgent.delete(key); _queue.delete(key);
+        if (!_cache.has(key) || !_roof.has(key)) { _cache.set(key, _bake(e)); _bakedAt.set(key, performance.now()); if (!_perHouse(e) && !_rebake.has(key)) _rebake.set(key, performance.now() + REBAKE_MS); }
+        if (performance.now() - t0 > URGENT_MS) break;
+      }
+      if (performance.now() - t0 < BAKE_BUDGET_MS) for (const [key, e] of _queue) {
         _queue.delete(key);
         if (!_cache.has(key) || !_roof.has(key)) {
-          _cache.set(key, _bake(e));
+          _cache.set(key, _bake(e)); _bakedAt.set(key, performance.now());
           if (!_perHouse(e) && !_rebake.has(key)) _rebake.set(key, performance.now() + REBAKE_MS);
         }
         if (performance.now() - t0 > BAKE_BUDGET_MS) break;
       }
       _schedule();
     };
-    _pass = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 250 }) : setTimeout(run, 16);
+    // On-screen work goes right after this frame; the rest waits for idle time.
+    if (_urgent.size) { _passIdle = false; _pass = setTimeout(run, 0); }
+    else { _passIdle = typeof requestIdleCallback === 'function'; _pass = _passIdle ? requestIdleCallback(run, { timeout: 250 }) : setTimeout(run, 16); }
   }
 
   return {
@@ -1622,10 +1645,11 @@ const BuildingSnow = (() => {
       // Without snow, a dust storm's settled dust is a film over each
       // building's silhouette (DustSystem.settled).
       const dust = cover <= SHOW_FROM && typeof DustSystem !== 'undefined' ? DustSystem.settled : 0;
-      if (cover <= SHOW_FROM && dust < 0.02) { if (cover < 0.02 && _cache.size) { _cache.clear(); _queue.clear(); _arrived.clear(); _sil.clear(); _rebake.clear(); } return; }
+      if (cover <= SHOW_FROM && dust < 0.02) { if (cover < 0.02 && _cache.size) { _cache.clear(); _queue.clear(); _urgent.clear(); _bakedAt.clear(); _arrived.clear(); _sil.clear(); _rebake.clear(); } return; }
       c.save();
       const alpha = dust ? 0.6 * Math.min(1, dust * 1.4) : Math.min(1, (cover - SHOW_FROM) / (SHOW_FULL - SHOW_FROM));
       const now = performance.now();
+      const aheadC = Math.max(6, Math.round((cEnd - cStart) * AHEAD)), aheadR = Math.max(6, Math.round((rEnd - rStart) * AHEAD));
       for (const type of _typeList()) {
         const set = EntityRegistry.getByType(type);
         if (!set || !set.size) continue;
@@ -1639,15 +1663,22 @@ const BuildingSnow = (() => {
           // the finished sprite) hung in mid-air over the scaffolding and the
           // half-raised walls. It snows over once it is built.
           // (A bake reaches up to 6 tiles to the sides and 8 up: see _bake.)
-          if (e.col + w + 6 < cStart || e.col - 6 > cEnd || e.row + h < rStart || e.row - 8 > rEnd || e._irreparable || e._constructing) continue;
+          if (e.col + w + 6 < cStart || e.col - 6 > cEnd || e.row + h < rStart || e.row - 8 > rEnd || e._irreparable || e._constructing) {
+            // just off screen: baked ahead, so a pan finds it ready
+            if (!dust && !e._irreparable && !e._constructing && e.col + w + 6 >= cStart - aheadC && e.col - 6 <= cEnd + aheadC && e.row + h >= rStart - aheadR && e.row - 8 <= rEnd + aheadR) {
+              const k = _key(e); if (!_cache.has(k) && !_queue.has(k)) _queue.set(k, e);
+            }
+            continue;
+          }
           const key = _key(e);
           const ov = _cache.get(key);
-          if (ov === undefined) { if (!_queue.has(key)) _queue.set(key, e); continue; }
+          if (ov === undefined) { _urgent.set(key, e); const lk = _lastKey.get(e), lo = lk !== undefined ? _cache.get(lk) : undefined; if (lo && !dust) { c.globalAlpha = alpha; _lay(c, lo, e); } continue; }
           // its second bake (see REBAKE_MS): the first stays up until it's done
           if (_rebake.get(key) < now) { _rebake.set(key, Infinity); _roof.delete(key); _queue.set(key, e); }
           if (!ov && !(dust && _sil.get(key))) continue;
+          _lastKey.set(e, key);
           let t = _arrived.get(key);
-          if (t === undefined) _arrived.set(key, t = now);
+          if (t === undefined) { const b = _bakedAt.get(key); _arrived.set(key, t = b !== undefined && now - b > 100 ? now - ARRIVE_MS : now); }   // baked ahead, off screen: no fade
           const arrive = Math.min(1, (now - t) / ARRIVE_MS);
           if (dust) {
             // Just a film of dust over the building itself. The snow's caps
