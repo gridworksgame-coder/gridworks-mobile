@@ -1897,8 +1897,19 @@ function _nbHash(c, r, salt) {
 }
 
 const _zonePlanCache = new Map();
+// The national zone's CLASSIFIED plot (Hyperion Station's reserved site,
+// NationalProject.reservedSite) is held empty until the station is built
+// (Pierce, 2026-12-21: "make sure that whole reserved space has nothing in
+// it"): its tiles block routes, set pieces and lawn decor like a building
+// does, but raise no forecourt round them, and wild trees on it are cleared.
+function _zoneHeldSite(zoneKey) {
+  if (zoneKey !== 'government' || typeof NationalProject === 'undefined' || !NationalProject.reservedSite) return null;
+  try { return NationalProject.reservedSite(); } catch (_e) { return null; }
+}
 function _zoneGroundPlan(zoneKey, rect) {
-  const key = zoneKey + ':' + ZoneSystem.getVersion() + ':' + rect.minC + ',' + rect.minR + ',' + rect.maxC + ',' + rect.maxR;
+  const site = _zoneHeldSite(zoneKey);
+  const key = zoneKey + ':' + ZoneSystem.getVersion() + ':' + rect.minC + ',' + rect.minR + ',' + rect.maxC + ',' + rect.maxR +
+              (site ? ':h' + site.col + ',' + site.row + ',' + site.w + ',' + site.h : '');
   const hit = _zonePlanCache.get(key);
   if (hit) return hit;
   if (_zonePlanCache.size > 96) _zonePlanCache.clear();
@@ -1915,6 +1926,12 @@ function _zoneGroundPlan(zoneKey, rect) {
     if (WaterSystem.isWater(c, r)) { blocked[I(c, r)] = 1; continue; }
     const e = GridManager.getEntity(c, r);
     if (e && !GridManager.isVegetation(e) && (e.fromRequest || (e.width || 1) > 1 || (e.height || 1) > 1)) blocked[I(c, r)] = 1;
+  }
+  let held = null;
+  if (site) {
+    held = new Uint8Array(w * h);
+    for (let r = Math.max(r0, site.row); r <= Math.min(r1, site.row + site.h - 1); r++)
+      for (let c = Math.max(c0, site.col); c <= Math.min(c1, site.col + site.w - 1); c++) { blocked[I(c, r)] = 1; held[I(c, r)] = 1; }
   }
   const free = (c, r) => inside(c, r) && !blocked[I(c, r)];
 
@@ -2040,7 +2057,7 @@ function _zoneGroundPlan(zoneKey, rect) {
     }
   }
 
-  const plan = { c0, c1, r0, r1, w, path, front, blocked, portals, portalAt };
+  const plan = { c0, c1, r0, r1, w, path, front, blocked, held, portals, portalAt, national: !!rect.label };
   _zonePlanCache.set(key, plan);
   _zoneClearVeg(plan);
   return plan;
@@ -2053,9 +2070,9 @@ function _zoneGroundPlan(zoneKey, rect) {
 // version, so this doesn't re-route the network it was cleared for.
 function _zoneClearVeg(plan) {
   setTimeout(() => {
-    const { c0, c1, r0, r1, w, path } = plan;
+    const { c0, c1, r0, r1, w, path, held } = plan;
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-      if (!path[(r - r0) * w + (c - c0)]) continue;
+      if (!path[(r - r0) * w + (c - c0)] && !(held && held[(r - r0) * w + (c - c0)])) continue;
       const e = GridManager.getEntity(c, r);
       if (e && (e.type === T.TREE || e.type === T.BUSH) && e.col === c && e.row === r) GridManager.removeEntity(c, r);
     }
@@ -2589,7 +2606,7 @@ function _zoneGroundCtx(zoneKey, rect, cc0, cc1, rr0, rr1, shade) {
     isPath:  (c, r) => inZone(c, r) && path[(r - r0) * w + (c - c0)] === 1,
     isOpen:  (c, r) => inZone(c, r) && !blocked[(r - r0) * w + (c - c0)] && !path[(r - r0) * w + (c - c0)],
     isFront: (c, r) => inZone(c, r) && front[(r - r0) * w + (c - c0)] === 1,
-    isBlocked: (c, r) => inZone(c, r) && blocked[(r - r0) * w + (c - c0)] === 1,
+    isBlocked: (c, r) => inZone(c, r) && blocked[(r - r0) * w + (c - c0)] === 1 && !(plan.held && plan.held[(r - r0) * w + (c - c0)]),
     // the tile just outside the zone where a street runs into a tunnel
     isPortal: (c, r) => plan.portalAt.has(c + ',' + r),
     col: (R, G, B, a) => `rgba(${Math.round(Math.max(0, Math.min(255, R*shade)))},${Math.round(Math.max(0, Math.min(255, G*shade)))},${Math.round(Math.max(0, Math.min(255, B*shade)))},${a === undefined ? 1 : a})`,
@@ -4508,6 +4525,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
 
   // Lawns: clipped hedges along their paved edges, and civic features
   const hedges = new Path2D(), trees = [], features = [];
+  const sparse = !!Z.plan.national;   // the national zone's lawns stay mostly open (Pierce, 2026-12-21)
   for (let r = Z.lr0; r <= Z.lr1; r++) for (let c = Z.lc0; c <= Z.lc1; c++) {
     if (isForecourt(c, r)) {
       if (lod > 0 && _nbHash(c, r, 300) < 0.22) features.push(['flags', c*T, r*T, _nbHash(c, r, 301)]);
@@ -4520,6 +4538,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
     if (paved(c, r + 1)) hedges.rect(x + 1, y + T - 5, T - 2, 4);
     if (paved(c - 1, r)) hedges.rect(x + 1, y + 1, 4, T - 2);
     if (paved(c + 1, r)) hedges.rect(x + T - 5, y + 1, 4, T - 2);
+    if (sparse && _nbHash(c, r, 315) < 0.6) continue;
     const hv = _nbHash(c, r, 310);
     if ((isPath(c, r - 1) || isPath(c, r + 1) || isPath(c - 1, r) || isPath(c + 1, r)) && hv < 0.35) {
       features.push(['planter', x + T/2, y + T/2]);

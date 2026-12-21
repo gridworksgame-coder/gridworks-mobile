@@ -739,11 +739,70 @@ const GovernmentSystem = (() => {
     return col < s[0] + d.width && s[0] < col + w && row < s[1] + d.height && s[1] < row + h;
   }
 
+  // Hyperion Station's plot (the CLASSIFIED site) goes as close as it can to
+  // the national buildings already standing (Pierce, 2026-12-21: in Last
+  // Park it was fenced off ~60 tiles west of the National Government
+  // building, the only one built). It is 64x40, so with the founding slots
+  // held it rarely fits inside the block: the random scatter and the
+  // away-from-town fallback put it wherever there was room. This tries every
+  // spot (2-tile steps) in and around the block, nearest the built ones
+  // first, with the same land checks as the fallbacks.
+  function _nearBuilt(col, row, W, H, anchors) {
+    let best = Infinity;
+    for (const a of anchors) {
+      const dc = Math.max(0, a.col - (col + W), col - (a.col + a.w));
+      const dr = Math.max(0, a.row - (row + H), row - (a.row + a.h));
+      best = Math.min(best, dc + dr);
+    }
+    return best;
+  }
+  function _builtNational() {
+    const out = [];
+    for (const t of NATIONAL_TYPES) for (const e of EntityRegistry.getByType(t)) out.push({ col: e.col, row: e.row, w: e.width, h: e.height });
+    return out;
+  }
+  function _findNearNational(W, H, avoid = []) {
+    if (!nationalPlan) return null;
+    const anchors = _builtNational();
+    if (!anchors.length) return null;
+    const p = nationalPlan, m = Math.max(W, H) + SIDE_GAP + 2;
+    const clash = (col, row) => avoid.some(q =>
+      col < q.col + q.w + SIDE_GAP && q.col < col + W + SIDE_GAP && row < q.row + q.h + SIDE_GAP && q.row < row + H + SIDE_GAP);
+    const cand = [];
+    for (let row = p.r0 - m; row <= p.r0 + p.h + m - H; row += 2) for (let col = p.c0 - m; col <= p.c0 + p.w + m - W; col += 2) {
+      if (clash(col, row)) continue;
+      cand.push([_nearBuilt(col, row, W, H, anchors), col, row]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (const [, col, row] of cand) {
+      if (_clearDryLand(col - 1, row - 1, W + 2, H + 2) &&
+          _clearOfZones(col - 1, row - 1, W + 2, H + 2, 8, ['residential', 'commercial', 'industrial'])) return { col, row };
+    }
+    return null;
+  }
+
   function _reserveNationalSlot(type) {
     if (!nationalPlan) return null;
     nationalPlan.slots = nationalPlan.slots || {};
     const d0 = EntityDefs[type];
-    const have = nationalPlan.slots[type];
+    let have = nationalPlan.slots[type];
+    // Once per plan: a station plot reserved before the rule above, much
+    // further from the built ones than it could be, is moved in (the plot
+    // only holds land, nothing stands on it yet).
+    if (have && d0 && type === T.NATIONALGRID && !(nationalPlan.nearChecked || {})[type] && EntityRegistry.getByType(type).size === 0) {
+      nationalPlan.nearChecked = { ...(nationalPlan.nearChecked || {}), [type]: true };
+      const anchors = _builtNational();
+      if (anchors.length) {
+        const now = _nearBuilt(have[0], have[1], d0.width, d0.height, anchors);
+        const b = now > SIDE_GAP + 6 ? _findNearNational(d0.width, d0.height, _nationalTaken(type)) : null;
+        if (b && _nearBuilt(b.col, b.row, d0.width, d0.height, anchors) < now - 6) {
+          nationalPlan.slots[type] = have = [b.col, b.row];
+          // the zone grew to take the old plot in: drawn again round the new one
+          if (typeof ZoneSystem !== 'undefined') try { ZoneSystem.rebuild(); } catch (_e) {}
+          return have;
+        }
+      }
+    }
     if (have && d0) {
       const me = { col: have[0], row: have[1], w: d0.width, h: d0.height };
       const hit = _nationalTaken(type).some(p =>
@@ -754,7 +813,7 @@ const GovernmentSystem = (() => {
       // on the plan so the search runs once, not every frame the fence draws.
       const outside = !(me.col >= nationalPlan.c0 && me.col + me.w <= nationalPlan.c0 + nationalPlan.w &&
                         me.row >= nationalPlan.r0 && me.row + me.h <= nationalPlan.r0 + nationalPlan.h);
-      if (!hit && outside && !(nationalPlan.awayChecked || {})[type]) {
+      if (!hit && outside && type !== T.NATIONALGRID && !(nationalPlan.awayChecked || {})[type]) {   // the station's plot keeps to the built ones (above)
         nationalPlan.awayChecked = { ...(nationalPlan.awayChecked || {}), [type]: true };
         const b = _findBesideZoneAwayFromCity(d0.width, d0.height, _nationalTaken(type));
         if (b) { nationalPlan.slots[type] = [b.col, b.row]; return nationalPlan.slots[type]; }
@@ -763,8 +822,9 @@ const GovernmentSystem = (() => {
       delete nationalPlan.slots[type];                                  // stale — pick a fresh spot below
     } else if (have) return have;
     const taken = _nationalTaken(type);
-    const got = _scatterInBlock(nationalPlan.c0, nationalPlan.r0, nationalPlan.w, nationalPlan.h, [type], taken);
-    let spot = got ? got[type] : null;
+    let spot = null;
+    if (type === T.NATIONALGRID) { const b = _findNearNational(EntityDefs[type].width, EntityDefs[type].height, taken); if (b) spot = [b.col, b.row]; }
+    if (!spot) { const got = _scatterInBlock(nationalPlan.c0, nationalPlan.r0, nationalPlan.w, nationalPlan.h, [type], taken); spot = got ? got[type] : null; }
     if (!spot) { const b = _findBesideZoneAwayFromCity(EntityDefs[type].width, EntityDefs[type].height, taken); if (b) spot = [b.col, b.row]; }
     if (!spot) { const b = _findBesideNational(EntityDefs[type].width, EntityDefs[type].height, taken); if (b) spot = [b.col, b.row]; }
     if (spot) nationalPlan.slots[type] = spot;
