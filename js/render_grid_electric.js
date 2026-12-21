@@ -158,7 +158,8 @@ const WireReach = (() => {
 
   // The building drawn (static pass) into the scratch canvas: a w x h image
   // whose (0,0) is MARGIN px above-left of the footprint, at scale `sc`.
-  // Returns its pixels, or null if the renderer threw.
+  // Returns the alpha of each pixel (Uint8Array, sw x sh), or null if the
+  // renderer threw.
   function _draw(e, px, py, sw, sh, sc) {
     if (!_cv) { _cv = document.createElement('canvas'); _cx = _cv.getContext('2d', { willReadFrequently: true }); }
     if (_cv.width < sw || _cv.height < sh) { _cv.width = Math.max(_cv.width, sw); _cv.height = Math.max(_cv.height, sh); }
@@ -166,18 +167,52 @@ const WireReach = (() => {
     // buildings have no static/animated split, so their birds, butterflies,
     // people and swinging signs come through the 'static' pass too; caught
     // mid-flight over the lawn, one used to stop a cable dead on the grass.
-    const a = _drawAt(e, px, py, sw, sh, sc, 0);
-    if (!a) return null;
-    const b = _drawAt(e, px, py, sw, sh, sc, 7.3);
-    if (b) for (let i = 3; i < a.length; i += 4) if (b[i] < a[i]) a[i] = b[i];
-    return a;
+    _cx.setTransform(1, 0, 0, 1, 0, 0); _cx.clearRect(0, 0, _cv.width, _cv.height);
+    if (!_drawAt(_cx, e, px, py, sc, 0, 0)) return null;
+    let a;
+    try { a = _cx.getImageData(0, 0, sw, sh).data; } catch (_e) { _cv = _cx = null; return null; }
+    _cx.setTransform(1, 0, 0, 1, 0, 0); _cx.clearRect(0, 0, _cv.width, _cv.height);
+    let b = null;
+    if (_drawAt(_cx, e, px, py, sc, 7.3, 0)) { try { b = _cx.getImageData(0, 0, sw, sh).data; } catch (_e) { _cv = _cx = null; } }
+    const out = new Uint8Array(sw * sh);
+    for (let i = 0, j = 3; i < out.length; i++, j += 4) out[i] = b && b[j] < a[j] ? b[j] : a[j];
+    return out;
   }
-  function _drawAt(e, px, py, sw, sh, sc, t) {
-    _cx.setTransform(1, 0, 0, 1, 0, 0);
-    _cx.clearRect(0, 0, _cv.width, _cv.height);
+
+  // The read-back off the main thread (2026-12-21). getImageData on the
+  // scratch canvas above made the page wait while the GPU handed back every
+  // cached bitmap the building's art is drawn from: ~30 ms a measurement in
+  // Pierce City, one a frame, so a pan zoomed in ran at ~10 fps, a third of
+  // all its time in this one call (Pierce: "lag when moving quickly around
+  // the map", "damn near unplayable"). Now both moments are drawn side by
+  // side into an ordinary (GPU) canvas and AsyncPixels (async_pixels.js)
+  // reads them in a worker; the answer comes back a frame or two later.
+  // Until then a new building's cable stops at the plot line, as it always
+  // did before its first measurement, and a re-measured one keeps its old
+  // reach. Without AsyncPixels (no Worker / OffscreenCanvas): the old way.
+  const ASYNC_MAX = 8;               // measurements in flight at once
+  let _gcv = null, _gcx = null;
+  const _asyncOk = () => typeof AsyncPixels !== 'undefined' && AsyncPixels.ready();
+  // Draws n for measuring and calls done(alpha) later (alpha null on a
+  // failure). false if it couldn't start (the caller measures the old way).
+  function _drawAsync(e, px, py, sw, sh, sc, done) {
+    if (!_asyncOk()) return false;
+    if (!_gcv) { _gcv = document.createElement('canvas'); _gcx = _gcv.getContext('2d'); }
+    if (_gcv.width < sw * 2 || _gcv.height < sh) { _gcv.width = Math.max(_gcv.width, sw * 2); _gcv.height = Math.max(_gcv.height, sh); }
+    _gcx.setTransform(1, 0, 0, 1, 0, 0); _gcx.clearRect(0, 0, _gcv.width, _gcv.height);
+    if (!_drawAt(_gcx, e, px, py, sc, 0, 0, sw, sh)) return done(null), true;
+    _drawAt(_gcx, e, px, py, sc, 7.3, sw, sw, sh);
+    return AsyncPixels.read(_gcv, sw * 2, sh, { kind: 'min2' }, done);
+  }
+  // clipW/clipH: keep the drawing inside its own sw x sh box (the two
+  // moments sit side by side in one canvas, and art past the box would
+  // spill into the other's).
+  function _drawAt(g, e, px, py, sc, t, ox, clipW, clipH) {
+    g.save();
+    if (clipW) { g.setTransform(1, 0, 0, 1, 0, 0); g.beginPath(); g.rect(ox, 0, clipW, clipH); g.clip(); }
     // Drawn at its real world position (so anything the renderer derives
     // from position is unchanged), shifted into the scratch canvas.
-    _cx.setTransform(sc, 0, 0, sc, sc * (MARGIN - px), sc * (MARGIN - py));
+    g.setTransform(sc, 0, 0, sc, sc * (MARGIN - px) + ox, sc * (MARGIN - py));
     const saved = ctx;
     // As it looks wired up and content: the status dots a struggling
     // customer shows in its corner and the NO POWER plate are overlays, not
@@ -185,7 +220,7 @@ const WireReach = (() => {
     const keep = { powered: e.powered, reliability: e.reliability, satisfaction: e.satisfaction };
     e.powered = true; e.reliability = 100; e.satisfaction = 100;
     try {
-      ctx = _cx;
+      ctx = g;
       // Without its contact shadow. That is a bitmap held on the GPU, and
       // drawing it into this CPU canvas made the read-back below wait on the
       // GPU — ~15ms a building, which was the whole cost of a measurement.
@@ -193,23 +228,29 @@ const WireReach = (() => {
       const draw = () => withoutImageFills(() => SplitPhase.run('static', () => renderEntityAt(e, px, py, t)));
       if (typeof ContactShadow !== 'undefined' && ContactShadow.without) ContactShadow.without(draw); else draw();
     } catch (_e) {
-      return null;
+      return false;
     } finally {
       ctx = saved;
+      g.restore();
       e.powered = keep.powered; e.reliability = keep.reliability; e.satisfaction = keep.satisfaction;
     }
-    return _cx.getImageData(0, 0, sw, sh).data;
+    return true;
   }
 
   // Each building is drawn once, whole, and every cable into it reads that
   // image; a big one at a reduced scale (WHOLE_MAX_PX).
-  function _measure(e) {
+  // done(m) is called with the measurement (or null), now or a little later.
+  function _measure(e, done) {
     const w = (e.width || 1) * TILE + MARGIN * 2, h = (e.height || 1) * TILE + MARGIN * 2;
     const { x: px, y: py } = GridManager.tileToWorld(e.col, e.row);
     const sc = w * h > WHOLE_MAX_PX ? Math.sqrt(WHOLE_MAX_PX / (w * h)) : 1;
     const sw = Math.ceil(w * sc), sh = Math.ceil(h * sc);
-    const data = _draw(e, px, py, sw, sh, sc);
-    return data ? { data, sw, sh, sc, w, h, px, py } : null;
+    const wrap = data => data ? { data, sw, sh, sc, w, h, px, py } : null;
+    if (_asyncOk()) {
+      if (AsyncPixels.inFlight >= ASYNC_MAX) return done(undefined);   // too many in flight: try again shortly
+      if (_drawAsync(e, px, py, sw, sh, sc, a => done(wrap(a)))) return;
+    }
+    done(wrap(_draw(e, px, py, sw, sh, sc)));
   }
 
   // How far sideways the cable may turn to find the building when nothing
@@ -270,13 +311,21 @@ const WireReach = (() => {
           _putOffAt = now;
           if (!c) return NO_REACH;
           c.sigAt = now - SIG_CHECK_MS + MEASURE_RETRY_MS;
-        } else {
-          const m = _measure(n);
-          c = { sig, at: now, sigAt: now, m, depths: new Map() };
-          _cache.set(n, c);
+        } else if (!c || !c.pend) {
+          // Until the measurement is back, a building measured before keeps
+          // its reach (c.m) and a new one's cable stops at the plot line.
+          const old = c;
+          const rec = { sig, at: now, sigAt: now, m: old ? old.m : null, depths: old ? old.depths : new Map(), pend: true };
+          _cache.set(n, rec);
+          c = rec;
+          _measure(n, m => {
+            rec.pend = false;
+            if (m === undefined) { rec.sig = null; rec.sigAt = performance.now() - SIG_CHECK_MS + MEASURE_RETRY_MS; return; }
+            rec.m = m; rec.depths = new Map();
+          });
           _winSpent += performance.now() - now;
           if (!_winNext) { _winNext = true; requestAnimationFrame(() => { _winSpent = 0; _winNext = false; }); }
-        }
+        } else c.sigAt = now;
       } else c.sigAt = now;
     }
     if (!c.m) return NO_REACH;
@@ -293,7 +342,7 @@ const WireReach = (() => {
     const solid = (x, y) => {
       x = Math.round(x * sc); y = Math.round(y * sc);
       if (x < 0 || y < 0 || x >= sw || y >= sh) return false;
-      return data[(y * sw + x) * 4 + 3] >= SOLID_ALPHA;
+      return data[y * sw + x] >= SOLID_ALPHA;
     };
     const qx = -dr, qy = dc;                         // across the cable
     d = null;
@@ -352,7 +401,7 @@ const WireReach = (() => {
     const { data, sw, sh, sc, px, py } = c.m;
     const ix = Math.round((x - px + MARGIN) * sc), iy = Math.round((y - py + MARGIN) * sc);
     if (ix < 0 || iy < 0 || ix >= sw || iy >= sh) return false;
-    return data[(iy * sw + ix) * 4 + 3] >= SOLID_ALPHA;
+    return data[iy * sw + ix] >= SOLID_ALPHA;
   }
 
   return { depth, reach, solidAt, get putOffAt() { return _putOffAt; } };

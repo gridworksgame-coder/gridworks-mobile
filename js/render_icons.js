@@ -1904,6 +1904,56 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     return c;
   }
 
+  // Off the main thread where it can be (AsyncPixels, 2026-12-21). The
+  // thumbnail was drawn into a CPU canvas so the crop could read it back,
+  // and a CPU canvas has to decode each big sprite again on the CPU: one
+  // tree layer took 1.6 s in a single drawImage, the multi-second freezes
+  // a fresh install (or a new version) had for its first minutes of play on
+  // Pierce City. Now it is drawn into an ordinary (GPU) canvas, a worker
+  // finds the box that was painted, and done(thumbnail) is called a frame
+  // or two later. Returns true if it went that way; otherwise build() is
+  // used, as before.
+  function buildAsync(type, done) {
+    if (typeof AsyncPixels === 'undefined' || !AsyncPixels.ready()) return false;
+    if (SKIP.has(type) || !EntityDefs[type] || typeof renderEntityAt !== 'function') return false;
+    if (type === T.LAMP || type === T.HVPYLON) return false;
+    const e = _thumbEntity(type);
+    const w = e.width * TILE, h = e.height * TILE;
+    const k = Math.min((SIZE - 4) / w, (SIZE - 4) / h);
+    const PAD = 1.8;
+    const off = document.createElement('canvas');
+    off.width = off.height = SIZE;
+    off.getContext('2d');                 // a GPU canvas: _drawThumb's own ask for a CPU one is then ignored
+    const first = _drawThumb(e, off, SIZE, w, h, k, true);
+    if (first !== true) { done(first); return true; }
+    const blank = (bb) => !bb || bb[4] < SIZE * SIZE * 255 * 0.03;
+    const ok = AsyncPixels.read(off, SIZE, SIZE, { kind: 'bbox', thr: 24 }, (bb) => {
+      if (bb === null) { off._noStore = true; done(off); return; }   // can't be read (file://): used uncropped, as build() does
+      if (bb && (bb[0] <= 0 || bb[1] <= 0 || bb[2] >= SIZE - 1 || bb[3] >= SIZE - 1)) {
+        const S2 = Math.round(SIZE * PAD), big = document.createElement('canvas');
+        big.width = big.height = S2;
+        big.getContext('2d');
+        let started = false;
+        if (_drawThumb(e, big, S2, w, h, k, true) === true) {
+          started = AsyncPixels.read(big, S2, S2, { kind: 'bbox', thr: 24 }, (b2) => {
+            if (b2) done(_crop(big, b2)); else done(blank(bb) ? null : _crop(off, bb));
+          });
+        }
+        if (started) return;
+      }
+      done(blank(bb) ? null : _crop(off, bb));
+    });
+    if (!ok) return false;
+    return true;
+  }
+  function _thumbEntity(type) {
+    const e = new Entity(type, 0, 0);
+    e.def = { ...EntityDefs[type] };
+    e.powered = true; e.reliability = 100; e.satisfaction = 80; e._iconThumb = true;
+    if (e.def.peakOutput > 0) e.def.powerOutput = e.def.peakOutput;
+    if (e.def.capacity > 0) e.charge = e.def.capacity * 0.8;
+    return e;
+  }
   function build(type) {
     if (SKIP.has(type) || !EntityDefs[type] || typeof renderEntityAt !== 'function') return null;
     if (type === T.LAMP) { const L = _lampThumb(); if (L) return L; }
@@ -1942,7 +1992,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   }
   // A thumbnail drawn into canvas cv (S px square), the footprint w x h at
   // scale k centred. true, or what build should return on a failure.
-  function _drawThumb(e, cv, S, w, h, k) {
+  function _drawThumb(e, cv, S, w, h, k, gpu) {
     const savedCtx = ctx, savedHour = DayNight.hour, savedDark = DayNight.darkness, savedZoom = Camera.zoom;
     try {
       ctx = cv.getContext('2d');
@@ -1953,7 +2003,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
       ctx.scale(k, k);
       const CS = typeof ContactShadow !== 'undefined' && ContactShadow.look && ContactShadow.without ? ContactShadow : null;
       if (CS) CS.without(() => renderEntityAt(e, 0, 0, 12.5)); else renderEntityAt(e, 0, 0, 12.5);
-      if (CS && !CS.skips(e.type)) _thumbShadow(cv, S, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k, k, CS.look());
+      if (CS && !CS.skips(e.type)) _thumbShadow(cv, S, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k, k, CS.look(), gpu);
     } catch (err) {
       return null;
     } finally {
@@ -1968,11 +2018,15 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   // underneath at the shadow's daylight strength. ContactShadow baked it from
   // a second render of the building on the CPU: well over half of every
   // thumbnail's cost (5 of 8.7 s building them all on Pierce City).
-  let _shCv = null;
-  function _thumbShadow(cv, S, fx, fy, fw, fh, k, L) {
-    if (!_shCv) _shCv = document.createElement('canvas');
-    _shCv.width = _shCv.height = S;
-    const t = _shCv.getContext('2d', { willReadFrequently: true });
+  let _shCv = null, _shGpu = null;
+  function _thumbShadow(cv, S, fx, fy, fw, fh, k, L, gpu) {
+    // Kept on the side the thumbnail is on: a GPU canvas drawn into a CPU
+    // one (or back) is a read-back.
+    let sc;
+    if (gpu) { if (!_shGpu) { _shGpu = document.createElement('canvas'); _shGpu.getContext('2d'); } sc = _shGpu; }
+    else { if (!_shCv) _shCv = document.createElement('canvas'); sc = _shCv; }
+    sc.width = sc.height = S;
+    const t = gpu ? sc.getContext('2d') : sc.getContext('2d', { willReadFrequently: true });
     const o = L.overhang * k;
     t.save();
     t.beginPath(); t.rect(fx - o, fy - o, fw + 2 * o, fh + 2 * o); t.clip();
@@ -1987,7 +2041,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     g.globalCompositeOperation = 'destination-over';
     g.globalAlpha = L.alpha;
     try { g.filter = `blur(${(L.blur * k).toFixed(2)}px)`; } catch (_e) {}
-    g.drawImage(_shCv, L.drop * k, L.drop * k);
+    g.drawImage(sc, L.drop * k, L.drop * k);
     g.restore();
   }
     // Blank or near-blank result → fall back to the hand-drawn icon.
@@ -2017,11 +2071,26 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     out.getContext('2d').drawImage(src, x0, y0, cw, ch, (side - cw) / 2, (side - ch) / 2, cw, ch);
     return out;
   }
+  // Thumbnails being made off the main thread (buildAsync): not queued
+  // again meanwhile.
+  const building = new Set();
   function thumb(type) {
     if (SKIP.has(type)) return null;
-    if (!cache.has(type)) {
-      cache.set(type, build(type));
-      if (_artPending()) { provisional.set(type, _artVer()); _watch(); }
+    if (!cache.has(type) && !building.has(type)) {
+      const pend = _artPending(), ver = _artVer();
+      const async = buildAsync(type, (res) => {
+        building.delete(type);
+        cache.set(type, res);
+        if (pend) { provisional.set(type, ver); _watch(); }
+        built++;                              // so _store writes it (it may have run while this was out)
+        _drawn(type);
+        _storeSoon();
+      });
+      if (async) { if (!cache.has(type)) building.add(type); }
+      else {
+        cache.set(type, build(type));
+        if (_artPending()) { provisional.set(type, _artVer()); _watch(); }
+      }
     }
     return cache.get(type);
   }
@@ -2043,7 +2112,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     let m = _pend.get(type);
     if (!m) _pend.set(type, m = new Map());
     if (cv) m.set(cv, redraw);
-    if (!queue.includes(type)) queue.push(type);
+    if (!queue.includes(type) && !building.has(type)) queue.push(type);
     _kick();
     return undefined;
   }
@@ -2139,8 +2208,15 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     storing = true;
     try {
       const n = built;
+      // Encoded in a worker where it can be (AsyncPixels 'png'): toBlob
+      // held the page ~0.4 s for a batch.
+      const enc = (type, th) => new Promise(res => {
+        const put = b => { if (b) blobs.set(type, b); res(); };
+        if (typeof AsyncPixels !== 'undefined' && AsyncPixels.ready() && AsyncPixels.read(th, th.width, th.height, { kind: 'png' }, put)) return;
+        th.toBlob(put, 'image/png');
+      });
       await Promise.all([...cache].filter(([type, th]) => !blobs.has(type) && !provisional.has(type) && !(th && th._noStore)).map(([type, th]) => !th ? blobs.set(type, null)
-        : th instanceof HTMLCanvasElement ? new Promise(res => th.toBlob(b => { blobs.set(type, b); res(); }, 'image/png')) : null));
+        : th instanceof HTMLCanvasElement ? enc(type, th) : null));
       const items = {};
       for (const [type, b] of blobs) if (!provisional.has(type)) items[type] = b;
       await _tx(await _open(), 'readwrite', st => st.put({ token, items }, 'thumbs'));
@@ -2148,6 +2224,9 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     } finally { storing = false; }
     if (built !== stored) _store().catch(() => {});   // built more while that was being written
   }
+  // An async thumbnail landing after the pump's last _store: keep it too.
+  let _storeT = 0;
+  function _storeSoon() { if (_storeT) return; _storeT = setTimeout(() => { _storeT = 0; if (!queue.length && !building.size) _store().catch(() => {}); }, 1000); }
   function _forget() {
     if (typeof indexedDB === 'undefined') return;
     _open().then(db => _tx(db, 'readwrite', st => st.delete('thumbs'))).catch(() => {});

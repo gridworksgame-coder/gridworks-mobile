@@ -323,11 +323,27 @@ const BuildingSpriteCache = (() => {
     _shapeKeys.set(e, k);
     return k.s;
   }
+  // The read-back is off the main thread where it can be (AsyncPixels,
+  // 2026-12-21): drawing a house picture into the CPU canvas this used to
+  // read made the browser decode the whole sprite again on the CPU, up to
+  // 0.7 s for one drawImage in Pierce City (a multi-second freeze a while
+  // after a load). Now it is drawn into an ordinary canvas, a worker finds
+  // the painted box and the answer lands a frame or two later. Until a
+  // kind's first answer is in, its buildings are drawn live, not baked
+  // (_measPending, see _draw), so no bitmap is baked short and nothing pops.
+  const MEAS_ASYNC_MAX = 16;
+  let _measGcv = null, _measGcx = null;
+  function _measPending(e) {
+    if (!eligible(e.type)) return false;
+    const rec = _meas.get(_shapeKey(e));
+    return !!(rec && rec.pend && !rec.tries);
+  }
   function _measured(e) {
     if (!eligible(e.type)) return null;
     const w = e.width || 1, h = e.height || 1;
     const ck = _shapeKey(e);
     const rec = _meas.get(ck);
+    if (rec && rec.pend) return rec.v;
     if (rec && rec.tries >= 4) return rec.v;
     const now = performance.now();
     if (rec && now < rec.next) return rec.v;
@@ -337,9 +353,20 @@ const BuildingSpriteCache = (() => {
     }
     let v = null, waiting = null;
     const B = _MEAS_B * TILE, s = _MEAS_S, cw = Math.ceil((w * TILE + 2 * B) * s), chh = Math.ceil((h * TILE + 2 * B) * s);
-    if (!_measCv) _measCv = document.createElement('canvas');
-    _measCv.width = cw; _measCv.height = chh;
-    const g = _measCv.getContext('2d', { willReadFrequently: true }), main = ctx;
+    const async = typeof AsyncPixels !== 'undefined' && AsyncPixels.ready() && AsyncPixels.inFlight < MEAS_ASYNC_MAX;
+    let g;
+    if (async) {
+      if (!_measGcv) { _measGcv = document.createElement('canvas'); _measGcx = _measGcv.getContext('2d'); }
+      if (_measGcv.width < cw || _measGcv.height < chh) { _measGcv.width = Math.max(_measGcv.width, cw); _measGcv.height = Math.max(_measGcv.height, chh); }
+      g = _measGcx;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, _measGcv.width, _measGcv.height);
+    } else {
+      if (!_measCv) _measCv = document.createElement('canvas');
+      _measCv.width = cw; _measCv.height = chh;
+      g = _measCv.getContext('2d', { willReadFrequently: true });
+    }
+    const main = ctx;
     const x = (e.col || 0) * TILE, y = (e.row || 0) * TILE;
     g.setTransform(s, 0, 0, s, (B - x) * s, (B - y) * s);
     ctx = g;
@@ -352,29 +379,51 @@ const BuildingSpriteCache = (() => {
       const plain = () => (typeof ContactShadow !== 'undefined' && ContactShadow.without ? ContactShadow.without(draw) : draw());
       if (typeof ArtLoad !== 'undefined' && ArtLoad.collect) waiting = ArtLoad.collect(plain); else plain();
     } catch (_err) { v = undefined; } finally { ctx = main; }
-    if (v === null) {
+    // The painted box [x0, y0, x1, y1] (alpha > 24) as tiles each side.
+    const fromBox = (bx) => {
+      if (!bx) return null;
+      const [x0, y0, x1, y1] = bx;
+      const tp = TILE * s, b = B * s, up = q => Math.max(0, Math.ceil(q + 0.3));
+      const rr = (x1 + 1 - b - w * TILE * s) / tp, rb = (y1 + 1 - b - h * TILE * s) / tp;
+      const sh = (ContactShadow.reach ? ContactShadow.reach() : 0) / TILE;   // the shadow: past the picture right and down
+      const shR = typeof ContactShadow !== 'undefined' && !ContactShadow.skips?.(e.type) ? sh : -Infinity;
+      return { l: up((b - x0) / tp), r: up(Math.max(rr, Math.min(rr, 1) + shR)), t: up((b - y0) / tp), b: up(Math.max(rb, Math.min(rb, 1) + shR)) };
+    };
+    const finish = (v) => {
+      const prev = _meas.get(ck);
+      const base = prev && prev.pend ? prev.prevRec : rec;
+      let tries = base ? base.tries + 1 : 1;
+      if (waiting && !waiting.length && tries < 3) tries = 3;   // every sprite was in: once more at 12 s
+      const old = base && base.v;
+      if (old && v) v = (v.l > old.l || v.r > old.r || v.t > old.t || v.b > old.b)
+        ? { l: Math.max(v.l, old.l), r: Math.max(v.r, old.r), t: Math.max(v.t, old.t), b: Math.max(v.b, old.b) } : old;
+      else v = v || old || null;
+      _meas.set(ck, { v, tries, next: performance.now() + [1000, 4000, 12000, 30000][tries - 1] * (0.75 + Math.random() * 0.5) });
+      return v;
+    };
+    if (async && v === null) {
+      const pend = { v: rec ? rec.v : null, tries: rec ? rec.tries : 0, pend: true, prevRec: rec };
+      _meas.set(ck, pend);
+      const started = AsyncPixels.read(_measGcv, cw, chh, { kind: 'bbox', thr: 24 }, (bx) => {
+        if (_meas.get(ck) !== pend) return;   // cleared meanwhile
+        finish(bx === null ? undefined : fromBox(bx));
+      });
+      if (rec) _remeasSpent += performance.now() - now;
+      if (started) return pend.v;
+      _meas.delete(ck); if (rec) _meas.set(ck, rec);
+      return finish(undefined);
+    }
+    if (v === null) v = fromBox((() => {
       const a = g.getImageData(0, 0, cw, chh).data;
       let x0 = cw, x1 = -1, y0 = chh, y1 = -1;
       for (let yy = 0; yy < chh; yy++) for (let xx = 0, i = yy * cw * 4 + 3; xx < cw; xx++, i += 4) if (a[i] > 24) {
         if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
       }
-      if (x1 >= 0) {
-        const tp = TILE * s, b = B * s, up = q => Math.max(0, Math.ceil(q + 0.3));
-        const rr = (x1 + 1 - b - w * TILE * s) / tp, rb = (y1 + 1 - b - h * TILE * s) / tp;
-        const sh = (ContactShadow.reach ? ContactShadow.reach() : 0) / TILE;   // the shadow: past the picture right and down
-        const shR = typeof ContactShadow !== 'undefined' && !ContactShadow.skips?.(e.type) ? sh : -Infinity;
-        v = { l: up((b - x0) / tp), r: up(Math.max(rr, Math.min(rr, 1) + shR)), t: up((b - y0) / tp), b: up(Math.max(rb, Math.min(rb, 1) + shR)) };
-      }
-    }
-    let tries = rec ? rec.tries + 1 : 1;
-    if (waiting && !waiting.length && tries < 3) tries = 3;   // every sprite was in: once more at 12 s
-    const old = rec && rec.v;
-    if (old && v) v = (v.l > old.l || v.r > old.r || v.t > old.t || v.b > old.b)
-      ? { l: Math.max(v.l, old.l), r: Math.max(v.r, old.r), t: Math.max(v.t, old.t), b: Math.max(v.b, old.b) } : old;
-    else v = v || old || null;
-    _meas.set(ck, { v, tries, next: now + [1000, 4000, 12000, 30000][tries - 1] * (0.75 + Math.random() * 0.5) });
+      return x1 >= 0 ? [x0, y0, x1, y1] : null;
+    })());
+    const out = finish(v);
     if (rec) _remeasSpent += performance.now() - now;
-    return v;
+    return out;
   }
   const _marginOf = (e) => { const v = _measured(e); return Math.max(_margin(e.type), _artMargin(e), v ? Math.max(v.l, v.r, v.t, v.b) : 0); };
   const _ext = new Map();
@@ -1063,6 +1112,9 @@ const BuildingSpriteCache = (() => {
 
     const zoom = m.a;
     let en = entries.get(e);
+    // Its kind's first measurement is still being read (_measured): drawn
+    // live for the frame or two that takes, so no bitmap is baked short.
+    if (!en && _measPending(e)) { renderEntityAt(e, x, y, t); return; }
     // Baked before its picture's reach was measured in full (_measured): the
     // bitmap is the wrong size for this margin, so bake it again.
     if (en && en.mg !== mg) { en.cv.width = en.cv.height = 0; entries.delete(e); en = null; }
