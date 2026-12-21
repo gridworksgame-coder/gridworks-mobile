@@ -1266,7 +1266,9 @@ const WorldMapSystem = (() => {
     // Hover: name it, like a building.
     const r = len / 2 + 2;
     if (_mouseSX >= cx - r && _mouseSX <= cx + r && _mouseSY >= cy - r && _mouseSY <= cy + r) {
-      const label = e.businessName || e._name || (typeof EntityDefs !== 'undefined' && EntityDefs[T.TRUCK]?.label) || 'Truck';
+      // Its own name ("Hauler 2", "Waste Truck 1" or what the player called
+      // it): a Hauler is a T.TRUCK too, and was labelled Waste Truck here.
+      const label = e.businessName || (typeof TruckSystem !== 'undefined' && TruckSystem.displayName ? TruckSystem.displayName(e) : e._name) || (e._hauler ? 'Hauler' : 'Waste Truck');
       _hoverInfo = { label, sx: _mouseSX, sy: _mouseSY };
     }
   }

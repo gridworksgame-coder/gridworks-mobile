@@ -222,6 +222,19 @@ const TruckPatrolPanel = (() => {
       _render();
       return;
     }
+    if (action === 'toggleHaulAdd') {
+      _haulMenuOpen = !_haulMenuOpen;
+      _lastHaulSig = null;
+      _render();
+      return;
+    }
+    if (action === 'addHaulKind') {
+      AutoHaulSystem.setHaulKinds(_target, [...AutoHaulSystem.haulKinds(_target), btn.dataset.kind]);
+      _haulMenuOpen = false;
+      _lastHaulSig = null;
+      _render();
+      return;
+    }
     if (action === 'removeHaulKind') {
       AutoHaulSystem.setHaulKinds(_target, AutoHaulSystem.haulKinds(_target).filter(k => k !== btn.dataset.kind));
       _lastHaulSig = null;
@@ -536,12 +549,6 @@ const TruckPatrolPanel = (() => {
         // later SPACE into "toggle Loop" instead of "pause".
         ev.target.blur();
       }
-      if (ev.target.id === 'tp-haul-add' && _target && ev.target.value) {
-        AutoHaulSystem.setHaulKinds(_target, [...AutoHaulSystem.haulKinds(_target), ev.target.value]);
-        ev.target.blur();
-        _lastHaulSig = null;
-        _render();
-      }
       if (ev.target.id === 'tp-auto-job' && _target) {
         // Changing the job mid-run re-plans immediately rather than waiting
         // out the current leg — picking "Oil" while the truck is halfway to
@@ -830,7 +837,8 @@ const TruckPatrolPanel = (() => {
           <div id="tp-haul-kinds" style="display:none;flex-direction:column;gap:3px">
             <div style="font-size:10px;color:#7a8b9f">Will haul:</div>
             <div id="tp-haul-list" style="max-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:3px"></div>
-            <select id="tp-haul-add" class="tp-select" tabindex="-1"></select>
+            <button id="tp-haul-add" data-action="toggleHaulAdd" class="tp-select" tabindex="-1" style="text-align:left;cursor:pointer"></button>
+            <div id="tp-haul-menu" style="display:none;max-height:160px;overflow-y:auto;flex-direction:column;gap:2px;background:#0e141d;border:1px solid #2f3d52;border-radius:4px;padding:3px"></div>
           </div>
           <button id="tp-auto-toggle" style="
             padding:4px 6px; border-radius:4px; border:1px solid #2f3d52;
@@ -900,6 +908,7 @@ const TruckPatrolPanel = (() => {
     _refs.haulKinds   = _el.querySelector('#tp-haul-kinds');
     _refs.haulList    = _el.querySelector('#tp-haul-list');
     _refs.haulAdd     = _el.querySelector('#tp-haul-add');
+    _refs.haulMenu    = _el.querySelector('#tp-haul-menu');
     _refs.sendToSection = _el.querySelector('#tp-sendto');
     _refs.queueSection  = _el.querySelector('#tp-queue');
     // Job options never change, so they're part of the one-time build —
@@ -1211,11 +1220,12 @@ const TruckPatrolPanel = (() => {
   // and a dropdown below of the rest to add. Rebuilt only when it changes
   // (a button torn down mid-click drops the click, as elsewhere here).
   let _lastHaulSig = null;
+  let _haulMenuOpen = false;
   function _refreshHaulKinds() {
     const C = typeof DroneSystem !== 'undefined' ? DroneSystem.cargo : null;
     const kinds = C ? C.kinds() : {};
     const list = AutoHaulSystem.haulKinds(_target).filter(k => kinds[k]);
-    const sig = (_target._id || '') + '|' + list.join(',');
+    const sig = (_target._id || '') + '|' + list.join(',') + '|' + _haulMenuOpen;
     if (sig === _lastHaulSig) return;
     _lastHaulSig = sig;
     const label = (k) => (kinds[k] && kinds[k].label) || k;
@@ -1229,8 +1239,18 @@ const TruckPatrolPanel = (() => {
           background:#1a1208; color:#c08040; cursor:pointer; font:11px 'Courier New',monospace">✕</button>
       </div>`).join('');
     const rest = Object.keys(kinds).filter(k => !list.includes(k)).sort((a, b) => label(a).localeCompare(label(b)));
-    _refs.haulAdd.innerHTML = `<option value="">+ Add a material…</option>` + rest.map(k => `<option value="${k}">${label(k)}</option>`).join('');
-    _refs.haulAdd.value = '';
+    // A list of the game's own buttons, opened by a click: a native <select>
+    // picks a row on any key pressed while it has focus, so panning with
+    // WASD or a controller button added whatever material that letter
+    // started (Pierce, 2026-12-21: "seems to add a random material").
+    _refs.haulAdd.textContent = rest.length ? (_haulMenuOpen ? '▾ Pick a material' : '+ Add a material…') : 'Hauls every material';
+    _refs.haulAdd.disabled = !rest.length;
+    _refs.haulMenu.style.display = _haulMenuOpen && rest.length ? 'flex' : 'none';
+    _refs.haulMenu.innerHTML = rest.map(k => `
+      <button data-action="addHaulKind" data-kind="${k}" tabindex="-1" style="
+        text-align:left; padding:3px 6px; border-radius:3px; border:1px solid transparent;
+        background:#141b26; color:#c3d0de; cursor:pointer; font:11px 'Courier New',monospace"
+        onmouseenter="this.style.borderColor='#3b9eff'" onmouseleave="this.style.borderColor='transparent'">${label(k)}</button>`).join('');
   }
 
   function _refreshAutoSection() {
@@ -1379,6 +1399,7 @@ const TruckPatrolPanel = (() => {
   function open(entity) {
     _target = entity;
     _editMode = false;
+    _haulMenuOpen = false;
     _lastEditSig = null;
     // Selecting a truck (from the map or from the Trucks list) hands over to
     // this panel, so the Trucks list closes rather than stacking beside it.
