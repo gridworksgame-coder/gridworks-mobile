@@ -691,7 +691,17 @@ const BuildingSpriteCache = (() => {
     _pinned = on;
     if (on) { if (_tier === 'split') clear(); _tier = 'frozen'; _trial = false; }
   }
-  function useCache(lv) {
+  // Whether this frame's buildings came from bitmaps (useCache's answer),
+  // which is what decides whether endFrame refreshes them for their
+  // animation. It used to go by the tier alone (`_tier !== 'live'`), but Low
+  // quality and Smooth Building Animation off draw from bitmaps in every
+  // tier: zoomed in on a few buildings the tier read 'live', so no bitmap was
+  // ever refreshed and every animation stood still, while zoomed out (tier
+  // frozen or split) they moved (Pierce, 2026-12-22: Drone Port, waste
+  // plants, "doesn't happen at higher quality").
+  let _bitmapsThisFrame = false;
+  function useCache(lv) { return (_bitmapsThisFrame = _useCache(lv)); }
+  function _useCache(lv) {
     // Self-correcting: however the sequence ended (or was left), the pin
     // never outlives it.
     if (_pinned && !(typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.isActive())) setPinned(false);
@@ -874,7 +884,7 @@ const BuildingSpriteCache = (() => {
   // what decides when live drawing becomes affordable again.
   function endFrame(now, eligibleSeen, liveMs, lv) {
     _bound = false;
-    if (!_cacheOff && _tier !== 'live') _refreshPass(now, lv === 1 ? REFRESH_BUDGET_MED : REFRESH_BUDGET_HIGH);
+    if (_bitmapsThisFrame) _refreshPass(now, lv === 1 ? REFRESH_BUDGET_MED : REFRESH_BUDGET_HIGH);
     PerfMonitor.record('Sprite refreshes', refreshes);
     // Pinned: hold the frozen tier, no trials and no sweep (see setPinned).
     if (_pinned) { if (eligibleSeen !== undefined) _visible = eligibleSeen; return; }

@@ -1812,6 +1812,14 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   // requested size rather than at 28px and blown up.
   const VECTOR = new Set([T.BIOHARVESTER, T.TRUCK, T.HAULER, T.FISHINGPOLE, T.HVPYLON, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER, 'copy', 'select']);
   const SIZE = 112;                       // cached resolution; icons are drawn at 38–64px
+  // Cropped to the solid object, not its shadow: the long cast shadow of a
+  // thin mast set the crop, so the Security Camera and Comms Beacon came out
+  // a fraction of their icon (Pierce, 2026-12-22: "make the security cam
+  // icon size same as street light", "comms beacon kinda small too"). Only
+  // near-opaque pixels count for their box (shadows are see-through), and
+  // they're built on the main thread, where that box is found.
+  const TIGHT = new Set([T.CAMERA, T.BEACON].filter(Boolean));
+  const TIGHT_ALPHA = 200;
   const cache = new Map();
 
   // Sprites still loading. Most building art loads on first use (or from a
@@ -1916,7 +1924,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   function buildAsync(type, done) {
     if (typeof AsyncPixels === 'undefined' || !AsyncPixels.ready()) return false;
     if (SKIP.has(type) || !EntityDefs[type] || typeof renderEntityAt !== 'function') return false;
-    if (type === T.LAMP || type === T.HVPYLON) return false;
+    if (type === T.LAMP || type === T.HVPYLON || TIGHT.has(type)) return false;
     const e = _thumbEntity(type);
     const w = e.width * TILE, h = e.height * TILE;
     const k = Math.min((SIZE - 4) / w, (SIZE - 4) / h);
@@ -1979,12 +1987,12 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     if (first !== true) return first;
     let d;
     try { d = off.getContext('2d').getImageData(0, 0, SIZE, SIZE).data; } catch (_e) { off._noStore = true; return off; }
-    let bb = _bbox(d, SIZE);
+    let bb = _bbox(d, SIZE, TIGHT.has(type) ? TIGHT_ALPHA : 24);
     if (bb && (bb[0] <= 0 || bb[1] <= 0 || bb[2] >= SIZE - 1 || bb[3] >= SIZE - 1)) {
       const S2 = Math.round(SIZE * PAD), big = document.createElement('canvas');
       big.width = big.height = S2;
       if (_drawThumb(e, big, S2, w, h, k) === true) {
-        try { const d2 = big.getContext('2d').getImageData(0, 0, S2, S2).data; const b2 = _bbox(d2, S2); if (b2) return _crop(big, b2); } catch (_e) {}
+        try { const d2 = big.getContext('2d').getImageData(0, 0, S2, S2).data; const b2 = _bbox(d2, S2, TIGHT.has(type) ? TIGHT_ALPHA : 24); if (b2) return _crop(big, b2); } catch (_e) {}
       }
     }
     if (!bb) return null;
@@ -2052,12 +2060,12 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     // It can't be encoded either, so it isn't carried over the reload.
   // What was drawn in an S px square image's data: [x0, y0, x1, y1], or
   // null when it is blank or near blank (under 3% of a full SIZE square).
-  function _bbox(d, S) {
+  function _bbox(d, S, thr = 24) {
     let alpha = 0, x0 = S, y0 = S, x1 = -1, y1 = -1;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const a = d[(y * S + x) * 4 + 3];
       alpha += a;
-      if (a > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (a > thr) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
     if (alpha < SIZE * SIZE * 255 * 0.03 || x1 < 0) return null;
     return [x0, y0, x1, y1];
@@ -2084,6 +2092,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         if (pend) { provisional.set(type, ver); _watch(); }
         built++;                              // so _store writes it (it may have run while this was out)
         _drawn(type);
+        if (!_restaleT) _restaleT = setTimeout(() => { _restaleT = 0; _repaint(); }, 400);
         _storeSoon();
       });
       if (async) { if (!cache.has(type)) building.add(type); }
@@ -2155,9 +2164,11 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   };
 
   // Sprites can change at runtime (dev reloads, footprint migrations)
-  RenderSystem.clearIconCache = () => { cache.clear(); _forget(); };
+  RenderSystem.clearIconCache = () => { cache.clear(); stale.clear(); staleBlobs.clear(); _forget(); };
   // Test hook (perf/perf_harness.js): build one thumbnail now, as the idle
   // pump would, and draw what was waiting for it.
+  // Test hook: how many icons are still waiting (drawn hand-drawn for now).
+  RenderSystem.iconStats = () => ({ cached: cache.size, stale: stale.size, waiting: [..._pend.keys()].filter(t => !cache.has(t)).length, visible: [..._pend].filter(([t, m]) => !cache.has(t) && [...m.keys()].some(cv => cv.__gwIcon === t && cv.isConnected && cv.getClientRects().length)).length, queue: queue.length });
   RenderSystem.buildIconNow = (type) => { cache.delete(type); thumb(type); _drawn(type); return cache.get(type); };
 
   // ── Carried over the reload into a game ──
@@ -2189,16 +2200,49 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     t.oncomplete = () => { db.close(); res(out && out.result); };
     t.onerror = t.onabort = () => { db.close(); rej(t.error); };
   });
+  // Kept from an earlier version or session (another token): shown at
+  // once all the same, and each built again in idle time and swapped in
+  // (`stale`, see _restaleNext). They used to be thrown away, so after every
+  // update (Steam) or in every new browser session the whole build bar came
+  // up with the old hand-drawn icons and turned into the real ones one at a
+  // time, every 300 ms on a busy save (Pierce, 2026-12-22). Art rarely
+  // changes between versions, and where it did, the new icon replaces the
+  // old a little later. Stale ones are never written back as current.
+  const stale = new Set();
+  const staleBlobs = new Map();           // type -> its old encoded picture, kept in the record as `old` until rebuilt
   async function _restore() {
     if (!token || typeof indexedDB === 'undefined') return;
     const rec = await _tx(await _open(), 'readonly', st => st.get('thumbs'));
-    if (!rec || rec.token !== token) return;
-    await Promise.all(Object.entries(rec.items).map(async ([type, blob]) => {
-      if (cache.has(type)) return;
-      const img = blob ? await createImageBitmap(blob) : null;
-      if (!cache.has(type)) { cache.set(type, img); blobs.set(type, blob); }
+    if (!rec || !rec.items) return;
+    const cur = rec.token === token;
+    const all = Object.entries(rec.items).map(([t, b]) => [t, b, !cur]).concat(Object.entries(rec.old || {}).map(([t, b]) => [t, b, true]));
+    await Promise.all(all.map(async ([type, blob, old]) => {
+      if (cache.has(type) || building.has(type) || SKIP.has(type) || !EntityDefs[type]) return;
+      let img = null;
+      try { img = blob ? await createImageBitmap(blob) : null; } catch (_e) { return; }
+      if (old && !img) return;           // an old blank: build it instead
+      if (cache.has(type) || building.has(type)) return;
+      cache.set(type, img);
+      if (old) { stale.add(type); staleBlobs.set(type, blob); } else blobs.set(type, blob);
       _drawn(type);
     }));
+  }
+  // One stale thumbnail built again; true if one was. The old picture
+  // stays in the cache (so nothing falls back to hand-drawn) until the new
+  // one is in, then every icon on screen is drawn again.
+  let _restaleT = 0;
+  function _restaleNext() {
+    const type = stale.values().next().value;
+    if (type === undefined) return false;
+    stale.delete(type);
+    staleBlobs.delete(type);
+    if (building.has(type)) return true;
+    const old = cache.get(type);
+    cache.delete(type);
+    thumb(type); built++;
+    if (!cache.has(type)) cache.set(type, old);           // still being made off the main thread
+    if (!_restaleT) _restaleT = setTimeout(() => { _restaleT = 0; _repaint(); }, 400);
+    return true;
   }
   // Kept a batch at a time, so a player who leaves the menu early still
   // takes most of them into the game.
@@ -2219,7 +2263,9 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
         : th instanceof HTMLCanvasElement ? enc(type, th) : null));
       const items = {};
       for (const [type, b] of blobs) if (!provisional.has(type)) items[type] = b;
-      await _tx(await _open(), 'readwrite', st => st.put({ token, items }, 'thumbs'));
+      const old = {};
+      for (const [type, b] of staleBlobs) if (!(type in items)) old[type] = b;
+      await _tx(await _open(), 'readwrite', st => st.put({ token, items, old }, 'thumbs'));
       stored = n;
     } finally { storing = false; }
     if (built !== stored) _store().catch(() => {});   // built more while that was being written
@@ -2261,6 +2307,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   function _onScreenFirst() {
     for (const [type, m] of _pend) {
       if (cache.has(type)) { _drawn(type); continue; }
+      if (building.has(type)) continue;   // already being made off the main thread
       for (const cv of m.keys()) {
         if (cv.__gwIcon !== type || !cv.isConnected || !cv.getClientRects().length) continue;
         const i = queue.indexOf(type);
@@ -2271,23 +2318,35 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     return false;
   }
   let _pumpOn = false;
+  const ON_SCREEN_MS = 24;
   const pump = deadline => {
     if (_inEntrance() || _loading()) { _later(pump); return; }
     // One a pass whatever the time left for an icon on screen still showing
     // its stand-in; the rest only in real idle time, since a build holds the
     // page for 30-300 ms.
+    // Icons on screen still showing their stand-in are built several to a
+    // pass, up to ON_SCREEN_MS: one a pass made a busy save's build bar
+    // fill in over 5-10 s.
     let first = _onScreenFirst();
-    while (queue.length && (first || deadline.timeRemaining() > 6)) { first = false; const type = queue.shift(); if (!cache.has(type)) { thumb(type); built++; } _drawn(type); }
-    if (!queue.length || built - stored >= 25) _store().catch(() => {});
-    // An icon waiting on screen comes round every 300 ms even when the game
+    const t0 = performance.now();
+    while (queue.length && (first || deadline.timeRemaining() > 6)) {
+      const type = queue.shift(); if (!cache.has(type)) { thumb(type); built++; } _drawn(type);
+      first = performance.now() - t0 < ON_SCREEN_MS && _onScreenFirst();
+    }
+    // Then the stale ones kept from an earlier version, in real idle time
+    // only: they already show a picture.
+    if (!queue.length) while (stale.size && deadline.timeRemaining() > 6) _restaleNext();
+    if ((!queue.length && !stale.size) || built - stored >= 25) _store().catch(() => {});
+    // An icon waiting on screen comes round every 100 ms even when the game
     // leaves no idle time at all.
-    if (queue.length) idle(pump, _pend.size ? { timeout: 300 } : undefined);
+    if (queue.length) idle(pump, _pend.size ? { timeout: 100 } : undefined);
+    else if (stale.size) idle(pump);
     else _pumpOn = false;
   };
   // Taken up straight away, not at the page's load event: that waits for
   // every image, and a save loading from the boot ran (and built every
   // icon itself) long before it.
-  const _restored = _restore().catch(() => {});
+  const _restored = _restore().catch(() => {}).then(() => { if (stale.size) _kick(); });
   function _kick() {
     if (_pumpOn) return;
     _pumpOn = true;

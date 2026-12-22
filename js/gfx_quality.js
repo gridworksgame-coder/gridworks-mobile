@@ -7,12 +7,13 @@
    People and cars are always drawn in full detail, at every level: only
    how many are out changes.
 
-   Low also turns Smooth Building Animation off (whatever the toggle says)
-   and draws 60% of the weather particles Full would.
+   Low also draws 60% of the weather particles Full would. (It used to turn
+   Smooth Building Animation off too; since 2026-12-22 it follows the toggle,
+   see smoothBuildings() below.)
 
    Separately, "Smooth Building Animation" (on by default) decides how
-   zone buildings are drawn at medium quality (high always draws them live,
-   low never does). Turned off, they are always
+   zone buildings are drawn at medium and low quality (high draws them live
+   unless too many are on screen). Turned off, they are always
    blitted from cached bitmaps refreshed a few times a second — much
    cheaper, but their machinery then visibly animates at that refresh rate.
    Left on, BuildingSpriteCache decides per frame: live (and perfectly
@@ -389,8 +390,17 @@ const GfxQuality = (() => {
     frame,
     setMode,
     getMode() { return mode; },
-    // What the renderers use: off at low whatever the toggle says.
-    smoothBuildings() { return smoothBuildings && level() > 0; },
+    // What the renderers use. It used to be off at low whatever the toggle
+    // said, which froze building animation to a bitmap refresh (~7 fps) at
+    // low, and to none at all zoomed in (see _bitmapsThisFrame in
+    // render_main_loop.js). Auto falls to low on any busy save, fast device
+    // or not, since what holds the frame there is the game's own script
+    // (Pierce, 2026-12-22: "building animations should be smooth no matter
+    // the zoom level"). The sprite cache's live/split/frozen tiers already
+    // hold the cost of animation to what this device measures it can afford,
+    // so low goes through them like the other levels; it keeps its other
+    // savings.
+    smoothBuildings() { return smoothBuildings; },
     smoothBuildingsSetting() { return smoothBuildings; },
     setSmoothBuildings(on) {
       smoothBuildings = !!on;
