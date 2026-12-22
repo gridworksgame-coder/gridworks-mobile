@@ -13225,10 +13225,19 @@ function renderMeridianStation(e, px, py, t) {
   const CERAMIC = L('#b4663a', '#4c2e1e', '#241812'), CERAMIC_HI = L('#dc9a6c', '#6e4630', '#30221a');
 
   // ── Ground: raw earth, then the concrete pad poured over it ──
-  R(0, 0, AW, AH, '#6e6450');
-  if (P.pad > 0) { ctx.save(); ctx.globalAlpha *= P.pad; R(0, 0, AW, AH, L('#69707a', '#20242a', '#1a1c1e')); ctx.restore(); }
+  // Static/animated split (RenderSplit.register(T.NATIONALGRID) after this
+  // function): the ground and the rendered pad are baked, everything drawn
+  // after them is live. Nothing later can be baked: every other part has
+  // something moving drawn under it (the water ring under the plaza and the
+  // Spire, the light beams and rings under the halls, yard and pylons).
+  const STILL = SplitPhase.wantStatic();
+  if (STILL) {
+    R(0, 0, AW, AH, '#6e6450');
+    if (P.pad > 0) { ctx.save(); ctx.globalAlpha *= P.pad; R(0, 0, AW, AH, L('#69707a', '#20242a', '#1a1c1e')); ctx.restore(); }
+  }
   if (P.pad >= 1) {
-    if (HA) hypSpr('hyp_pad.jpg', HA.pad.rect);                                             // the rendered pad, road, fence and plaza paving
+    if (HA && STILL) hypSpr('hyp_pad.jpg', HA.pad.rect);                                    // the rendered pad, road, fence and plaza paving
+    if (HA && !SplitPhase.wantOver()) { ctx.restore(); ctx.restore(); return; }
     if (!HA) R(0, 1500, AW, 100, L('#3c3f44', '#17191c', '#121314'));                       // access road
     if (detail && !HA) for (let x = 20; x < AW; x += 70) R(x, 1546, 36, 6, L('rgba(255,255,255,0.8)', 'rgba(255,255,255,0.3)', 'rgba(90,90,90,0.4)'));
     if (detail && !HA) {                                                                    // slab joints
@@ -14936,6 +14945,18 @@ function renderMeridianStation(e, px, py, t) {
   ctx.restore();
 }
 
+
+/* The split for Hyperion Station: finished and drawn from its rendered
+   parts, the ground and the pad are baked and the rest (every other part,
+   since each has something moving drawn under it) is live, within the live
+   budget (ALWAYS_BUDGET_MS, render_main_loop.js). While it is being built,
+   or without its art, it is baked whole as before. */
+RenderSplit.register(T.NATIONALGRID, {
+  alwaysLive: true,
+  liveBudget: true,
+  whole(e) { const NP = typeof NationalProject !== 'undefined' ? NationalProject.visual() : null; return !HyperionArt.ready() || (NP ? NP.build : 1) < 1; },
+  key(e) { return (e.powered ? 'p' : '-') + (DayNight.darkness() > 0.3 ? 'n' : 'd'); },   // the pad's colour under the sprite (L)
+});
 
 // ── Airliner climb-out and approach, in world space ─────────────────────
 // The airport sprite is clipped to its own footprint, so the aircraft used to

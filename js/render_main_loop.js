@@ -745,14 +745,19 @@ const BuildingSpriteCache = (() => {
   // drops its bitmap. Counted in the tier, a National Zone view sat on the
   // split/frozen line and every flip re-baked its biggest bitmaps (300 ms
   // frames, 2026-12-22).
+  // The timing skips an entry's first OV_WARM overlay draws (one-off work on
+  // first sight: gradients, water, glyphs), and a held entry's figure decays
+  // by HELD_DECAY a pass, so it is tried again now and then: Hyperion
+  // Station's first live draw took over 4 ms, ~1.4 ms after, and it stayed
+  // held for good on that first figure (2026-12-22).
   function _budgeted(en) { return !!(en.split && en.split.liveBudget && _alwaysLive(en.split, en.e)); }
-  const ALWAYS_BUDGET_MS = 4, ADMIT_MS = 500, ADMIT_RESUME = 0.8, ADMIT_FLIPS = 2;
+  const ALWAYS_BUDGET_MS = 4, ADMIT_MS = 500, ADMIT_RESUME = 0.8, ADMIT_FLIPS = 2, OV_WARM = 3, HELD_DECAY = 0.9;
   let _admitAt = 0, _alwaysMs = 0, _held = 0;
   function _admit(now) {
     if (now - _admitAt < ADMIT_MS) return;
     _admitAt = now;
     const cand = [];
-    for (const en of entries.values()) if (en.seen === now && _budgeted(en)) cand.push(en);
+    for (const en of entries.values()) if (en.seen === now && _budgeted(en)) { if (en.held && en.ovMs) en.ovMs *= HELD_DECAY; cand.push(en); }
     cand.sort((a, b) => (a.ovMs || 0) - (b.ovMs || 0));
     let sum = 0, flips = 0; _held = 0;
     const interval = _interval(REFRESH_BUDGET_HIGH);
@@ -768,6 +773,7 @@ const BuildingSpriteCache = (() => {
       // Re-bake now in the mode it is switching to (whole when held, the
       // still parts alone when let in), so the next frame draws it right.
       en.held = !fits;
+      if (fits) en.ovN = 0;            // let in again: its first draws are warm-up
       try { _bake(en.e, en, en.x, en.y, en.t, en.zoom || _zoomNow, now, interval); }
       catch (_err) { en.cv.width = en.cv.height = 0; if (en.lcv) en.lcv.width = en.lcv.height = 0; entries.delete(en.e); continue; }
       en.key = _splitting(en) ? en.split.key(en.e) : null;
@@ -1240,7 +1246,7 @@ const BuildingSpriteCache = (() => {
       const _ot0 = performance.now();
       SplitPhase.run('over', () => renderEntityAt(e, x, y, t));
       const _od = performance.now() - _ot0;
-      if (_budgeted(en)) { en.ovMs = en.ovMs ? en.ovMs + (_od - en.ovMs) * 0.25 : _od; _alwaysMs += _od; }
+      if (_budgeted(en)) { if ((en.ovN = (en.ovN || 0) + 1) > OV_WARM) en.ovMs = en.ovMs ? en.ovMs + (_od - en.ovMs) * 0.25 : _od; _alwaysMs += _od; }
       else { _splitMs += _od; _splitSeen++; }
     }
     // Noted last, so this building's own lights (queued above) aren't cut
