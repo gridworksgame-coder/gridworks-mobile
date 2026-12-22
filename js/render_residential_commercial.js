@@ -9334,9 +9334,121 @@ function _indWin(P, wa, col) {
   if (!wa || wa.length < 5) return;                      // a window the layout doesn't have: draw nothing, never throw
   const [x0, x1, y, z0, z1] = wa;
   const [ax0, ay0] = P(x0, y, z1), [bx0, by0] = P(x1, y, z0);
+  if (WinStamp.draw(ax0, ay0, bx0, by0, x0, x1, y, z0, z1, col)) return;
+  _indWinAt(ax0, ay0, bx0, by0, x0, x1, y, z0, z1, col, 3);
+}
+// ── Window stamps (2026-12-22, performance) ──
+// A window is ~15-40 canvas calls (gradients, a clip for the sheen, grain,
+// drapes, bars), and a zoomed-out city draws thousands of them: in Pierce
+// City they were ~2,350 of a frame's ~7,700 calls, about a fifth of the
+// browser's GPU-process time. Almost every window looks the same from one
+// frame to the next (only TVs and a few factory lights flicker), so the
+// window part is drawn once into a small transparent bitmap of its own (a
+// stamp) by the same code, with the same transform, at the window's own
+// sub-pixel position (to an eighth of a pixel), and stamped 1:1 on device pixels
+// after that: one drawImage. Source-over compositing is associative, so a
+// stamp laid over the wall is the same picture as its calls laid one by one.
+// The night glow ('lighter', not associative with the rest) is still drawn
+// live after it. A stamp is only made the second time its key is asked for,
+// so a flickering TV, a zoom in progress or a pan never pays for one; and
+// anything unusual about the context (faded, a filter, a shadow, rotated)
+// draws live as before. The grain inside a shared stamp is the patch of the
+// first window that asked for it, not its own: the same texture, elsewhere.
+const WinStamp = (() => {
+  const Q = 8;                 // sub-pixel steps per device pixel
+  const MAX = 160;             // device px: bigger windows (zoomed right in) draw live
+  const PAD = 2;
+  const stamps = new Map();    // key -> { cv, cw, ch, used }
+  // Per canvas (a building's bitmap, or the screen): window at its device
+  // position -> the key it last asked for. Buildings of one kind share their
+  // windows' geometry, so the position is what tells them apart.
+  let seen = new WeakMap(), seenN = 0;
+  let on = true, pixels = 0, sweptAt = 0;
+  const N = { hit: 0, first: 0, made: 0, live: 0 };   // counts, for stats()
+  let _dbg = null;
+  function sweep(now) {
+    sweptAt = now;
+    for (const [k, s] of stamps) if (now - s.used > 8000) { pixels -= s.cw * s.ch; s.cv.width = s.cv.height = 0; stamps.delete(k); }
+    if (pixels > 6e6) {        // over budget: the least recently used go first
+      const all = [...stamps].sort((p, q) => p[1].used - q[1].used);
+      for (const [k, s] of all) { if (pixels <= 4e6) break; pixels -= s.cw * s.ch; s.cv.width = s.cv.height = 0; stamps.delete(k); }
+    }
+    if (seenN > 60000) { seen = new WeakMap(); seenN = 0; }
+  }
+  function draw(ax0, ay0, bx0, by0, x0, x1, y, z0, z1, col) {
+    if (!on) return false;
+    const c = ctx;
+    N.live++;
+    if (c.globalAlpha !== 1 || c.globalCompositeOperation !== 'source-over' || c.filter !== 'none' || (c.shadowBlur > 0 && c.shadowColor !== 'rgba(0, 0, 0, 0)')) return false;
+    const iw = (bx0 - ax0) * 0.12, ih = (by0 - ay0) * 0.1;
+    const ax = ax0 + iw, ay = ay0 + ih, w = bx0 - ax0 - 2 * iw, h = by0 - ay0 - 2 * ih;
+    if (w <= 0.5 || h <= 0.5) return false;              // a single fill already
+    const m = c.getTransform();
+    if (m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0)) return false;
+    const dw = m.a * w, dh = m.d * h;
+    if (dw > MAX || dh > MAX) return false;
+    const dx = m.a * ax + m.e, dy = m.d * ay + m.f;
+    let ix = Math.floor(dx), iy = Math.floor(dy);
+    let qx = Math.round((dx - ix) * Q), qy = Math.round((dy - iy) * Q);
+    if (qx === Q) { qx = 0; ix++; }
+    if (qy === Q) { qy = 0; iy++; }
+    // What the picture depends on (see _indWinAt): its size, scale and
+    // phase, the plan rect (seeds), the colour, night, the dim sheen's
+    // darkness, the room kind, which grains are in.
+    let r = 200, gg = 200, b = 200;
+    try { const v = _winParse(col); r = v[0]; gg = v[1]; b = v[2]; } catch (_) {}
+    const dark = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
+    const dim = (r * 0.3 + gg * 0.59 + b * 0.11) / 255 < 0.3;
+    const dk = dim ? (dark < 0.5 ? Math.round(dark * 200) : 'x') : dark > 0.3 ? 'n' : 'd';
+    const G = typeof GroundTextures !== 'undefined' && GroundTextures.bldGrain;
+    const gr = (typeof _imageFillsOff !== 'undefined' && _imageFillsOff) ? 0 : (G && G.smudge ? 1 : 0) + (G && G.linen ? 2 : 0);
+    const win = w.toFixed(3) + ',' + h.toFixed(3) + ',' + m.a.toFixed(5) + ',' + m.d.toFixed(5) + ',' + qx + qy + ',' +
+      x0 + ',' + x1 + ',' + y + ',' + z0 + ',' + z1 + ',' + (_winRoom || '') + gr + (c.imageSmoothingEnabled ? 's' : '');
+    const key = win + ',' + col + ',' + dk;
+    const now = performance.now();
+    let st = stamps.get(key);
+    if (!st) {
+      // Made only when this window asks for the same look twice running:
+      // a TV's or a flickering lamp's colour changes every frame, so those
+      // stay live and never fill the cache with stamps used once.
+      let sm = seen.get(c.canvas);
+      if (!sm) { sm = new Map(); seen.set(c.canvas, sm); }
+      const at = ix + ',' + iy + ',' + win;
+      if (sm.get(at) !== key) { if (!sm.has(at)) { seenN++; if (sm.size > 4000) { seenN -= sm.size; sm.clear(); } } sm.set(at, key); N.first++; return false; }
+      const cw = Math.ceil(qx / Q + dw) + PAD * 2, ch = Math.ceil(qy / Q + dh) + PAD * 2;
+      const cv = document.createElement('canvas');
+      cv.width = cw; cv.height = ch;
+      const g = cv.getContext('2d');
+      g.imageSmoothingEnabled = c.imageSmoothingEnabled;
+      g.imageSmoothingQuality = c.imageSmoothingQuality;
+      // The window lands at (PAD + qx/Q, PAD + qy/Q) in the stamp.
+      g.setTransform(m.a, 0, 0, m.d, m.e + (ix + qx / Q - dx) - (ix - PAD), m.f + (iy + qy / Q - dy) - (iy - PAD));
+      ctx = g;
+      try { _indWinAt(ax0, ay0, bx0, by0, x0, x1, y, z0, z1, col, 1); }
+      catch (_e) { ctx = c; cv.width = cv.height = 0; return false; }
+      finally { ctx = c; }
+      st = { cv, cw, ch, used: now }; N.made++; if (_dbg) _dbg.push(key);
+      stamps.set(key, st);
+      pixels += cw * ch;
+    }
+    st.used = now; N.hit++; N.live--;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(st.cv, ix - PAD, iy - PAD);
+    c.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    if (dark > 0.3 && !dim) _indWinAt(ax0, ay0, bx0, by0, x0, x1, y, z0, z1, col, 2);   // the glow, live
+    if (now - sweptAt > 2000) sweep(now);
+    return true;
+  }
+  return { draw, set(v) { on = !!v; }, debug(v) { const d = _dbg; _dbg = v ? [] : null; return d; }, get on() { return on; }, stats: () => ({ stamps: stamps.size, pixels, seen: seenN, ...N }),
+           clear() { for (const s of stamps.values()) s.cv.width = s.cv.height = 0; stamps.clear(); seen = new WeakMap(); seenN = 0; pixels = 0; } };
+})();
+// The window itself, at user-space corners (ax0, ay0)-(bx0, by0) of its plan
+// rect. parts: 1 the window, 2 the night glow, 3 both.
+function _indWinAt(ax0, ay0, bx0, by0, x0, x1, y, z0, z1, col, parts) {
   const iw = (bx0 - ax0) * 0.12, ih = (by0 - ay0) * 0.1;
   const ax = ax0 + iw, ay = ay0 + ih, w = bx0 - ax0 - 2 * iw, h = by0 - ay0 - 2 * ih;
-  if (w <= 0.5 || h <= 0.5) { ctx.fillStyle = col; ctx.fillRect(ax0, ay0, bx0 - ax0, by0 - ay0); return; }
+  const W = parts & 1;
+  if (w <= 0.5 || h <= 0.5) { if (W) { ctx.fillStyle = col; ctx.fillRect(ax0, ay0, bx0 - ax0, by0 - ay0); } return; }
   let r = 200, gg = 200, b = 200, a = 1;
   try { [r, gg, b, a] = _winParse(col); } catch (_) {}
   const lum = (r * 0.3 + gg * 0.59 + b * 0.11) / 255, dark = typeof DayNight !== 'undefined' ? DayNight.darkness() : 0;
@@ -9357,8 +9469,9 @@ function _indWin(P, wa, col) {
     ctx.moveTo(ax + o, ay + h); ctx.lineTo(ax + o + h * 0.7, ay); ctx.lineTo(ax + o + h * 0.7 + w * 0.22, ay); ctx.lineTo(ax + o + w * 0.22, ay + h); ctx.closePath(); ctx.fill();
     ctx.restore();
   };
-  ctx.save();
   if (lum < 0.3) {                                       // shut / dark: dim the glass, keep its texture
+    if (!W) return;
+    ctx.save();
     ctx.globalAlpha = 0.45 * a; ctx.fillStyle = col; ctx.fillRect(ax, ay, w, h);
     ctx.globalAlpha = 1;
     if (big) { reveal(0.6); if (dark < 0.5) sheen(0.06 * (1 - dark)); _winGrain('smudge', ax, ay, w, h, 0.35); }
@@ -9376,6 +9489,10 @@ function _indWin(P, wa, col) {
       else if (t > 0.86) { gg = Math.min(255, gg * 1.03 + 6); b = Math.min(255, b * 1.28 + 30); }
       const m = (r + gg + b) / 3; r = Math.round(r * 0.88 + m * 0.12); gg = Math.round(gg * 0.88 + m * 0.12); b = Math.round(b * 0.88 + m * 0.12);
     }
+  }
+  ctx.save();
+  if (!W) { /* the glow alone, below */ }
+  else if (night) {
     if (big && (homeLamp || tv)) {
       // The room: back wall dimmer than the lamp, then the lamp's pool of light.
       const wr = tv ? 40 : Math.round(r * 0.5), wg = tv ? 36 : Math.round(gg * 0.42), wb = tv ? 44 : Math.round(b * 0.34);
@@ -9408,7 +9525,7 @@ function _indWin(P, wa, col) {
     ctx.fillStyle = gr; ctx.fillRect(ax, ay, w, h);
     if (big && _winRoom === 'home') _winDrapes(ax, ay, w, h, sd, sd2, false);
   }
-  if (w > 3 && h > 3) {
+  if (W && w > 3 && h > 3) {
     // Glazing bars. Every window used to get the same cross (four square
     // panes), which made every building look alike (Pierce). The pattern
     // now follows the window's shape: wide ones are shopfront / curtain-wall
@@ -9432,12 +9549,12 @@ function _indWin(P, wa, col) {
       else { vbar(0.5); hbar(0.45); }
     }
   }
-  if (big) {
+  if (W && big) {
     reveal(night ? 0.8 : 0.55);
     if (!night) sheen(0.1);
     _winGrain('smudge', ax, ay, w, h, night ? 0.45 : 0.6);
   }
-  if (night) {                                           // a soft round glow spilling out of the glass
+  if (night && (parts & 2)) {                            // a soft round glow spilling out of the glass
     const cx = ax + w / 2, cy = ay + h / 2, R = Math.max(w, h) * 0.95;
     const bg = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.3, cx, cy, R);
     bg.addColorStop(0, `rgba(${r},${gg},${b},${(0.16 * a).toFixed(3)})`); bg.addColorStop(1, `rgba(${r},${gg},${b},0)`);

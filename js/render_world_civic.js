@@ -5027,7 +5027,22 @@ function renderBridge(e, px, py, t, layer) {
         if (bars) { R(22, yy - 3, 196, 6, STEEL); R(22, yy - 3, 196, 1.6, HI); R(22, yy + 1.6, 196, 1.4, LO); }
       }
     };
-    if (layer === 'over') { overhead(true, false); ctx.restore(); return; }
+    // Stamps (2026-12-22, performance): the steelwork, deck, piers and banks
+    // don't move, and they were ~220 canvas calls a frame over Pierce City's
+    // bridges. Each piece's still part goes through DrawStamp (render_core.js),
+    // drawn unturned with the turn inside, as the stamp box is square round
+    // the piece's middle. The pier ripples, the barrier lamps and the chord
+    // lamps stay live, in the same order as before.
+    const turn = () => { if (!vert) { ctx.translate(px + S / 2, py + S / 2); ctx.rotate(-Math.PI / 2); ctx.translate(-(px + S / 2), -(py + S / 2)); } };
+    const stampKey = () => (vert ? 'v' : 'h') + startK + ',' + endK + ',' + leftK + ',' + rightK + ',' + wet.map(Number).join('') + ',' +
+      spans.map(s => s[0] + '-' + s[1]).join('_') + ',' + (fine ? 'f' : '') + (dark > 0.25 ? 'n' : 'd') + ',' + S;
+    const stamped = (lyr, fn) => {
+      ctx.restore();
+      DrawStamp.draw(e, lyr, stampKey(), px - 40 * u, py - 40 * u, px + 280 * u, py + 280 * u,
+        () => { ctx.save(); ctx.lineCap = 'butt'; turn(); try { fn(); } finally { ctx.restore(); } });
+      ctx.save(); ctx.lineCap = 'butt'; turn();
+    };
+    if (layer === 'over') { stamped('bridgeOver', () => overhead(true, false)); ctx.restore(); return; }
 
     // ── Shadow on the water, earth embankment on dry ground ─────────────
     for (let i = 0; i < 6; i++) {
@@ -5037,7 +5052,8 @@ function renderBridge(e, px, py, t, layer) {
       R(18 + sx * 1.6, a + sy * 1.6, 204, b - a, 'rgba(0,10,22,0.12)');
     }
 
-    // ── Piers: round concrete columns under a cap beam ─────────────────
+    // Rings on the water round each pier (live; each ring is far from the
+    // other piers' columns, so all are drawn ahead of the columns).
     for (const i of [1, 4]) {
       if (!wet[i]) continue;
       const c = i * 40 + 20;
@@ -5045,6 +5061,15 @@ function renderBridge(e, px, py, t, layer) {
         const ph = (t * 0.6 + i * 0.37 + ex * 0.01) % 1;
         ctx.strokeStyle = `rgba(220,240,255,${0.35 * (1 - ph)})`; ctx.lineWidth = 1.2 * u;
         ctx.beginPath(); ctx.ellipse(X(ex), Y(c), (9 + ph * 10) * u, (7 + ph * 6) * u, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    const still = () => {
+    // ── Piers: round concrete columns under a cap beam ─────────────────
+    for (const i of [1, 4]) {
+      if (!wet[i]) continue;
+      const c = i * 40 + 20;
+      for (const ex of [12, 228]) {
         const g = ctx.createRadialGradient(X(ex - 3), Y(c - 3), 0, X(ex), Y(c), 9 * u);
         g.addColorStop(0, '#b4b2a8'); g.addColorStop(0.7, '#86847a'); g.addColorStop(1, '#5c5a52');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(X(ex), Y(c), 9 * u, 0, Math.PI * 2); ctx.fill();
@@ -5200,7 +5225,7 @@ function renderBridge(e, px, py, t, layer) {
       R(22, y - 4, 196, 5, '#33434c');
       for (let x = 46, n = 0; x < 194; x += 16, n++) R(x, y - 10, Math.min(16, 194 - x), 6, n % 2 ? '#f0f0ea' : '#d03828');
       R(46, y - 10, 148, 1, 'rgba(0,0,0,0.3)');
-      if (dark > 0.3) for (const x of [50, 190]) R(x - 1.5, y - 13, 3, 3, `rgba(255,120,60,${0.6 + 0.4 * Math.sin(t * 4 + x)})`);
+      // (its blinking lamps are drawn live, after the stamp)
     };
     if (openS) barrier(y0 + 10);
     if (openE) barrier(y1);
@@ -5218,6 +5243,15 @@ function renderBridge(e, px, py, t, layer) {
     };
     if (cornerS) closeEnd(10, 24);
     if (cornerE) closeEnd(230, 216);
+    };   // still
+    if (layer === 'deck') stamped('bridgeDeck', still); else still();
+
+    // The open ends' barrier lamps, blinking after dark (far from the other
+    // end's corner truss, the only stamped part once drawn after them).
+    if (dark > 0.3) for (const y of [openS ? y0 + 10 : null, openE ? y1 : null]) {
+      if (y === null) continue;
+      for (const x of [50, 190]) R(x - 1.5, y - 13, 3, 3, `rgba(255,120,60,${0.6 + 0.4 * Math.sin(t * 4 + x)})`);
+    }
 
     // ── Lamps on the inner chords, lit after dark ─────────────────────
     for (const [lx, ly, arm] of [[42, 75, 10], [198, 165, -10]]) {
@@ -8982,7 +9016,12 @@ function renderBush(e, px, py, t) {
     }
 
     if (_detailT > 0) {
-      ctx.save();
+      // The photo bush only changes the alpha, put back by hand (as the
+      // tree, 2026-12-22); the drawn fallback changes more and keeps its save.
+      const _bi0 = Math.floor(h2 * 4111) % _bushPhotoSprites.length;
+      const _saved = !(_bushPhotoSprites[_bi0] && _bushPhotoSprites[_bi0].loaded);
+      const _ga = ctx.globalAlpha;
+      if (_saved) ctx.save();
       ctx.globalAlpha = baseAlpha * _detailT;
 
 
@@ -9077,7 +9116,7 @@ function renderBush(e, px, py, t) {
         }
       }
 
-      ctx.restore();
+      if (_saved) ctx.restore(); else ctx.globalAlpha = _ga;
     }
 
     // Chop progress bar — drawn once regardless of LOD blend (matches
@@ -9665,7 +9704,11 @@ function renderTree(e, px, py, t) {
     }
 
     if (_detailT > 0) {
-      ctx.save();
+      // No save()/restore() round a tree (2026-12-22, performance): all it
+      // changes is the alpha and the sway turn, put back by hand below. Two
+      // state saves per tree were ~1 ms a frame zoomed out over Pierce City
+      // (each one copies the whole canvas state).
+      const _ga = ctx.globalAlpha;
       ctx.globalAlpha = baseAlpha * _detailT;
 
       // The foot of the trunk stands at the tile's centre (moved by the jitter
@@ -9688,9 +9731,9 @@ function renderTree(e, px, py, t) {
       }
       // The tree, swayed round its foot; while its image is still loading,
       // the cached procedural tree.
-      ctx.save();
+      const _turn = sway / 60;
       ctx.translate(fx, fy);
-      ctx.rotate(sway / 60);
+      ctx.rotate(_turn);
       const a0 = ctx.globalAlpha;
       for (const [_season, w] of _looks) {
         ctx.globalAlpha = a0 * w;
@@ -9708,9 +9751,9 @@ function renderTree(e, px, py, t) {
           ctx.drawImage(sprite.canvas, -sprite.anchorX, -sprite.anchorY);
         }
       }
-      ctx.restore();
-
-      ctx.restore();
+      ctx.rotate(-_turn);
+      ctx.translate(-fx, -fy);
+      ctx.globalAlpha = _ga;
     }
 
     // Chop progress bar

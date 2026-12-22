@@ -3686,6 +3686,22 @@ const ContractSystem = (() => {
       }
     }
 
+    // The stopped crew's hazard stripes: one 16 x 9 css px tile (a stripe,
+    // wrapped round its edges), made at the canvas's own pixel density.
+    let stripeTile = null;
+    function stripePattern(dpr) {
+      if (stripeTile && stripeTile.dpr === dpr) return stripeTile.pat;
+      const c = document.createElement('canvas');
+      c.width = Math.round(16 * dpr); c.height = Math.round(9 * dpr);
+      const q = c.getContext('2d');
+      q.scale(c.width / 16, c.height / 9);
+      q.fillStyle = '#e0a818';
+      for (const o of [-16, 0, 16]) { q.beginPath(); q.moveTo(o, 9); q.lineTo(o + 8, 0); q.lineTo(o + 16, 0); q.lineTo(o + 8, 9); q.fill(); }
+      const pat = g.createPattern(c, 'repeat');
+      stripeTile = { dpr, pat, c };
+      return pat;
+    }
+
     // ── one frame ──
     function draw(t) {
       if (!g || !job || !job.crew) return;
@@ -3750,16 +3766,27 @@ const ContractSystem = (() => {
       g.strokeStyle = 'rgba(255,240,200,0.5)'; g.lineWidth = 0.4; g.setLineDash([2, 2]);
       g.beginPath(); g.moveTo(head, ly); g.lineTo(lx1, ly); g.stroke(); g.setLineDash([]);
       if (head > lx0 + 1) {
-        if (hasBelt) { g.fillStyle = '#2a2c30'; g.fillRect(lx0, ly + 3, head - lx0, 2.4); g.fillStyle = '#55585e'; for (let x = lx0 + ((t * 6) % 3); x < head; x += 3) g.fillRect(x, ly + 3.2, 0.8, 2); }
-        if (hasPipe) { g.fillStyle = '#7d868e'; g.fillRect(lx0, ly - 1.2, head - lx0, 2.4); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(lx0, ly - 1.2, head - lx0, 0.6); }
-        if (hasWire) {
-          const poles = [];
-          for (let x = lx0; x <= head + 0.1; x += TILE * 1.3) poles.push(x);
-          for (const x of poles) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 0.5, ly + 0.5, 2.5, 0.8); g.fillStyle = '#6a4a2a'; g.fillRect(x - 0.6, ly - 13, 1.2, 13); g.fillStyle = '#4a3a2a'; g.fillRect(x - 3, ly - 12.5, 6, 0.9); }
-          g.strokeStyle = '#1c1c1c'; g.lineWidth = 0.4;
+        const poles = [];
+        if (hasWire) for (let x = lx0; x <= head + 0.1; x += TILE * 1.3) poles.push(x);
+        // The still part of the line work (belt bed, pipe, poles, wires) as
+        // one stamp (DrawStamp, render_core.js; 2026-12-22, performance):
+        // ~40 canvas calls -> one while the head isn't moving. The belt's
+        // moving rungs lie clear of the pipe and poles, so they go after it.
+        const lineStill = q => {
+          if (hasBelt) { q.fillStyle = '#2a2c30'; q.fillRect(lx0, ly + 3, head - lx0, 2.4); }
+          if (hasPipe) { q.fillStyle = '#7d868e'; q.fillRect(lx0, ly - 1.2, head - lx0, 2.4); q.fillStyle = 'rgba(255,255,255,0.35)'; q.fillRect(lx0, ly - 1.2, head - lx0, 0.6); }
+          for (const x of poles) { q.fillStyle = 'rgba(0,0,0,0.25)'; q.fillRect(x + 0.5, ly + 0.5, 2.5, 0.8); q.fillStyle = '#6a4a2a'; q.fillRect(x - 0.6, ly - 13, 1.2, 13); q.fillStyle = '#4a3a2a'; q.fillRect(x - 3, ly - 12.5, 6, 0.9); }
+          q.strokeStyle = '#1c1c1c'; q.lineWidth = 0.4;
           for (let i = 1; i < poles.length; i++) for (const o of [-2.5, 2.5]) {
-            g.beginPath(); g.moveTo(poles[i - 1] + o, ly - 12.5); g.quadraticCurveTo((poles[i - 1] + poles[i]) / 2 + o, ly - 9.5, poles[i] + o, ly - 12.5); g.stroke();
+            q.beginPath(); q.moveTo(poles[i - 1] + o, ly - 12.5); q.quadraticCurveTo((poles[i - 1] + poles[i]) / 2 + o, ly - 9.5, poles[i] + o, ly - 12.5); q.stroke();
           }
+        };
+        if (typeof DrawStamp !== 'undefined')
+          DrawStamp.drawOn(g, SiteCam, 'camLine', head.toFixed(2) + (hasBelt ? 'b' : '') + (hasPipe ? 'p' : '') + (hasWire ? 'w' : ''),
+                           lx0 - 5, ly - 15, lx1 + 5, ly + 7, lineStill);
+        else lineStill(g);
+        if (hasBelt) { g.fillStyle = '#55585e'; for (let x = lx0 + ((t * 6) % 3); x < head; x += 3) g.fillRect(x, ly + 3.2, 0.8, 2); }
+        if (hasWire) {
           // Power running along it while the plant is up and serving.
           if (built && !short && !stalled) {
             for (let i = 1; i < poles.length; i++) for (let q = 0; q < 2; q++) {
@@ -3791,7 +3818,12 @@ const ContractSystem = (() => {
         K.barrow(g, 3.8 * TILE, backY + 4, seed);
       } else { K.cone(g, 2.9 * TILE, backY); K.cone(g, 3.2 * TILE, backY + 1.5); }
       if (starter) K.genset(g, (TW - 1.0) * TILE, 2.75 * TILE, t, seed);
-      K.tape(g, 0, 0, TW, TH);
+      // The tape round the plot (~65 canvas calls), stamped: the key notes
+      // whether the rendered kit's cones are in yet.
+      if (typeof DrawStamp !== 'undefined') {
+        const kitIn = typeof ConstructionArt !== 'undefined' && ConstructionArt.ready('kit');
+        DrawStamp.drawOn(g, SiteCam, 'camTape', kitIn ? 'a' : 'p', -3, -3, TW * TILE + 3, TH * TILE + 3, q => K.tape(q, 0, 0, TW, TH));
+      } else K.tape(g, 0, 0, TW, TH);
       // A delivery now and then along the haul road at the back.
       if (!built && typeof ZoneLife !== 'undefined' && ZoneLife.drawVehicle) {
         const P = 26, ph = (t + hsh(seed, 3) * P) % P;
@@ -3863,9 +3895,14 @@ const ContractSystem = (() => {
       g.fillStyle = stalled || short ? '#ffb090' : built ? '#7fe8b8' : '#ffd070';
       g.fillText(tag, CW - tw, 12.8);
       if (stalled) {   // hazard stripes across the foot of the picture
-        g.save(); g.beginPath(); g.rect(0, CH - 22, CW, 9); g.clip();
-        for (let x = -20 + ((t * 12) % 16); x < CW + 20; x += 16) { g.fillStyle = '#e0a818'; g.beginPath(); g.moveTo(x, CH - 13); g.lineTo(x + 8, CH - 22); g.lineTo(x + 16, CH - 22); g.lineTo(x + 8, CH - 13); g.fill(); }
-        g.restore();
+        // One stripe every 16 px, sliding; drawn as one pattern fill of a
+        // device-pixel tile (2026-12-22, performance: was ~140 canvas calls
+        // a frame, a path per stripe).
+        const sp = stripePattern(dpr);
+        if (sp) {
+          sp.setTransform(new DOMMatrix([1 / dpr, 0, 0, 1 / dpr, -20 + ((t * 12) % 16), CH - 22]));
+          g.fillStyle = sp; g.fillRect(0, CH - 22, CW, 9);
+        }
         g.fillStyle = 'rgba(4,9,16,0.85)'; g.fillRect(CW / 2 - 60, CH - 24, 120, 13);
         g.fillStyle = '#ffb090'; g.textAlign = 'center'; g.fillText('NEEDS YOU ON SITE', CW / 2, CH - 17.3); g.textAlign = 'left';
       }

@@ -489,6 +489,94 @@ const canvas = document.getElementById('canvas');
 // sprite cache may reassign it, and it always puts it back.
 let ctx = canvas.getContext('2d');
 
+// ── Draw stamps (2026-12-22, performance) ──────────────────────────
+// A still piece of drawing (a bridge's steelwork, say) is dozens to
+// hundreds of canvas calls, and every call costs the browser's GPU process
+// time to replay whether or not the picture changed. DrawStamp.draw runs
+// `fn` (which draws through the shared `ctx`) once into a small transparent
+// bitmap at the same transform and the same sub-pixel position (to an
+// eighth of a pixel), and after that lays the bitmap 1:1 on device pixels:
+// one drawImage. Source-over compositing is associative, so the stamp gives
+// the same picture as the calls one by one. `key` must name everything the
+// drawing depends on except the transform (the stamp adds scale and phase).
+// (x0, y0)-(x1, y1) is a user-space box holding all of it. A stamp is made
+// only when the same owner/layer asks for the same look twice running, so a
+// pan or a zoom (the phase changes every frame) draws live, as before; so
+// does anything unusual about the context (faded, a filter, a shadow, a
+// rotation). The window stamps (WinStamp) are the same idea, made first.
+const DrawStamp = (() => {
+  const Q = 8, PAD = 2;
+  const MAX_AREA = 1.5e6;      // device px in one stamp: bigger draws live
+  const stamps = new Map();    // full key -> { cv, cw, ch, used }
+  let seen = new WeakMap();    // canvas -> WeakMap(owner -> { layer: last full key })
+  let on = true, pixels = 0, sweptAt = 0;
+  const N = { hit: 0, made: 0, first: 0, live: 0 };
+  function sweep(now) {
+    sweptAt = now;
+    for (const [k, s] of stamps) if (now - s.used > 8000) { pixels -= s.cw * s.ch; s.cv.width = s.cv.height = 0; stamps.delete(k); }
+    if (pixels > 12e6) {       // over budget: the least recently used go first
+      const all = [...stamps].sort((p, q) => p[1].used - q[1].used);
+      for (const [k, s] of all) { if (pixels <= 8e6) break; pixels -= s.cw * s.ch; s.cv.width = s.cv.height = 0; stamps.delete(k); }
+    }
+  }
+  // drawOn: the same for a context of one's own (`c`); `fn(g)` draws on the
+  // context it is given (the stamp's, or `c` itself when drawn live).
+  function drawOn(c, owner, layer, key, x0, y0, x1, y1, fn) {
+    const saved = ctx;
+    ctx = c;
+    try { draw(owner, layer, key, x0, y0, x1, y1, () => fn(ctx)); } finally { ctx = saved; }
+  }
+  function draw(owner, layer, key, x0, y0, x1, y1, fn) {
+    const c = ctx;
+    if (!on || c.globalAlpha !== 1 || c.globalCompositeOperation !== 'source-over' || c.filter !== 'none' ||
+        (c.shadowBlur > 0 && c.shadowColor !== 'rgba(0, 0, 0, 0)')) { N.live++; fn(); return; }
+    const m = c.getTransform();
+    if (m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0)) { N.live++; fn(); return; }
+    const dw = m.a * (x1 - x0), dh = m.d * (y1 - y0);
+    if (!(dw > 0) || !(dh > 0) || dw * dh > MAX_AREA) { N.live++; fn(); return; }
+    const dx = m.a * x0 + m.e, dy = m.d * y0 + m.f;
+    let ix = Math.floor(dx), iy = Math.floor(dy);
+    let qx = Math.round((dx - ix) * Q), qy = Math.round((dy - iy) * Q);
+    if (qx === Q) { qx = 0; ix++; }
+    if (qy === Q) { qy = 0; iy++; }
+    const full = layer + '|' + key + '|' + m.a.toFixed(5) + ',' + m.d.toFixed(5) + ',' + qx + ',' + qy + (c.imageSmoothingEnabled ? 's' : '');
+    const now = performance.now();
+    let st = stamps.get(full);
+    if (!st) {
+      let om = seen.get(c.canvas);
+      if (!om) { om = new WeakMap(); seen.set(c.canvas, om); }
+      let rec = om.get(owner);
+      if (!rec) { rec = {}; om.set(owner, rec); }
+      if (rec[layer] !== full) { rec[layer] = full; N.first++; N.live++; fn(); return; }
+      const cw = Math.ceil(qx / Q + dw) + PAD * 2, ch = Math.ceil(qy / Q + dh) + PAD * 2;
+      const cv = document.createElement('canvas');
+      cv.width = cw; cv.height = ch;
+      const g = cv.getContext('2d');
+      g.imageSmoothingEnabled = c.imageSmoothingEnabled;
+      g.imageSmoothingQuality = c.imageSmoothingQuality;
+      // Whatever state a live draw would have found on the context.
+      g.fillStyle = c.fillStyle; g.strokeStyle = c.strokeStyle; g.lineWidth = c.lineWidth;
+      g.lineCap = c.lineCap; g.lineJoin = c.lineJoin; g.miterLimit = c.miterLimit;
+      g.setLineDash(c.getLineDash()); g.lineDashOffset = c.lineDashOffset;
+      g.font = c.font; g.textAlign = c.textAlign; g.textBaseline = c.textBaseline;
+      // The box's corner lands at (PAD + qx/Q, PAD + qy/Q) in the stamp.
+      g.setTransform(m.a, 0, 0, m.d, m.e + (ix + qx / Q - dx) - (ix - PAD), m.f + (iy + qy / Q - dy) - (iy - PAD));
+      ctx = g;
+      try { fn(); } finally { ctx = c; }
+      st = { cv, cw, ch, used: now }; N.made++;
+      stamps.set(full, st);
+      pixels += cw * ch;
+    }
+    st.used = now; N.hit++;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(st.cv, ix - PAD, iy - PAD);
+    c.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    if (now - sweptAt > 2000) sweep(now);
+  }
+  return { draw, drawOn, set(v) { on = !!v; }, get on() { return on; }, stats: () => ({ stamps: stamps.size, pixels, ...N }),
+           clear() { for (const s of stamps.values()) s.cv.width = s.cv.height = 0; stamps.clear(); seen = new WeakMap(); pixels = 0; } };
+})();
+
 // ── Resolution scale ───────────────────────────────────────────────
 // How many real device pixels the world is rasterised into, as a
 // fraction of the canvas element's CSS size. Every other file goes on

@@ -48,6 +48,7 @@
    Until even the coarse one exists the flat fill from renderWaterBaseFill
    shows through.
    ═══════════════════════════════════════════════════════════════════ */
+const WaterLookCut = { old: false, ripOld: false };
 const WaterLook = (() => {
 
   const CH     = 16;            // tiles per chunk side, coarse bakes
@@ -485,7 +486,7 @@ const WaterLook = (() => {
   // combination is what the old caustics were cut for (render_main_loop.js).
   const RIP = 256;              // world pixels per texture tile (keep a power of two: an
                                 // odd-sized repeating image is far slower on some GPUs)
-  let ripTex = null, ripCv = null, ripCtx = null;
+  let ripTex = null, ripCv = null, ripCtx = null, ripPat = null;
   // The surface itself: real waves from Blender (scripts/render_water_tile.py
   // — an Ocean-modifier patch, periodic so it tiles), its normals shaded
   // offline by scripts/water_surface_png.py into pale lit slopes, dark-blue
@@ -560,7 +561,14 @@ const WaterLook = (() => {
       const x0 = ox + Math.max(0, Math.floor((bx0 - ox) / ts)) * ts;
       const y0 = oy + Math.max(0, Math.floor((by0 - oy) / ts)) * ts;
       g.globalAlpha = op * alpha;
-      for (let y = y0; y < by1; y += ts) for (let x = x0; x < bx1; x += ts) g.drawImage(ripTex, x, y, ts, ts);
+      // One repeating-pattern fill over the same tiles (2026-12-22): it was
+      // a drawImage per tile, ~340 a frame zoomed out over Pierce City.
+      if (!ripPat || ripPat.tex !== ripTex) ripPat = { tex: ripTex, p: g.createPattern(ripTex, 'repeat') };
+      if (ripPat.p && !WaterLookCut.ripOld && typeof DOMMatrix !== 'undefined') {
+        ripPat.p.setTransform(new DOMMatrix([ts / RIP, 0, 0, ts / RIP, ox, oy]));
+        g.fillStyle = ripPat.p;
+        g.fillRect(x0, y0, Math.ceil((bx1 - x0) / ts) * ts, Math.ceil((by1 - y0) / ts) * ts);
+      } else for (let y = y0; y < by1; y += ts) for (let x = x0; x < bx1; x += ts) g.drawImage(ripTex, x, y, ts, ts);
     }
     cutToWater(g, drawn, H);
     ctx.globalAlpha = 1;
@@ -568,7 +576,57 @@ const WaterLook = (() => {
   }
   // Keep only what lies on water in `g`, an offscreen at H times device
   // size, using the baked coverage masks of the pieces in `drawn`.
+  //
+  // 2026-12-22 (performance): the pieces' masks are laid side by side into a
+  // mask of their own, kept while the same pieces land in the same places
+  // (the view standing still, which is most frames), and the offscreen is
+  // cut with that in one destination-in draw. It was a save, a clip, a draw
+  // and a restore per piece every frame: ~870 canvas calls a frame over
+  // Pierce City's lakes. The pieces' squares abut exactly (rounded the same
+  // way on both sides of a seam), so laying them source-over into a clear
+  // mask gives the same coverage as cutting piece by piece.
+  const _cutMasks = {};                 // by H: { cv, g, sig }
+  const _chunkIds = new WeakMap();
+  let _chunkIdN = 0;
   function cutToWater(g, drawn, H) {
+    if (WaterLookCut.old) return _cutToWaterOld(g, drawn, H);
+    g.globalAlpha = 1;
+    const W = g.canvas.width, Hh = g.canvas.height;
+    let sig = W + 'x' + Hh;
+    for (let i = 0; i < drawn.length; i += 12) {
+      const cimg = drawn[i + 4];
+      let id = _chunkIds.get(cimg);
+      if (id === undefined) { id = ++_chunkIdN; _chunkIds.set(cimg, id); }
+      sig += ';' + id + ',' + drawn[i + 5] + ',' + drawn[i + 6] + ',' + drawn[i + 7] + ',' + Math.round(drawn[i + 8] * H) + ',' + Math.round(drawn[i + 9] * H) +
+             ',' + Math.round((drawn[i + 8] + drawn[i + 10]) * H) + ',' + Math.round((drawn[i + 9] + drawn[i + 11]) * H);
+    }
+    let cm = _cutMasks[H];
+    if (!cm) { const cv = document.createElement('canvas'); cm = _cutMasks[H] = { cv, g: cv.getContext('2d'), sig: null }; }
+    if (cm.sig !== sig) {
+      cm.sig = sig;
+      if (cm.cv.width !== W || cm.cv.height !== Hh) { cm.cv.width = W; cm.cv.height = Hh; }
+      const mg = cm.g;
+      mg.setTransform(1, 0, 0, 1, 0, 0);
+      mg.globalCompositeOperation = 'source-over';
+      mg.globalAlpha = 1;
+      mg.imageSmoothingEnabled = g.imageSmoothingEnabled;
+      mg.clearRect(0, 0, W, Hh);
+      for (let i = 0; i < drawn.length; i += 12) {
+        const cimg = drawn[i + 4], csw = drawn[i + 7];
+        const dx = Math.round(drawn[i + 8] * H), dy = Math.round(drawn[i + 9] * H);
+        const dw = Math.round((drawn[i + 8] + drawn[i + 10]) * H) - dx, dh = Math.round((drawn[i + 9] + drawn[i + 11]) * H) - dy;
+        if (dw <= 0 || dh <= 0) continue;
+        mg.drawImage(cimg.canvas, drawn[i + 5] + ICE * cimg.size, drawn[i + 6], csw, csw, dx, dy, dw, dh);
+      }
+    }
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(cm.cv, 0, 0);
+    g.restore();
+  }
+  // The cut as it was, piece by piece: WaterLookCut.old = true for comparing.
+  function _cutToWaterOld(g, drawn, H) {
     g.globalAlpha = 1;
     g.fillStyle = '#000';
     // Each piece's square snapped to whole pixels here: at a fractional edge
