@@ -251,14 +251,32 @@ function _hqArt(e, px, py, t, v) {
     const a = d / 20 * Math.PI * 2, u = (tt * 0.9 + d * 0.13) % 1, r = fw - 0.3 - u * 0.8;
     dotAt([fx + Math.cos(a) * r, fy + Math.sin(a) * r, fwz + Math.sin(u * Math.PI) * 0.45], 0.06, `rgba(225,245,255,${(0.85 * (1 - u * 0.6)).toFixed(3)})`);
   }
-  // flags of the company's colours, in the plane of the boulevard
+  // the player's chosen flag (CityInfo) on every pole along the boulevard, in
+  // the plane of the boulevard, waving, laid on in thin strips like City
+  // Hall's, each lit or shaded by the wave's slope (Pierce, 2026-12-22: they
+  // were plain gold and blue). Dimmed without power.
+  const flagId = typeof CityInfo !== 'undefined' && CityInfo.drawFlag ? (e._flag || CityInfo.getFlag()) : null;
   if (detail) L.flags.forEach(([x, y, z], f) => {
     onFace([x, x + 1.8, y, z - 1.1, z], (w, h) => {
-      ctx.fillStyle = on ? _HQ_FLAGCOL[f % 2] : '#3a3630';
-      ctx.beginPath();
-      for (let k = 0; k <= 6; k++) { const u = k / 6, wv = Math.sin(tt * 4 + u * 4 + f) * 0.9 * u; k ? ctx.lineTo(u * w, wv) : ctx.moveTo(0, 0); }
-      for (let k = 6; k >= 0; k--) { const u = k / 6, wv = Math.sin(tt * 4 + u * 4 + f) * 0.9 * u; ctx.lineTo(u * w, h + wv); }
-      ctx.closePath(); ctx.fill();
+      const wave = (u) => Math.sin(tt * 4 + u * 4 + f) * 0.9 * u;
+      if (!flagId) {
+        ctx.fillStyle = on ? _HQ_FLAGCOL[f % 2] : '#3a3630';
+        ctx.beginPath();
+        for (let k = 0; k <= 6; k++) { const u = k / 6; k ? ctx.lineTo(u * w, wave(u)) : ctx.moveTo(0, 0); }
+        for (let k = 6; k >= 0; k--) { const u = k / 6; ctx.lineTo(u * w, h + wave(u)); }
+        ctx.closePath(); ctx.fill(); return;
+      }
+      let sc = 1; try { const m = ctx.getTransform(); sc = Math.hypot(m.a, m.b) || 1; } catch (_e) {}
+      const N = Math.max(4, Math.min(16, Math.round(w * sc / 1.5)));
+      for (let i = 0; i < N; i++) {
+        const u = (i + 0.5) / N, dy = wave(u), sh = Math.max(-1, Math.min(1, (wave(u + 0.03) - wave(u - 0.03)) / 0.06 / 2));
+        ctx.save(); ctx.beginPath(); ctx.rect(w * i / N - 0.3 / sc, -h, w / N + 0.6 / sc, h * 3); ctx.clip();
+        CityInfo.drawFlag(ctx, flagId, 0, dy, w, h);
+        if (sh > 0.05) { ctx.fillStyle = `rgba(0,0,0,${(0.28 * sh).toFixed(3)})`; ctx.fillRect(0, dy, w, h); }
+        else if (sh < -0.05) { ctx.fillStyle = `rgba(255,255,255,${(-0.14 * sh).toFixed(3)})`; ctx.fillRect(0, dy, w, h); }
+        if (!on) { ctx.fillStyle = 'rgba(8,8,12,0.6)'; ctx.fillRect(0, dy, w, h); }
+        ctx.restore();
+      }
     });
   });
   // the helicopter's rotor, and the pad lights after dark. The pad sits right
