@@ -265,6 +265,9 @@ function _hydroGenArt(e, px, py, t) {
   // exciter status lamp, kiosk window after dark
   { const [lx, ly] = R(L.lamp); ctx.fillStyle = fuelled ? `rgba(90,255,140,${(0.7 + 0.3 * Math.sin(t * 3)).toFixed(2)})` : on ? '#e0a020' : '#c03020'; ctx.beginPath(); ctx.arc(lx, ly, 1.6 * S, 0, TAU); ctx.fill(); }
   if (on && dark > 0.3) { const [wx, wy] = R(L.kioskWin); ctx.fillStyle = 'rgba(255,214,140,0.85)'; ctx.fillRect(wx - 7 * S, wy - 4 * S, 14 * S, 8 * S); }
+  // the overhead crane bridge again, over the rotor and its bracket: turned
+  // to input S or N it crosses them (2026-12-22, Pierce: the rotor sat over the yellow bar)
+  { const cr = CoalWaterArt.get('hydrogen_crane_' + k); if (cr) F.draw(cr); }
   // shaft input hub at the port
   { const [hx, hy] = R(L.input); _hyPortHub(hx, hy, S, t, fuelled, rate); }
   const horizInput = idc !== 0;
@@ -1810,7 +1813,8 @@ const CoalWaterArt = (() => {
             'coalmine2_sheave_0', 'coalmine2_sheave_1', 'coalmine2_skip', 'coalmine2_wagon', 'coalmine2_wagon_full'],
     hturb: ['hydroturb_0', 'hydroturb_1', 'hydroturb_2', 'hydroturb_3', 'hydroturb_runner',
             'hydroturb_shaft_0', 'hydroturb_shaft_1', 'hydroturb_shaft_2', 'hydroturb_shaft_3'],
-    hgen: ['hydrogen_0', 'hydrogen_1', 'hydrogen_2', 'hydrogen_3', 'hydrogen_rotor', 'hydrogen_top'],
+    hgen: ['hydrogen_0', 'hydrogen_1', 'hydrogen_2', 'hydrogen_3', 'hydrogen_rotor', 'hydrogen_top',
+           'hydrogen_crane_0', 'hydrogen_crane_1', 'hydrogen_crane_2', 'hydrogen_crane_3'],
     dam: ['dam_0', 'dam_1', 'dam_2', 'dam_3'],
     rs1: ['rs1_base', 'rs1_glow', 'rs1_lit', ...Array.from({ length: 48 }, (_, k) => 'rsdome_' + k), ...Array.from({ length: 48 }, (_, k) => 'rsdish_' + k)],
     rs2: ['rs2_base', 'rs2_glow', 'rs2_lit', ...Array.from({ length: 48 }, (_, k) => 'rsdome_' + k), ...Array.from({ length: 48 }, (_, k) => 'rsdish_' + k)],
