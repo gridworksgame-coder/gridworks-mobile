@@ -5922,17 +5922,38 @@ function bgScrollTo() {
   const newTop  = _bgWorldTop  - shiftY / cz;
   const Wc = bgScratch.width, Hc = bgScratch.height;
 
-  bgScratchCtx.setTransform(1, 0, 0, 1, 0, 0);
-  bgScratchCtx.clearRect(0, 0, Wc, Hc);
-  bgScratchCtx.drawImage(bgCache, shiftX, shiftY);
+  // A rebuild in flight that is anchored with this bitmap (bgJobStart: a
+  // darkness keyframe, a zone edit, art arriving) moves with it. bgScratch
+  // is that rebuild's bitmap, so the move goes through a third one, bgFade,
+  // which is free while no fade or keyframe blend is on screen. It used to
+  // be dropped here and started again from nothing once the scroll was
+  // done: a pan scrolls every few frames, a rebuild takes ~50 of them, so
+  // through dusk and dawn a pan spent its 5ms a frame on rebuilds that never
+  // finished (Pierce City: 3-5ms of every pan frame), and the ground stayed
+  // at the old light until the camera stopped. Any other rebuild (a new
+  // zoom) is not scrolled with (the zoom differs), and with a fade showing
+  // it is dropped as before.
+  const job = _bgJob;
+  const carry = !!(job && job.lock && !_bgFadeActive && job.zoom === zoom &&
+                   job.worldLeft === _bgWorldLeft && job.worldTop === _bgWorldTop);
+  if (job && !carry) _bgJob = null;
+  if (carry && (bgFade.width !== Wc || bgFade.height !== Hc)) { bgFade.width = Wc; bgFade.height = Hc; }
+  const tmpCtx = carry ? bgFadeCtx : bgScratchCtx;
+  tmpCtx.setTransform(1, 0, 0, 1, 0, 0);
+  tmpCtx.globalAlpha = 1;
+  tmpCtx.globalCompositeOperation = 'source-over';
+  tmpCtx.clearRect(0, 0, Wc, Hc);
+  tmpCtx.drawImage(bgCache, shiftX, shiftY);
 
   // The exposed strips are not painted here: they are queued, a band at a
   // time, and bgPendingStep() paints them over the frames that follow (see
   // _bgPending). In cache pixels, so every band edge lands on a whole pixel.
+  // A rebuild carried along gets the same strips in its own list.
   const band = Math.max(Math.round(BG_PENDING_BAND_PX * RENDER_SCALE), Math.ceil(6 * TILE * cz));
+  const strips = [];
   const queue = (x0, y0, x1, y1) => {
-    if (x1 - x0 >= y1 - y0) for (let x = x0; x < x1; x += band) _bgPending.push([newLeft + x / cz, newTop + y0 / cz, newLeft + Math.min(x1, x + band) / cz, newTop + y1 / cz]);
-    else                    for (let y = y0; y < y1; y += band) _bgPending.push([newLeft + x0 / cz, newTop + y / cz, newLeft + x1 / cz, newTop + Math.min(y1, y + band) / cz]);
+    if (x1 - x0 >= y1 - y0) for (let x = x0; x < x1; x += band) strips.push([newLeft + x / cz, newTop + y0 / cz, newLeft + Math.min(x1, x + band) / cz, newTop + y1 / cz]);
+    else                    for (let y = y0; y < y1; y += band) strips.push([newLeft + x0 / cz, newTop + y / cz, newLeft + x1 / cz, newTop + Math.min(y1, y + band) / cz]);
   };
   // Exposed vertical strip (full height)
   let sx0 = null, sx1 = null;
@@ -5949,23 +5970,45 @@ function bgScrollTo() {
     if (sy1 > sy0 && rx1 > rx0) queue(rx0, sy0, rx1, sy1);
   }
 
-  _bgSwap();
-  _bgWorldLeft = newLeft;
-  _bgWorldTop  = newTop;
   // What was already waiting moved with the bitmap: keep the part of each
   // rect still inside it. (The part that left is queued again, as part of an
   // exposed strip, if the camera comes back.)
   const wR = newLeft + Wc / cz, wB = newTop + Hc / cz, eps = 0.25 / cz;
-  let n = 0;
-  for (let i = 0; i < _bgPending.length; i++) {
-    const p = _bgPending[i];
-    if (p[0] < newLeft) p[0] = newLeft;
-    if (p[1] < newTop)  p[1] = newTop;
-    if (p[2] > wR) p[2] = wR;
-    if (p[3] > wB) p[3] = wB;
-    if (p[2] - p[0] > eps && p[3] - p[1] > eps) _bgPending[n++] = p;
-  }
-  _bgPending.length = n;
+  const keepInside = (list) => {
+    let n = 0;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p[0] < newLeft) p[0] = newLeft;
+      if (p[1] < newTop)  p[1] = newTop;
+      if (p[2] > wR) p[2] = wR;
+      if (p[3] > wB) p[3] = wB;
+      if (p[2] - p[0] > eps && p[3] - p[1] > eps) list[n++] = p;
+    }
+    list.length = n;
+  };
+  if (carry) {
+    // bgFade holds the moved live bitmap: it becomes bgCache, and the old
+    // one (free now) takes the rebuild's bitmap, moved the same way.
+    let c = bgCache, x = bgCtx;
+    bgCache = bgFade; bgCtx = bgFadeCtx;
+    bgFade = c; bgFadeCtx = x;
+    bgFadeCtx.setTransform(1, 0, 0, 1, 0, 0);
+    bgFadeCtx.globalAlpha = 1;
+    bgFadeCtx.globalCompositeOperation = 'source-over';
+    bgFadeCtx.clearRect(0, 0, Wc, Hc);
+    bgFadeCtx.drawImage(bgScratch, shiftX, shiftY);
+    c = bgScratch; x = bgScratchCtx;
+    bgScratch = bgFade; bgScratchCtx = bgFadeCtx;
+    bgFade = c; bgFadeCtx = x;
+    job.worldLeft = newLeft;
+    job.worldTop  = newTop;
+    keepInside(job.todo);
+    for (let i = 0; i < strips.length; i++) job.todo.push(strips[i].slice());
+  } else _bgSwap();
+  _bgWorldLeft = newLeft;
+  _bgWorldTop  = newTop;
+  keepInside(_bgPending);
+  for (let i = 0; i < strips.length; i++) _bgPending.push(strips[i]);
   PerfMonitor.record('BG strip scroll', performance.now() - _t0);
 }
 
@@ -6020,14 +6063,32 @@ function bgPendingStep(budgetMs) {
 }
 
 // Begin a time-sliced full rebuild targeting the current camera anchor.
+// At the zoom and size of the bitmap on screen (a darkness keyframe, a zone
+// edit, art arriving) it is anchored where that bitmap is instead (`lock`),
+// so a pan's scrolls can carry it along with it (bgScrollTo).
 function bgJobStart(zoom, dark, zoneVer, W, H) {
-  const worldLeft = Camera.x - BG_MARGIN / zoom;
-  const worldTop  = Camera.y - BG_MARGIN / zoom;
+  const lock = _bgValid && zoom === _bgZoom && W === _bgW && H === _bgH &&
+               bgScratch.width === bgCache.width && bgScratch.height === bgCache.height;
+  const worldLeft = lock ? _bgWorldLeft : Camera.x - BG_MARGIN / zoom;
+  const worldTop  = lock ? _bgWorldTop  : Camera.y - BG_MARGIN / zoom;
   bgScratchCtx.setTransform(1, 0, 0, 1, 0, 0);
   bgScratchCtx.clearRect(0, 0, bgScratch.width, bgScratch.height);
+  const cz = zoom * RENDER_SCALE;
+  const Wc = bgScratch.width;
   const rS = Math.max(0, Math.floor(worldTop / TILE) - 1);
-  const rE = Math.min(ROWS, Math.ceil((worldTop + bgScratch.height / (zoom * RENDER_SCALE)) / TILE) + 1);
-  _bgJob = { worldLeft, worldTop, zoom, dark, zoneVer, W, H, rE, nextR: rS, nextX: 0 };
+  const rE = Math.min(ROWS, Math.ceil((worldTop + bgScratch.height / cz) / TILE) + 1);
+  // The pieces to paint, world px: bands of BG_JOB_BAND_ROWS tile rows top to
+  // bottom, each cut across into BG_JOB_CHUNK_COLS-tile pieces on whole cache
+  // pixels (see bgJobStep). Last first: bgJobStep takes them off the end.
+  const chunk = Math.max(1, Math.round(BG_JOB_CHUNK_COLS * TILE * cz));
+  const todo = [];
+  for (let r = rS; r < rE; r += BG_JOB_BAND_ROWS) {
+    const r1 = Math.min(rE, r + BG_JOB_BAND_ROWS);
+    for (let x = 0; x < Wc; x += chunk)
+      todo.push([worldLeft + x / cz, r * TILE, worldLeft + Math.min(Wc, x + chunk) / cz, r1 * TILE]);
+  }
+  todo.reverse();
+  _bgJob = { worldLeft, worldTop, zoom, dark, zoneVer, W, H, lock, todo };
 }
 
 // ── Camera cuts ─────────────────────────────────────────────────────
@@ -6099,21 +6160,13 @@ const BG_JOB_CHUNK_COLS = 64;
 function bgJobStep(budgetMs) {
   if (!_bgJob) return;
   const t0 = performance.now();
-  const j = _bgJob;
-  const cz = j.zoom * RENDER_SCALE;
-  const Wc = bgScratch.width;
-  const chunk = Math.max(1, Math.round(BG_JOB_CHUNK_COLS * TILE * cz));
-  while (j.nextR < j.rE && performance.now() - t0 < budgetMs) {
-    const bandR0 = j.nextR;
-    const bandR1 = Math.min(j.rE, bandR0 + BG_JOB_BAND_ROWS);
-    const x0 = j.nextX, x1 = Math.min(Wc, x0 + chunk);
-    _bgBandDraw(bgScratchCtx, j.worldLeft, j.worldTop, j.zoom, j.dark,
-      j.worldLeft + x0 / cz, bandR0 * TILE, j.worldLeft + x1 / cz, bandR1 * TILE);
-    if (x1 >= Wc) { j.nextX = 0; j.nextR = bandR1; }
-    else j.nextX = x1;
+  const j = _bgJob, q = j.todo;
+  while (q.length && performance.now() - t0 < budgetMs) {
+    const p = q.pop();
+    _bgBandDraw(bgScratchCtx, j.worldLeft, j.worldTop, j.zoom, j.dark, p[0], p[1], p[2], p[3]);
   }
   PerfMonitor.record('BG job chunk', performance.now() - t0);
-  if (j.nextR >= j.rE) {
+  if (!q.length) {
     // A rebuild that changed nothing but the lighting blends in with the
     // live darkness (see the dark-lerp); anything else — a settled zoom, a
     // zone edit — keeps the short timed cross-fade.

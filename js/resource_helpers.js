@@ -1101,7 +1101,7 @@ const BeltShare = (() => {
 // which ordinary building never does. The run caches below drop everything
 // when it does, rather than go on holding the old map's entities.
 function _worldReplaced(state) {
-  const topo = EntityRegistry.getTopologyVersion();
+  const topo = EntityRegistry.getChangeVersion();   // trees too: a small map is mostly trees
   const jumped = Math.abs(topo - state.topo) > 5000;
   state.topo = topo;
   return jumped;

@@ -157,27 +157,31 @@ const CoalGeneratorAudio = makeProximityBedAudio('audio/sfx/running-generator-16
 // cycle is heard as a skipped beat however smooth the crossfade is, so the
 // loop is cut to the largest whole number of cycles that fits, and the
 // alignment search then settles the exact sample around that point.
-function seamlessLoopBuffer(ctx, raw, xfade, trimHead = false, align = false, period = 0) {
-  const sr = raw.sampleRate;
+// The plan for a seamless loop of raw's channels (Float32Arrays, `length`
+// frames at `sr`): where it starts, how long it runs, and the crossfaded head
+// of each channel. Null when the sample is too short to fold (play it as it
+// is). Pure arithmetic on the arrays, so the same function runs on the page
+// (seamlessLoopBuffer) or in a worker (seamlessLoopBufferAsync), to the bit.
+function _loopPlan(chans, length, sr, xfade, trimHead, align, period) {
   let start = 0;
   if (trimHead) {
-    const d   = raw.getChannelData(0);
+    const d   = chans[0];
     const win = Math.max(1, Math.round(sr * 0.02));
     const rms = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += d[i] * d[i]; return Math.sqrt(s / Math.max(1, b - a)); };
-    const mid = Math.floor(raw.length / 2);
-    const ref = rms(Math.max(0, mid - sr / 2), Math.min(raw.length, mid + sr / 2));
-    const maxTrim = Math.min(Math.round(sr * 0.3), Math.floor(raw.length / 4));
+    const mid = Math.floor(length / 2);
+    const ref = rms(Math.max(0, mid - sr / 2), Math.min(length, mid + sr / 2));
+    const maxTrim = Math.min(Math.round(sr * 0.3), Math.floor(length / 4));
     while (start + win <= maxTrim && rms(start, start + win) < ref * 0.6) start += win;
   }
-  const usable = raw.length - start;
+  const usable = length - start;
   const xf = Math.min(Math.round(sr * xfade), Math.floor(usable / 3));
-  if (xf <= 0) return raw;
+  if (xf <= 0) return null;
   let len = usable - xf;
   let r = 0;
   if (align) {
     // A coarse search (every 8th sample, 4-sample steps) is plenty to line
     // up a hum, and keeps this from hitching the frame the sample decodes on.
-    const d = raw.getChannelData(0).subarray(start);
+    const d = chans[0].subarray(start);
     if (period > 0) {
       // Start the search half its width past the whole-cycle point, so it
       // looks either side of it.
@@ -196,20 +200,101 @@ function seamlessLoopBuffer(ctx, raw, xfade, trimHead = false, align = false, pe
     len -= bestShift;
     r = Math.max(0, Math.min(1, best));
   }
-  const out = ctx.createBuffer(raw.numberOfChannels, len, sr);
-  for (let ch = 0; ch < raw.numberOfChannels; ch++) {
-    const src = raw.getChannelData(ch).subarray(start);
-    const dst = out.getChannelData(ch);
-    dst.set(src.subarray(0, len));
-    for (let i = 0; i < xf; i++) {
+  // The head of each channel, the tail folded over it. (Only the part that
+  // lands inside the loop: a loop shorter than the fade keeps len samples.)
+  const hn = Math.min(xf, len), heads = [];
+  for (let ch = 0; ch < chans.length; ch++) {
+    const src = chans[ch].subarray(start);
+    const h = new Float32Array(hn);
+    for (let i = 0; i < hn; i++) {
       const t  = i / xf;
       const fi = Math.sin(t * Math.PI / 2);
       const fo = Math.cos(t * Math.PI / 2);
       const norm = 1 / Math.sqrt(1 + 2 * r * fi * fo);
-      dst[i] = (src[i] * fi + src[len + i] * fo) * norm;
+      h[i] = (src[i] * fi + src[len + i] * fo) * norm;
     }
+    heads.push(h);
+  }
+  return { start, len, heads };
+}
+// The loop itself, from its plan: the samples from start, with the
+// crossfaded head laid over the first of them.
+function _loopApply(ctx, raw, plan) {
+  if (!plan) return raw;
+  const out = ctx.createBuffer(raw.numberOfChannels, plan.len, raw.sampleRate);
+  for (let ch = 0; ch < raw.numberOfChannels; ch++) {
+    const dst = out.getChannelData(ch);
+    dst.set(raw.getChannelData(ch).subarray(plan.start, plan.start + plan.len));
+    dst.set(plan.heads[ch], 0);
   }
   return out;
+}
+function seamlessLoopBuffer(ctx, raw, xfade, trimHead = false, align = false, period = 0) {
+  const chans = [];
+  for (let ch = 0; ch < raw.numberOfChannels; ch++) chans.push(raw.getChannelData(ch));
+  return _loopApply(ctx, raw, _loopPlan(chans, raw.length, raw.sampleRate, xfade, trimHead, align, period));
+}
+
+// The same, with the arithmetic in a worker (2026-12-22). Built on the page
+// it was ~30 ms a file (the alignment search and the fade), one file at a
+// time in an idle slot, but a busy city's frames leave no idle time, so the
+// slot's timeout ran it between two frames anyway: a pan over Pierce City
+// heard ~9 machines for the first time in 10 s, each a dropped frame. Here
+// the page only copies the samples out and back. Same loop to the bit (the
+// worker runs _loopPlan's own source). Falls back to the page on any
+// failure; three timeouts, or a worker error, and it stays on the page.
+const LoopWorker = (() => {
+  let w = null, ok = null, seq = 0, late = 0;
+  const waiting = new Map();
+  const TIMEOUT_MS = 10000, GIVE_UP = 3;
+  function _off() {
+    ok = false;
+    try { if (w) w.terminate(); } catch (_e) { /* gone already */ }
+    w = null;
+    for (const [id, q] of [...waiting]) { waiting.delete(id); clearTimeout(q.timer); q.reject(new Error('loop worker off')); }
+  }
+  function _ready() {
+    if (ok !== null) return ok;
+    ok = false;
+    try {
+      if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') return false;
+      const src = 'const _loopPlan = ' + _loopPlan.toString() + ';\n' +
+        'onmessage = (ev) => { const m = ev.data; let plan = null;\n' +
+        '  try { plan = _loopPlan(m.chans, m.length, m.sr, m.xfade, m.trimHead, m.align, m.period); }\n' +
+        '  catch (e) { postMessage({ id: m.id, err: String(e) }); return; }\n' +
+        '  postMessage({ id: m.id, plan }, plan ? plan.heads.map(h => h.buffer) : []); };';
+      w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      w.onmessage = (ev) => {
+        const q = waiting.get(ev.data.id);
+        if (!q) return;
+        waiting.delete(ev.data.id); clearTimeout(q.timer);
+        if (ev.data.err) q.reject(new Error(ev.data.err)); else q.resolve(ev.data.plan);
+      };
+      w.onerror = () => _off();
+      ok = true;
+    } catch (_e) { ok = false; w = null; }
+    return ok;
+  }
+  function plan(raw, xfade, trimHead, align, period) {
+    if (!_ready()) return Promise.reject(new Error('no loop worker'));
+    return new Promise((resolve, reject) => {
+      const id = ++seq, chans = [];
+      for (let ch = 0; ch < raw.numberOfChannels; ch++) chans.push(raw.getChannelData(ch).slice());
+      const timer = setTimeout(() => {
+        if (!waiting.has(id)) return;
+        waiting.delete(id); reject(new Error('loop worker timeout'));
+        if (++late >= GIVE_UP) _off();
+      }, TIMEOUT_MS);
+      waiting.set(id, { resolve, reject, timer });
+      try { w.postMessage({ id, chans, length: raw.length, sr: raw.sampleRate, xfade, trimHead, align, period }, chans.map(c => c.buffer)); }
+      catch (e) { waiting.delete(id); clearTimeout(timer); reject(e); }
+    });
+  }
+  return { plan, get state() { return ok; } };
+})();
+function seamlessLoopBufferAsync(ctx, raw, xfade, trimHead = false, align = false, period = 0) {
+  return LoopWorker.plan(raw, xfade, trimHead, align, period)
+    .then(p => _loopApply(ctx, raw, p), () => seamlessLoopBuffer(ctx, raw, xfade, trimHead, align, period));
 }
 // Loops are built one at a time, each in an idle slot of its own: loading a
 // big city starts every machine bed in it at once, and their loops, all
@@ -293,7 +378,7 @@ function _bedBuffer(ctx, src, xfade) {
     p = fetch(src)
       .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(b => ctx.decodeAudioData(b))
-      .then(raw => _loopTurn().then(() => seamlessLoopBuffer(ctx, raw, xfade, true)))
+      .then(raw => _loopTurn().then(() => seamlessLoopBufferAsync(ctx, raw, xfade, true)))
       .catch(() => null);
     _bedBuffers.set(src, p);
   }
@@ -395,7 +480,7 @@ function makeSeamlessLoopAudio({ src, xfade = 1.5, sources, level, radius = 40, 
     fetch(src)
       .then(r => r.arrayBuffer())
       .then(b => ctx.decodeAudioData(b))
-      .then(raw => _loopTurn().then(() => { buffer = seamlessLoopBuffer(ctx, raw, xfade, true, align, period); loading = false; }))
+      .then(raw => _loopTurn().then(() => seamlessLoopBufferAsync(ctx, raw, xfade, true, align, period)).then(b => { buffer = b; loading = false; }))
       .catch(() => { unusable = true; loading = false; });
   }
 
@@ -1385,7 +1470,7 @@ const FireAudio = (() => {
     fetch(SRC)
       .then(r => r.arrayBuffer())
       .then(b => ctx.decodeAudioData(b))
-      .then(raw => _loopTurn().then(() => { buffer = seamlessLoopBuffer(ctx, raw, XFADE); loading = false; }))
+      .then(raw => _loopTurn().then(() => seamlessLoopBufferAsync(ctx, raw, XFADE)).then(b => { buffer = b; loading = false; }))
       .catch(() => { unusable = true; loading = false; });
   }
 

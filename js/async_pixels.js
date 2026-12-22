@@ -37,6 +37,13 @@
    No answer within TIMEOUT_MS counts as a failure (done(null)), and after
    GIVE_UP of those, or a worker error, it is off for the session: ready()
    false, every caller back on the old in-frame read-back, slower but sure.
+   Only time the page was free to hear the answer counts (_patient): a
+   timer that fires late because the page was busy is set again instead.
+   (2026-12-22: Pierce City's load keeps the page busy for seconds right
+   after the first read, the 10 s wait for the worker's hello ran out behind
+   it, and the worker was off for every session on that city: every cable
+   end and picture reach measured in the frame again, ~2 ms a frame of
+   read-backs on a pan.)
    (Pierce, 2026-12-21: on another PC 0.9.68's world froze while the UI
    ran. A kind of building waiting on its answer is drawn live, not from
    its bitmap, and an answer that never came left a whole city drawn live
@@ -46,6 +53,23 @@ const AsyncPixels = (() => {
   let ok = null, worker = null, seq = 0, inFlight = 0, late = 0;
   const waiters = new Map();
   const TIMEOUT_MS = 2000, GIVE_UP = 3;
+  // fn after ms of the page being free: a timer that fires LATE_MS or more
+  // past its time found the page busy (a load, a long frame), and an answer
+  // that arrived meanwhile may be queued right behind it, so it is set
+  // again, up to RETRIES times, before fn is called. Returns a cancel.
+  const LATE_MS = 250, RETRIES = 6;
+  function _patient(ms, fn) {
+    let id = 0, n = 0;
+    const arm = (wait) => {
+      const due = performance.now() + wait;
+      id = setTimeout(() => {
+        if (performance.now() - due > LATE_MS && n++ < RETRIES) { arm(Math.min(wait, 500)); return; }
+        fn();
+      }, wait);
+    };
+    arm(ms);
+    return () => clearTimeout(id);
+  }
   // Off for good: every read still waiting fails now.
   function _off() {
     ok = false;
@@ -100,7 +124,7 @@ onmessage = async (ev) => {
     const w = waiters.get(id);
     if (!w) return;
     waiters.delete(id);
-    clearTimeout(w.timer);
+    w.cancel();
     const f = w.done;
     inFlight = Math.max(0, inFlight - 1);
     try { f(out); } catch (e) { console.error(e); }
@@ -119,7 +143,7 @@ onmessage = async (ev) => {
       worker.onerror = () => _off();
       ok = 'wait';
       // A worker that never says hello: the old way for good.
-      setTimeout(() => { if (ok === 'wait') _off(); }, 10000);
+      _patient(10000, () => { if (ok === 'wait') _off(); });
     } catch (_e) { ok = false; }
     return false;
   }
@@ -129,12 +153,12 @@ onmessage = async (ev) => {
     try { p = createImageBitmap(cv, 0, 0, w, h); } catch (_e) { return false; }
     const id = ++seq;
     inFlight++;
-    const timer = setTimeout(() => {
+    const cancel = _patient(TIMEOUT_MS, () => {
       if (!waiters.has(id)) return;
       _finish(id, null);
       if (++late >= GIVE_UP) _off();
-    }, TIMEOUT_MS);
-    waiters.set(id, { done, timer });
+    });
+    waiters.set(id, { done, cancel });
     p.then(bm => {
       if (ok !== true || !waiters.has(id)) { bm.close(); _finish(id, null); return; }
       try { worker.postMessage({ id, bm, w, h, kind: job.kind, thr: job.thr }, [bm]); }

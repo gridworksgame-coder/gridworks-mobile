@@ -258,7 +258,7 @@ const FrostSystem = (() => {
   // count moves, the chunks on screen re-check their mask (and rebake only
   // if it actually changed).
   const _flWorldVer = () => (typeof ZoneSystem !== 'undefined' && ZoneSystem.getVersion ? ZoneSystem.getVersion() : 0) + '|' +
-                            (typeof EntityRegistry !== 'undefined' && EntityRegistry.getTopologyVersion ? EntityRegistry.getTopologyVersion() : 0) + '|' +
+                            (typeof EntityRegistry !== 'undefined' && EntityRegistry.getChangeVersion ? EntityRegistry.getChangeVersion() : 0) + '|' +   // trees too: flowers grow where one stood
                             (typeof LandCover !== 'undefined' ? LandCover.version() : 0);
   function _bakeFlowers(cx, cy, scale, mask) {
     const SZ = FL_CHUNK * TILE * scale, c = document.createElement('canvas');

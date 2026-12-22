@@ -87,13 +87,23 @@ const EntityRegistry = (() => {
   const byType = new Map(); // type -> Set<Entity>
   const EMPTY = new Set();
   let _solarVersion = 0; // bumped only when a SOLAR/SOLAR2 entity is added/removed
-  // Bumped on every single add()/remove(), regardless of type — a generic
+  // Bumped on every add()/remove() but a tree's or a bush's: a generic
   // "has the grid's entity layout changed since I last looked" counter for
   // consumers (e.g. PowerNetwork's wire-hop cache) that need to know when
   // ANY entity anywhere could have appeared, disappeared, or moved (a move
   // is a remove+add pair), without caring which one. Cheap enough to bump
   // unconditionally since it's a single integer increment.
+  // Trees and bushes are left out (2026-12-22): they never conduct, anchor a
+  // wire, carry a pipe or a belt, and on a big map they come and go all the
+  // time (Pierce City: trucks knocked one over every ~1.4 s), and every one
+  // made the power pass rebuild its whole graph (8 -> ~41 ms that tick) and
+  // the belt layer, overhead spans and pipe runs re-made. _changeVersion
+  // below still counts them.
   let _topologyVersion = 0;
+  // Every add()/remove(), trees and bushes too: for whatever must see any
+  // change at all (the "was the world replaced" checks, wildflower masks).
+  let _changeVersion = 0;
+  const _isVeg = t => t === T.TREE || t === T.BUSH;
   // Bumped only when something that changes where a truck can drive comes or
   // goes: anything trucks can't drive through, plus roads (a bridge is a road
   // over water). Wires, pipes, belts and the like are driven over, so laying
@@ -151,7 +161,8 @@ const EntityRegistry = (() => {
       s.add(entity);
     });
     if (entity.type === T.SOLAR || entity.type === T.SOLAR2) _solarVersion++;
-    _topologyVersion++;
+    _changeVersion++;
+    if (!_isVeg(entity.type)) _topologyVersion++;
     _bumpDrive(entity);
     if (NUMBERED_ENTITY_TYPES.has(entity.type) && entity._num === undefined) {
       entity._num = _lowestFreeNum(entity.type);
@@ -175,7 +186,8 @@ const EntityRegistry = (() => {
       if (cs) { cs.delete(entity); if (cs.size === 0) cellIndex.delete(key); }
     });
     if (entity.type === T.SOLAR || entity.type === T.SOLAR2) _solarVersion++;
-    _topologyVersion++;
+    _changeVersion++;
+    if (!_isVeg(entity.type)) _topologyVersion++;
     _bumpDrive(entity);
   }
 
@@ -186,6 +198,7 @@ const EntityRegistry = (() => {
     getByType(type) { return byType.get(type) || EMPTY; },
     getSolarVersion() { return _solarVersion; },
     getTopologyVersion() { return _topologyVersion; },
+    getChangeVersion() { return _changeVersion; },
     getDriveVersion() { return _driveVersion; },
     driveChanged() { _driveVersion++; },   // an entity in place stopped being drivable (a bridge wrecked)
     // All distinct entities whose OWN footprint overlaps tile rect

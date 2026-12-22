@@ -2557,20 +2557,19 @@ RenderSystem.render = function (t, inputState) {
         // Margin safety: if the camera has drifted far enough that the
         // currently-displayed cache (at matching zoom) no longer safely
         // covers the viewport, this takes priority over any in-progress
-        // rebuild job — a job that's mid-flight targets whatever anchor it
-        // started at and doesn't track further camera movement, so without
-        // this the cache could silently drift out of coverage while a job
-        // runs, showing the sky colour through the gap (the pop-out). If a
-        // job is running, cancel it (cheap — it hasn't swapped in yet) and
-        // let the cheap strip-scroll fix coverage immediately; anything the
-        // job needed to accomplish (darkness/zone update) gets re-requested
-        // below on the next check.
+        // rebuild job. A job anchored with the bitmap on screen (darkness,
+        // zone or art at the same zoom) is carried along by the scroll
+        // (bgScrollTo, render_core.js) and goes on where it was; any other
+        // one is cancelled there (cheap: it hasn't swapped in yet), as it
+        // targets the anchor it started at and the cache could drift out of
+        // coverage while it runs, showing the sky through the gap (the
+        // pop-out). What a cancelled job was for is re-requested below on
+        // the next check.
         let _didScroll = false;
         if (_bgValid && _zoom === _bgZoom) {
           const _driftX = Math.abs((_bgWorldLeft - Camera.x) * _zoom + BG_MARGIN);
           const _driftY = Math.abs((_bgWorldTop  - Camera.y) * _zoom + BG_MARGIN);
           if (Math.max(_driftX, _driftY) > BG_SCROLL_DRIFT_PX) {
-            _bgJob = null;
             bgScrollTo();
             _didScroll = true;
           }

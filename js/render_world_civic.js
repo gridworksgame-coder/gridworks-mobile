@@ -8084,7 +8084,7 @@ function renderWaterBaseFill(cStart, cEnd, rStart, rEnd, t) {
   if (CHK) {
     for (let cy = Math.floor(rStart / CHK); cy * CHK < rEnd; cy++)
       for (let cx = Math.floor(cStart / CHK); cx * CHK < cEnd; cx++) {
-        if (WaterLook.chunkReady(cx, cy)) continue;
+        if (WaterLook.chunkSettled ? WaterLook.chunkSettled(cx, cy) : WaterLook.chunkReady(cx, cy)) continue;
         scan(Math.max(cStart, cx * CHK), Math.min(cEnd, cx * CHK + CHK), Math.max(rStart, cy * CHK), Math.min(rEnd, cy * CHK + CHK));
       }
   } else scan(cStart, cEnd, rStart, rEnd);

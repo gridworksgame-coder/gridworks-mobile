@@ -33620,6 +33620,9 @@ const IndNightLights = (() => {
   // box meets a bitmap drawn after it is drawn in a scratch layer with those
   // bitmaps cut out of it.
   let q = [], occ = [], own = null, scr = null, sg = null;
+  // The sheet every cut-out layer of a frame is painted on (see flush).
+  let sh = null, shg = null, sheetOn = true;
+  const SHEET_MAX_H = 2048;   // rows: ~16 MB at 1920 wide, 32 at 3840
   const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   return {
     add(fn) {
@@ -33631,8 +33634,11 @@ const IndNightLights = (() => {
     // A cached bitmap just blitted onto the main canvas: [canvas, transform,
     // dx, dy, dw, dh, box].
     occluder(rec) { if (occ.length > 4000) occ = []; occ.push(rec); },
-    flush(c) {
-      if (!q.length) { occ = []; return; }
+    // A/B switch for the sheet (flush), for measuring: off = each layer alone.
+    sheet(v) { sheetOn = !!v; },
+    // keep: leave the queue as it is (a test drawing it twice).
+    flush(c, keep) {
+      if (!q.length) { if (!keep) occ = []; return; }
       const saved = ctx; ctx = c;
       const run = (g, m, fn) => { g.save(); g.setTransform(m); try { fn(); } catch (_e) { /* one light failing leaves the rest */ } g.restore(); };
       try {
@@ -33646,9 +33652,13 @@ const IndNightLights = (() => {
           for (let r = r0; r <= r1; r++) for (let cc = c0; cc <= c1; cc++) f(r * 4096 + cc);
         };
         for (let k = 0; k < occ.length; k++) cellsOf(occ[k][6], key => { let l = cells.get(key); if (!l) cells.set(key, l = []); l.push(k); });
+        // What each run of lights needs, in order: [i, n, layer]. No layer:
+        // drawn straight on. A layer: the run's box on screen, which the
+        // bitmaps drawn in front of it (hit) are cut out of.
+        const plan = [];
         for (let i = 0; i < q.length; i++) {
-          const [m, fn, seq, box] = q[i];
-          if (!box || seq >= occ.length) { run(c, m, fn); continue; }
+          const [, , seq, box] = q[i];
+          if (!box || seq >= occ.length) { plan.push([i, i + 1, null]); continue; }
           // This light and the ones after it from the same building. Its own
           // bitmap (noted after its lights, so at index seq) shares its box
           // and never counts.
@@ -33657,35 +33667,72 @@ const IndNightLights = (() => {
           let hit = null;
           const seen = new Set();
           cellsOf(box, key => { const l = cells.get(key); if (l) for (const k of l) if (k >= seq && !seen.has(k)) { seen.add(k); if (occ[k][6] !== box && meets(box, occ[k][6])) (hit || (hit = [])).push(k); } });
-          if (!hit) { for (let k = i; k < n; k++) run(c, q[k][0], q[k][1]); i = n - 1; continue; }
+          if (!hit) { plan.push([i, n, null]); i = n - 1; continue; }
           hit.sort((u, v) => u - v);
           hit = hit.map(k => occ[k]);
-          // In a scratch layer the size of its box (on screen), the bitmaps
-          // in front cut out, then laid on the canvas.
           const x0 = Math.max(0, Math.floor(box[0])), y0 = Math.max(0, Math.floor(box[1]));
           const x1 = Math.min(W, Math.ceil(box[2])), y1 = Math.min(H, Math.ceil(box[3]));
-          if (x1 <= x0 || y1 <= y0) { i = n - 1; continue; }
-          if (!scr) { scr = document.createElement('canvas'); sg = scr.getContext('2d'); }
-          if (scr.width < x1 - x0 || scr.height < y1 - y0) { scr.width = Math.max(scr.width, x1 - x0); scr.height = Math.max(scr.height, y1 - y0); }
-          sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalAlpha = 1; sg.globalCompositeOperation = 'source-over';
-          sg.clearRect(0, 0, x1 - x0, y1 - y0);
-          const off = new DOMMatrix([1, 0, 0, 1, -x0, -y0]);
-          ctx = sg;
-          for (let k = i; k < n; k++) run(sg, off.multiply(q[k][0]), q[k][1]);
-          ctx = c;
-          sg.save(); sg.globalCompositeOperation = 'destination-out';
+          if (x1 > x0 && y1 > y0) plan.push([i, n, { x0, y0, w: x1 - x0, h: y1 - y0, hit, sx: -1, sy: 0 }]);
+          i = n - 1;
+        }
+        // A layer's lights, with the bitmaps in front cut out of them, at
+        // (ox, oy) of g, kept inside the layer's own box there.
+        const paint = (g, L, ox, oy, i, n) => {
+          const off = new DOMMatrix([1, 0, 0, 1, ox - L.x0, oy - L.y0]);
+          g.save();
+          g.beginPath(); g.rect(ox, oy, L.w, L.h); g.clip();
+          for (let k = i; k < n; k++) run(g, off.multiply(q[k][0]), q[k][1]);
+          g.globalCompositeOperation = 'destination-out';
           // A bitmap can be dropped (sized 0 x 0) after it was noted and before
           // this runs: a re-bake, a failed bake or a cache sweep the same frame.
           // drawImage throws on one, which used to stop the frame loop and
           // freeze the world (2026-12-21): skip it.
-          for (const [cv, om, dx, dy, dw, dh] of hit) { if (!cv.width || !cv.height) continue; sg.setTransform(off.multiply(om)); sg.drawImage(cv, dx, dy, dw, dh); }
-          sg.restore();
-          c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-          c.drawImage(scr, 0, 0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
-          c.restore();
-          i = n - 1;
+          for (const [cv, om, dx, dy, dw, dh] of L.hit) { if (!cv.width || !cv.height) continue; g.setTransform(off.multiply(om)); g.drawImage(cv, dx, dy, dw, dh); }
+          g.restore();
+        };
+        // Every layer is painted first, each in a place of its own on one
+        // sheet, and only then are they laid on the canvas, in their turn.
+        // Painted in one scratch canvas and laid on one by one, the scratch
+        // was copied and sent to the GPU process again for each layer, ~0.3
+        // ms every time (Pierce City at night: ~4 layers a frame, 1.3 of the
+        // pass's 1.8 ms). The sheet goes once. A layer that doesn't fit in
+        // SHEET_MAX_H is painted alone, as before.
+        if (sheetOn) {
+          let sw = W, x = 0, y = 0, rowH = 0;
+          for (const p of plan) if (p[2] && p[2].w > sw) sw = p[2].w;
+          for (const p of plan) {
+            const L = p[2]; if (!L) continue;
+            if (x + L.w > sw) { x = 0; y += rowH + 1; rowH = 0; }
+            if (y + L.h > SHEET_MAX_H) continue;
+            L.sx = x; L.sy = y; x += L.w + 1; if (L.h > rowH) rowH = L.h;
+          }
+          const used = y + rowH;
+          if (used > 0) {
+            if (!sh) { sh = document.createElement('canvas'); shg = sh.getContext('2d'); }
+            if (sh.width < sw || sh.height < used) { sh.width = Math.max(sh.width, sw); sh.height = Math.max(sh.height, Math.min(SHEET_MAX_H, Math.ceil(used / 128) * 128)); }
+            shg.setTransform(1, 0, 0, 1, 0, 0); shg.globalAlpha = 1; shg.globalCompositeOperation = 'source-over';
+            shg.clearRect(0, 0, sw, used);
+            ctx = shg;
+            for (const p of plan) if (p[2] && p[2].sx >= 0) paint(shg, p[2], p[2].sx, p[2].sy, p[0], p[1]);
+            ctx = c;
+          }
         }
-      } finally { ctx = saved; q = []; occ = []; }
+        for (const [i, n, L] of plan) {
+          if (!L) { for (let k = i; k < n; k++) run(c, q[k][0], q[k][1]); continue; }
+          let src = sh, sx = L.sx, sy = L.sy;
+          if (sx < 0) {
+            if (!scr) { scr = document.createElement('canvas'); sg = scr.getContext('2d'); }
+            if (scr.width < L.w || scr.height < L.h) { scr.width = Math.max(scr.width, L.w); scr.height = Math.max(scr.height, L.h); }
+            sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalAlpha = 1; sg.globalCompositeOperation = 'source-over';
+            sg.clearRect(0, 0, L.w, L.h);
+            ctx = sg; paint(sg, L, 0, 0, i, n); ctx = c;
+            src = scr; sx = 0; sy = 0;
+          }
+          c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+          c.drawImage(src, sx, sy, L.w, L.h, L.x0, L.y0, L.w, L.h);
+          c.restore();
+        }
+      } finally { ctx = saved; if (!keep) { q = []; occ = []; } }
     },
   };
 })();

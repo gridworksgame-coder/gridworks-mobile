@@ -860,6 +860,16 @@ const WaterLook = (() => {
       const ch = chunks.get(`${COARSE}:${cx},${cy}`);
       return !!ch && !!ch.canvas;
     },
+    // Nothing for the flat fill to paint in this chunk: baked opaque over all
+    // its water (chunkReady), or baked and found dry (no water in it or
+    // lapping at it: its canvas is null) and nothing has changed there since.
+    // A dry chunk used to count as not ready, so every tile of every chunk of
+    // land in view was looked at every frame for water that was not there
+    // (~0.4 ms a frame zoomed out on Pierce City; 2026-12-22).
+    chunkSettled(cx, cy) {
+      const ch = chunks.get(`${COARSE}:${cx},${cy}`);
+      return !!ch && (!!ch.canvas || !ch.stale);
+    },
 
     // The colour a flat fill should use while the look is on: mid shallows,
     // which is what a river tile mostly is.

@@ -61,7 +61,7 @@ const GameLoop = (() => {
       PerfMonitor.record('Total game tick time', performance.now() - _tickT0);
       return false;
     }
-    _tk = { dt, simDt, part: 0, ms: 0, topo: EntityRegistry.getTopologyVersion() };
+    _tk = { dt, simDt, part: 0, ms: 0, topo: EntityRegistry.getChangeVersion() };
     return true;
   }
 
@@ -75,7 +75,7 @@ const GameLoop = (() => {
       // The world was swapped out from under a half-finished tick (a save
       // loaded, a contract trip): the rest of it belongs to a map that is no
       // longer there. Drop it; the next tick starts clean.
-      if (tk.part > 0 && Math.abs(EntityRegistry.getTopologyVersion() - tk.topo) > WORLD_REPLACED) return 0;
+      if (tk.part > 0 && Math.abs(EntityRegistry.getChangeVersion() - tk.topo) > WORLD_REPLACED) return 0;
       _TICK_PARTS[tk.part](tk.dt, tk.simDt);
       tk.part++;
       done = tk.part >= _TICK_PARTS.length;
@@ -84,7 +84,7 @@ const GameLoop = (() => {
       tk.ms += ms;
       if (tk.part === part + 1) _partCost[part] += (ms - _partCost[part]) * 0.2;
       PerfMonitor.record(_PART_LABELS[part] || 'Tick part', ms);
-      tk.topo = EntityRegistry.getTopologyVersion();
+      tk.topo = EntityRegistry.getChangeVersion();
       if (done) { _tk = null; PerfMonitor.record('Total game tick time', tk.ms); }
     }
     return performance.now() - t0;
