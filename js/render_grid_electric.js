@@ -7247,7 +7247,10 @@ function _rodArt(e, px, py, t, mk) {
   const pulse = 0.5 + 0.5 * Math.sin(t * 3.1), fast = 0.5 + 0.5 * Math.sin(t * 13);
   const detail = Camera.zoom > 0.45, rgb = mk === 3 ? '200,180,255' : '170,230,255';
   ctx.save();
-  F.draw(CoalWaterArt.get(`rod${mk}_base`));
+  // Static/animated split (RenderSplit.register for the three rods, after
+  // this function): the rendered rod is baked, everything over it is live.
+  if (SplitPhase.wantStatic()) F.draw(CoalWaterArt.get(`rod${mk}_base`));
+  if (!SplitPhase.wantOver()) { ctx.restore(); return; }
   ctx.globalCompositeOperation = 'lighter';
   // a strike, or a surge still draining, lights the whole mast
   if (hot || c.surge > 0.05) {
@@ -7303,6 +7306,16 @@ function _rodArt(e, px, py, t, mk) {
   if (L.beacons) L.beacons.forEach((p, i) => { const [x, y] = P(...p), on = Math.sin(t * 3 + i * Math.PI) > 0; ctx.fillStyle = on ? '#ff3020' : '#501810'; ctx.beginPath(); ctx.arc(x, y, 1.6 * S, 0, Math.PI * 2); ctx.fill(); });
   ctx.restore();
 }
+/* Static/animated split for the rendered Lightning Rods MK1-MK3 (the
+   painted ones are baked whole): only the rod sprite is baked; the corona,
+   the charging toroids, the MK3's plasma column and capacitor heads, arcs
+   and beacons are drawn live in every tier. Without it a rod on a busy view
+   was re-baked whole about every 600 ms and its glow moved in hops. */
+for (const [_rdT, _rdMk, _rdW, _rdH] of [[T.LIGHTNINGROD, 1, 3, 4], [T.LIGHTNINGROD2, 2, 4, 5], [T.LIGHTNINGROD3, 3, 5, 6]]) RenderSplit.register(_rdT, {
+  alwaysLive: true,
+  applies(e) { return _gmOK(e, 'rod' + _rdMk, _rdW, _rdH); },
+  key(e) { return 'r'; },
+});
 
 
 /* ── Amenities, rendered (scripts/render_amenities.py) ──
@@ -7510,7 +7523,10 @@ function _amEv(e, px, py, t) {
 function _amCell(e, px, py, t) {
   const L = AM_LAYOUT.cell, F = _anFrame(e, px, py), { P, M } = F;
   const on = !!e.powered, detail = Camera.zoom > 0.5, dark = DayNight.darkness();
-  F.draw(AdvNukeArt.get('am_cell'), L.rect);
+  // Static/animated split (RenderSplit.register(T.CELLTOWER) before
+  // OPS_LAYOUT): the mast is baked, everything drawn after it is live.
+  if (SplitPhase.wantStatic()) F.draw(AdvNukeArt.get('am_cell'), L.rect);
+  if (!SplitPhase.wantOver()) return;
   { const [x, y, z, r] = L.acFan; _anFan(F, x, y, z, r, on ? t * 9 : 0.5); }
   if (detail) {
     L.leds.forEach(([x, y, z], k) => { const [lx, ly] = P(x, y, z), lit = on && Math.sin(t * (5 + k * 1.7) + k * 2.3) > -0.2;
@@ -7588,6 +7604,14 @@ function _amFiber(e, px, py, t) {
    conduits, dial needle, lamp and spinning flyballs. Default sizes only;
    ghosts keep the painted art. */
 const OPS_LAYOUT = {"beacon":{"dish":[-2.3,-3.3,4.8,1.25],"headLeds":[[-0.45,-3.91,12.55],[-0.15,-3.91,12.55],[0.15,-3.91,12.55],[0.45,-3.91,12.55]],"beacon":[0.0,-3.3,13.35],"avLight":[0.0,-3.3,14.65],"scope":[-3.3,-5.14,1.5,0.36],"doorLight":[-2.2,-5.16,2.15],"cabLeds":[[2.3,-5.03,1.15],[2.49,-5.03,1.15],[2.68,-5.03,1.15]],"frame":[-5,5,-6,6],"rect":[-5.3,11.081,-13.457,14.845]},"eng":{"dome":[-3.0,1.0,2.9,4.2],"domeWins":[[-4.95,-4.05,1.5],[-3.65,-4.05,1.5],[-2.35,-4.05,1.5],[-1.05,-4.05,1.5]],"map":[3.55,8.45,2.35,5.85,3.36],"fans":[[4.0,1.45,3.9,0.38],[5.3,1.45,3.9,0.38],[6.6,1.45,3.9,0.38],[7.9,1.45,3.9,0.38]],"opsWins":[[3.975,0.44,1.8],[5.325,0.44,1.8],[6.675,0.44,1.8],[8.025,0.44,1.8]],"kiosk":[2.1,2.55,1.3],"radar":[1.85,6.15,4.45],"dish":[-8.2,6.1,0.7,1.05],"pads":[[4.1,-2.4,0.4],[6.0,-2.4,0.4],[7.9,-2.4,0.4]],"hangar":[[4.1,-4.56,1.1],[6.0,-4.56,1.1],[7.9,-4.56,1.1]],"vans":[[-8.3,-5.9,1.58],[-6.85,-5.9,1.58],[-5.4,-5.9,1.58]],"sign":[[-4.95,-7.22,0.21],[2.05,-7.22,0.21],[-4.95,-6.441,0.66]],"frame":[-10,10,-8,8],"rect":[-10.545,12.175,-10.621,11.071],"droneRect":[-0.8,0.8,-0.8,0.944]},"gov":{"dial":[-0.65,-1.5,0.6,0.26],"lamp":[0.75,-1.51,1.45],"fly":[0.0,-0.125,3.05,2.3],"centre":[0,-0.225,0],"frame":[-2,2,-2,2],"rect":[-2.3,3.55,-3.848,4.148]}};
+/* Static/animated split for the Cell Tower (_amCell): the A/C fan, sector pulses, LEDs and the
+   aviation light keep the frame rate in every tier. */
+RenderSplit.register(T.CELLTOWER, {
+  alwaysLive: true,
+  applies(e) { return typeof _amOK !== 'undefined' && _amOK(e, 'cell', 4, 4, ['am_cell', 'hyp_fan']); },
+  key(e) { return 'r'; },
+});
+
 function _opsOK(e, key, w, h, imgs) {
   if (!OPS_LAYOUT || !OPS_LAYOUT[key] || (e.width || w) !== w || (e.height || h) !== h) return false;
   if (typeof AdvNukeArt === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;

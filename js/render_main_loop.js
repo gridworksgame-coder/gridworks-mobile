@@ -720,7 +720,59 @@ const BuildingSpriteCache = (() => {
   // A split sprite whose moving parts must run live in every tier (blades that
   // would otherwise tick over at the refresh rate) - still honouring the
   // "Smooth Building Animation" switch, which asks for the cheapest draw.
-  function _splitLive(split) { return !!split && (useSplit() || (!!split.alwaysLive && GfxQuality.smoothBuildings())); }
+  // alwaysLive is true or, for a spec that covers kinds of more than one
+  // weight (industrial subtypes), a test of the entity.
+  function _alwaysLive(split, e) { return typeof split.alwaysLive === 'function' ? !!split.alwaysLive(e) : !!split.alwaysLive; }
+  function _splitLive(split, e, en) {
+    if (!split) return false;
+    if (en && _budgeted(en)) return !en.held && GfxQuality.smoothBuildings();
+    return useSplit() || (_alwaysLive(split, e) && GfxQuality.smoothBuildings());
+  }
+
+  // Live budget for the heavy alwaysLive kinds (spec.liveBudget: the
+  // National Zone's set pieces, the Fusion Research Facility, the civic
+  // buildings): their moving parts are nearly their whole drawing, so
+  // drawing them all live where several stand together cost ~11 ms a frame
+  // (National Zone, 2026-12-22). Each one's overlay is timed as it is drawn
+  // (en.ovMs); every ADMIT_MS the ones on screen are let in cheapest first
+  // while they fit ALWAYS_BUDGET_MS. One that doesn't fit is held: baked
+  // whole and refreshed on the interval like any unsplit building, until
+  // there is room again. Flipping re-bakes the bitmap at once, so its moving
+  // parts are never missing or doubled for a frame. Kinds without the flag
+  // (cheap overlays: turbines, fans, beacons) are always live, as before.
+  // A budgeted building answers to this budget alone, in every tier: its
+  // cost stays out of the tier's split estimate and a tier change never
+  // drops its bitmap. Counted in the tier, a National Zone view sat on the
+  // split/frozen line and every flip re-baked its biggest bitmaps (300 ms
+  // frames, 2026-12-22).
+  function _budgeted(en) { return !!(en.split && en.split.liveBudget && _alwaysLive(en.split, en.e)); }
+  const ALWAYS_BUDGET_MS = 4, ADMIT_MS = 500, ADMIT_RESUME = 0.8, ADMIT_FLIPS = 2;
+  let _admitAt = 0, _alwaysMs = 0, _held = 0;
+  function _admit(now) {
+    if (now - _admitAt < ADMIT_MS) return;
+    _admitAt = now;
+    const cand = [];
+    for (const en of entries.values()) if (en.seen === now && _budgeted(en)) cand.push(en);
+    cand.sort((a, b) => (a.ovMs || 0) - (b.ovMs || 0));
+    let sum = 0, flips = 0; _held = 0;
+    const interval = _interval(REFRESH_BUDGET_HIGH);
+    for (const en of cand) {
+      const ov = en.ovMs || 0;
+      let fits = sum + ov <= ALWAYS_BUDGET_MS * (en.held ? ADMIT_RESUME : 1);
+      // At most ADMIT_FLIPS re-bakes a pass (each is a whole draw of a big
+      // building): the rest keep their mode until the next pass.
+      if (!!en.held === fits && flips >= ADMIT_FLIPS) fits = !en.held;
+      if (fits) sum += ov; else _held++;
+      if (!!en.held === !fits) continue;
+      flips++;
+      // Re-bake now in the mode it is switching to (whole when held, the
+      // still parts alone when let in), so the next frame draws it right.
+      en.held = !fits;
+      try { _bake(en.e, en, en.x, en.y, en.t, en.zoom || _zoomNow, now, interval); }
+      catch (_err) { en.cv.width = en.cv.height = 0; if (en.lcv) en.lcv.width = en.lcv.height = 0; entries.delete(en.e); continue; }
+      en.key = _splitting(en) ? en.split.key(en.e) : null;
+    }
+  }
 
   // A split whose moving parts are being drawn live for this entity right
   // now. Not when the tier isn't using splits, and not when the spec says it
@@ -728,7 +780,7 @@ const BuildingSpriteCache = (() => {
   // close, where too much of it moves to split cleanly) — those bitmaps hold
   // the whole sprite and are refreshed on the interval like any other.
   function _splitting(en) {
-    return _splitLive(en.split) && !(en.split.whole && en.split.whole(en.e));
+    return _splitLive(en.split, en.e, en) && !(en.split.whole && en.split.whole(en.e));
   }
 
   // How stale a bitmap may get before it is re-baked. Asking for a shorter
@@ -749,7 +801,7 @@ const BuildingSpriteCache = (() => {
 
   function stats() {
     return { mode: _trial ? 'live (trial)' : _tier, visible: _visible,
-             split: _splitSeen,
+             split: _splitSeen, alwaysMs: +_alwaysMs.toFixed(2), held: _held,
              liveMsPer: +_liveMsPer.toFixed(3), splitMsPer: +_splitMsPer.toFixed(3),
              bakeMsPer: +_bakeMsPer.toFixed(3),
              estLiveMs: +(_visible * _liveMsPer).toFixed(1),
@@ -859,7 +911,7 @@ const BuildingSpriteCache = (() => {
   let _zoomMovedAt = -Infinity, _zoomSettled = true;
 
   function beginFrame(m) {
-    refreshes = 0; spentMs = 0; _splitSeen = 0; _splitMs = 0; _firstBakeMs = 0;
+    refreshes = 0; spentMs = 0; _splitSeen = 0; _splitMs = 0; _firstBakeMs = 0; _alwaysMs = 0;
     const now = performance.now();
     _pace(now);
     if (m) _zoomNow = m.a;
@@ -884,7 +936,7 @@ const BuildingSpriteCache = (() => {
   // what decides when live drawing becomes affordable again.
   function endFrame(now, eligibleSeen, liveMs, lv) {
     _bound = false;
-    if (_bitmapsThisFrame) _refreshPass(now, lv === 1 ? REFRESH_BUDGET_MED : REFRESH_BUDGET_HIGH);
+    if (_bitmapsThisFrame) { if (!_pinned) _admit(now); _refreshPass(now, lv === 1 ? REFRESH_BUDGET_MED : REFRESH_BUDGET_HIGH); }
     PerfMonitor.record('Sprite refreshes', refreshes);
     // Pinned: hold the frozen tier, no trials and no sweep (see setPinned).
     if (_pinned) { if (eligibleSeen !== undefined) _visible = eligibleSeen; return; }
@@ -1149,7 +1201,8 @@ const BuildingSpriteCache = (() => {
       const cv = document.createElement('canvas');
       const split = RenderSplit.for(e);
       en = { cv, cx: cv.getContext('2d'), zoom: 0, scale: 1, at: 0, seen: 0,
-             e, x, y, t, split, key: split ? split.key(e) : null };
+             e, x, y, t, split, key: split ? split.key(e) : null,
+             held: !!(split && split.liveBudget && _alwaysMs > ALWAYS_BUDGET_MS) };
       GfxQuality.muteBlur(en.cx);
       entries.set(e, en);
       const t0 = performance.now();
@@ -1186,8 +1239,9 @@ const BuildingSpriteCache = (() => {
     if (_splitting(en)) {
       const _ot0 = performance.now();
       SplitPhase.run('over', () => renderEntityAt(e, x, y, t));
-      _splitMs += performance.now() - _ot0;
-      _splitSeen++;
+      const _od = performance.now() - _ot0;
+      if (_budgeted(en)) { en.ovMs = en.ovMs ? en.ovMs + (_od - en.ovMs) * 0.25 : _od; _alwaysMs += _od; }
+      else { _splitMs += _od; _splitSeen++; }
     }
     // Noted last, so this building's own lights (queued above) aren't cut
     // by its own bitmap. Only a full-strength blit onto the main canvas: a

@@ -8722,6 +8722,14 @@ function renderCommercial(e, px, py, t) {
    listed here has no split and keeps the original single-pass behaviour,
    which BuildingSpriteCache handles exactly as it did before. */
 const _INDUSTRIAL_SPLIT_SUBS = new Set(['factory', 'evfactory', 'datacenter', 'bottling']);
+// Rendered industrial sprites whose art draws in passes (_ind2Art and
+// friends: the sprite baked, everything after it live) and that move the
+// most: split whenever their art is the one drawn, and alwaysLive (within
+// the live budget, liveBudget) so their fans, flows, smoke and lights keep
+// the frame rate in every tier. Other rendered subtypes split the same
+// way but cost too much together to be live in every tier: an industrial
+// district of them all live measured 12 -> 21 ms a frame (2026-12-22).
+const _INDUSTRIAL_LIVE_SUBS = new Set(['cryptomine', 'serverfarm', 'isotopelab', 'watertreat', 'papermill', 'fertilizer']);
 
 // Time-of-day state that changes what a split sprite bakes: which colours
 // its L() day/night palette picks and whether the day shift is on. Both
@@ -8733,7 +8741,9 @@ function _splitDayKey() {
 }
 
 RenderSplit.register(T.INDUSTRIAL, {
-  applies(e) { return _INDUSTRIAL_SPLIT_SUBS.has(_industrialSub(e)); },
+  applies(e) { const sub = _industrialSub(e); return _INDUSTRIAL_SPLIT_SUBS.has(sub) || (_INDUSTRIAL_LIVE_SUBS.has(sub) && _indArtOK(e, sub)); },
+  alwaysLive(e) { return _INDUSTRIAL_LIVE_SUBS.has(_industrialSub(e)); },
+  liveBudget: true,   // see ALWAYS_BUDGET_MS (render_main_loop.js); only the alwaysLive subs are budgeted
   // What, other than time, changes the baked layer. Anything this misses is
   // caught by the cache's slow backstop refresh rather than sticking.
   key(e) { return (e.powered ? 1 : 0) + ':' + _industrialSub(e) + ':' + _splitDayKey(); },
@@ -9101,6 +9111,18 @@ function _indWaterOver(e, px, py, key, L) {
   if (e.powered === false && !_offGridPark(e)) ctx.filter = 'brightness(0.58)';
   _indFrame(e, px, py).draw(c, L.rect);
   ctx.restore();
+}
+// Whether _indArtTry would draw this sub with its rendered art (read by the
+// split spec, which applies to the rendered art only).
+function _indArtOK(e, sub, keys = _IND_ART_KEY) {
+  if (typeof IND_ART_LAYOUT === 'undefined' || !IND_ART_LAYOUT || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
+  const key = keys[sub], L = key && IND_ART_LAYOUT[key];
+  if (!L) return false;
+  const fp = SubtypeFootprints[e.commercialSubtype] || SubtypeFootprints[sub], fw = e.width || 1, fh = e.height || 1;
+  if (!fp) return false;
+  const art = typeof ArtFootprints !== 'undefined' ? ArtFootprints.sub[e.commercialSubtype] : null;
+  if (!(fw === fp.width && fh === fp.height) && !(art && fw === art[0] && fh === art[1])) return false;
+  return !!IndArt.get('ind_' + key) && _IND_ART_FN[key].ready();
 }
 function _indArtTry(e, px, py, t, sub, keys = _IND_ART_KEY) {
   if (!IND_ART_LAYOUT || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
@@ -11705,17 +11727,25 @@ function _indHsArt(e, px, py, t, L, base) {
 // stretch from their old art size: that stretch is cancelled here, as in
 // _indArtTry. A Tree-Lined Street turned on end has its own sprite.
 const _PARK_ART_KEY = { smallpark: 'spk', communitygarden: 'cg', treedstreet: 'tst', fountain: 'fn', farmersmarket: 'fm', basketballcourt: 'bb' };
-function _parkArtTry(e, px, py, t) {
-  if (typeof IND_ART_LAYOUT === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
-  let key = _PARK_ART_KEY[e.type]; if (!key) return false;
+// What _parkArtTry would draw this entity with, or null when it would fall
+// back to the painted art (also read by the split specs, which apply only
+// to the rendered art).
+function _parkArtFor(e) {
+  if (typeof IND_ART_LAYOUT === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return null;
+  let key = _PARK_ART_KEY[e.type]; if (!key) return null;
   const def = EntityDefs[e.type] || {}, fw = e.width || 1, fh = e.height || 1, art = typeof ArtFootprints !== 'undefined' ? ArtFootprints.type[e.type] : null;
   let W = def.width || 1, H = def.height || 1, kx = 1, ky = 1;
   if (key === 'tst' && fw === H && fh === W && W !== H) { key = 'tstv'; [W, H] = [H, W]; }
   else if (fw === W && fh === H) { /* its own size */ }
   else if (art && fw === art[0] && fh === art[1]) { kx = art[0] / W; ky = art[1] / H; }
-  else return false;
+  else return null;
   const L = IND_ART_LAYOUT[key], base = IndArt.get('ind_' + key), fn = _IND_ART_FN[key];
-  if (!L || !base || !fn || !fn.ready()) return false;
+  if (!L || !base || !fn || !fn.ready()) return null;
+  return { key, W, H, kx, ky, L, base, fn };
+}
+function _parkArtTry(e, px, py, t) {
+  const A = _parkArtFor(e); if (!A) return false;
+  const { key, W, H, kx, ky, L, base, fn } = A, fw = e.width || 1, fh = e.height || 1;
   ctx.save(); ctx.translate(px, py); ctx.scale(kx, ky); ctx.translate(-px, -py);
   e.width = W; e.height = H;
   _indLate.length = 0;
@@ -12584,6 +12614,17 @@ function _indDpArt(e, px, py, t, L, base) {
   ctx.restore();
 }
 Object.assign(_PARK_ART_KEY, { communitycenter: 'cc2', greenhouse: 'gh2', farm: 'fa' });
+/* Static/animated split for the rendered parks that move (the rest of
+   them draw nothing live): their art draws in passes (_indStripBegin), so
+   this only says so. alwaysLive within the live budget (liveBudget, see
+   render_main_loop.js): the jets, the players, the stalls' shoppers, the
+   greenhouse fans keep the frame rate in every tier. */
+for (const _pkT of [T.SPLASHPAD, T.BASKETBALLCOURT, T.FARMERSMARKET, T.GREENHOUSE, T.COMMUNITYGARDEN]) if (_pkT) RenderSplit.register(_pkT, {
+  alwaysLive: true,
+  liveBudget: true,
+  applies(e) { return !!_parkArtFor(e); },
+  key(e) { return e.powered ? 'p' : '-'; },
+});
 // Corner Store: drawn from renderCornerStore (render_cornerstore.js), for
 // the park-menu store and the 2x2 house-request one alike; four facades,
 // chosen as the painted store chooses its own.
