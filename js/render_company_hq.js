@@ -152,6 +152,7 @@ function hqVisualBox(e) {
            crown: top, mid: { x: cx, y: (top.y + foot.y) / 2 } };
 }
 const _HQ_FLAGCOL = ['#f0c040', '#1e6a9a'];
+const _hqLiftCycles = [];   // each lift car's trip cycle, made once (see drawLifts)
 function _hqArt(e, px, py, t, v) {
   const L = HQ_LAYOUT;
   if (!L || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return false;
@@ -342,32 +343,62 @@ function _hqArt(e, px, py, t, v) {
   // frame with a crosshead, lit ceiling, handrail and bronze sill, not a white
   // block. The sky lobby and skybridge stick figures are gone (same day).
   // Drawn in the lights pass, after the lit glass, or the night layer covers them.
-  const drawLifts = () => L.spine.slice(0, 1).forEach(([x0, x1, y, z0, z1], s) => {
-    const CW = 0.58, CH = 2.6, GAP = (x1 - x0 - 2 * CW) / 3, FL = 3.4;
-    const n = Math.max(2, Math.floor((z1 - z0 - CH - 0.6) / FL) + 1);
-    const stopZ = (i) => z0 + 0.3 + (n > 1 ? i * (z1 - z0 - CH - 0.6) / (n - 1) : 0);
-    const stop = (seg, k) => {
-      const h = (Math.imul(seg + 7, 73856093) ^ Math.imul(k + 3 + s * 5, 19349663)) >>> 0;
-      return h % n;
-    };
-    const DWELL = 2.6, MOVE = 3.4, SEG = DWELL + MOVE;
+  // `simple` (zoomed out, cars a few pixels wide): frame and lit glass only.
+  const drawLifts = (simple) => L.spine.slice(0, 1).forEach(([x0, x1, y, z0, z1], s) => {
+    // The cars serve the whole tower, lobby to top floor (Pierce: they only went
+    // up and down the glass strip); the strip is just where they can be seen,
+    // so a car slides into it, stops at one of its floors or passes through,
+    // and slides out again. Each car runs a fixed cycle of trips between
+    // random floors (made once), with travel time by distance: accel/decel
+    // plus cruise at LIFT_V m/s.
+    const CW = 0.58, CH = 2.6, GAP = (x1 - x0 - 2 * CW) / 3, FL = 3.4, LIFT_V = 5;
+    const ZLO = 0.3, ZHI = (L.crown ? L.crown[0][0][2] : z1 + 12) - CH - 0.3;
+    const n = Math.max(2, Math.floor((ZHI - ZLO) / FL) + 1);
+    const stopZ = (i) => ZLO + i * (ZHI - ZLO) / (n - 1);
     for (let k = 0; k < 2; k++) {
       const cx0 = x0 + GAP + k * (CW + GAP), cx1 = cx0 + CW;
-      const tk = tt + k * 2.3 + 11, seg = Math.floor(tk / SEG), f = (tk - seg * SEG);
-      let a = stop(seg - 1, k), b = stop(seg, k);
-      if (b === a) b = (b + 1 + k) % n;
-      const p = Math.min(1, Math.max(0, (f - DWELL) / MOVE)), e = p * p * (3 - 2 * p);
+      const key = s * 2 + k;
+      let cyc = _hqLiftCycles[key];
+      if (!cyc || cyc.n !== n) {
+        const hops = [], DW = 2.8; let at = (k * 7 + 3) % n, T = 0;
+        for (let i = 0; i < 28; i++) {
+          const h = (Math.imul(i + 7, 73856093) ^ Math.imul(key + 3, 19349663)) >>> 0;
+          // every other trip calls at a floor in the glass strip, so the cars
+          // are seen stopping there as well as passing
+          let to = i % 2 ? h % n : Math.round(((z0 + 0.3) + (h % 1000) / 1000 * (z1 - z0 - CH - 0.6) - ZLO) / (ZHI - ZLO) * (n - 1));
+          to = Math.max(0, Math.min(n - 1, to)); if (to === at) to = (to + 3) % n;
+          const d = Math.abs(stopZ(to) - stopZ(at)), mv = 1.6 + d / LIFT_V;
+          hops.push({ a: at, b: to, t0: T, dw: DW, mv }); T += DW + mv; at = to;
+        }
+        if (hops[0].a !== at) hops.push({ a: at, b: hops[0].a, t0: T, dw: DW, mv: 1.6 + Math.abs(stopZ(hops[0].a) - stopZ(at)) / LIFT_V }), T += hops[hops.length - 1].dw + hops[hops.length - 1].mv;
+        cyc = _hqLiftCycles[key] = { n, hops, T };
+      }
+      const tk = ((tt + k * 37) % cyc.T + cyc.T) % cyc.T;
+      let hp = cyc.hops[0]; for (const q of cyc.hops) { if (q.t0 <= tk) hp = q; else break; }
+      const a = hp.a, b = hp.b, f = tk - hp.t0;
+      const p = Math.min(1, Math.max(0, (f - hp.dw) / hp.mv)), e = p * p * (3 - 2 * p);
       const z = stopZ(a) + (stopZ(b) - stopZ(a)) * e, moving = p > 0 && p < 1;
-      const doors = moving ? 0 : Math.min(1, Math.min(f, DWELL - f) / 0.5);   // 0 shut .. 1 open
-      // shaft: guide rails the length of the spine, ropes from the head to the car
-      onFace([cx0 - 0.04, cx1 + 0.04, y - 0.015, z0, z1], (w, h) => {
+      const doors = moving ? 0 : Math.min(1, Math.min(f, hp.dw - f) / 0.5);   // 0 shut .. 1 open
+      // shaft: guide rails the length of the spine, ropes from its head down to
+      // the car (all the way through when the car is below the strip)
+      if (!simple) onFace([cx0 - 0.04, cx1 + 0.04, y - 0.015, z0, z1], (w, h) => {
         ctx.fillStyle = 'rgba(28,34,44,0.55)'; ctx.fillRect(0, 0, 0.5, h); ctx.fillRect(w - 0.5, 0, 0.5, h);
-        const top = (z1 - z - CH) * 10;
-        ctx.strokeStyle = 'rgba(190,200,212,0.55)'; ctx.lineWidth = 0.35;
-        ctx.beginPath(); for (const rx of [w * 0.4, w * 0.6]) { ctx.moveTo(rx, 0); ctx.lineTo(rx, top); } ctx.stroke();
+        const top = (z1 - Math.max(z0, Math.min(z1, z + CH))) * 10;
+        if (top > 0) {
+          ctx.strokeStyle = 'rgba(190,200,212,0.55)'; ctx.lineWidth = 0.35;
+          ctx.beginPath(); for (const rx of [w * 0.4, w * 0.6]) { ctx.moveTo(rx, 0); ctx.lineTo(rx, top); } ctx.stroke();
+        }
       });
+      if (z > z1 || z + CH < z0) continue;                  // out of sight behind the facade
+      ctx.save();
+      { const [ax, ay] = P(x0, y, z1), [bx, by] = P(x1, y, z0); ctx.beginPath(); ctx.rect(ax, ay, bx - ax, by - ay); ctx.clip(); }
       onFace([cx0, cx1, y - 0.03, z, z + CH], (w, h) => {
         const capH = 2.4, sillH = 2.2, gx = 0.8, gy0 = capH + 0.3, gy1 = h - sillH;
+        if (simple) {
+          ctx.fillStyle = '#2a3039'; ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = night ? '#f6dca6' : '#d6e2ec'; ctx.fillRect(gx, gy0, w - 2 * gx, gy1 - gy0);
+          return;
+        }
         ctx.fillStyle = '#2a3039'; ctx.beginPath(); ctx.roundRect(0, 0, w, h, 0.9); ctx.fill();   // frame
         ctx.fillStyle = '#3d4552'; ctx.fillRect(0.3, 0, w - 0.6, capH);                          // crosshead
         ctx.fillStyle = 'rgba(220,228,238,0.55)'; ctx.fillRect(0.3, 0, w - 0.6, 0.35);
@@ -394,6 +425,7 @@ function _hqArt(e, px, py, t, v) {
         ctx.fillStyle = '#b48c52'; ctx.fillRect(0.3, gy1, w - 0.6, 0.4);
       });
       if (night) glowAt([(cx0 + cx1) / 2, y - 0.05, z + CH * 0.55], 1.3, '255,226,170', 0.32);
+      ctx.restore();
     }
   });
   // the doormen
@@ -404,7 +436,7 @@ function _hqArt(e, px, py, t, v) {
     // the lit glass: random office bays, lobby, atria, sky lobby, crown, bridges
     const litA = !on ? 0 : v.showcase ? 1 : Math.max(0, Math.min(1, (dark - 0.12) / 0.33));
     if (litA > 0.01) { ctx.save(); ctx.globalAlpha *= litA; img(litIm, L.litRect || L.rect); ctx.restore(); }
-    if (on && fine) drawLifts();
+    if (on) drawLifts(!fine);
     // floodlights sweeping up from the podium roof
     if (on && night) for (let k = 0; k < L.floods.length; k++) {
       const [x, y, z] = L.floods[k], [bx, by] = P(x, y, z), a = -Math.PI / 2 + Math.sin(tt * 0.35 + k * 1.7) * 0.5, len = 46 * M;
