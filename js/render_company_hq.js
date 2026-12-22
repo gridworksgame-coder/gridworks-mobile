@@ -261,12 +261,19 @@ function _hqArt(e, px, py, t, v) {
       ctx.closePath(); ctx.fill();
     });
   });
-  // the helicopter's rotor, and the pad lights after dark
-  {
+  // the helicopter's rotor, and the pad lights after dark. The pad sits right
+  // against the podium's east wall (the model has its west edge inside it), so
+  // the rotor disc and blade are clipped to the ground east of the wall: they
+  // swept across the podium roof (Pierce, 2026-12-22).
+  const eastOfPodium = (fn) => {
+    ctx.save(); ctx.beginPath(); ctx.rect(cx + (L.podium[1] + 0.05) * M, cy - 60 * M, 40 * M, 120 * M); ctx.clip();
+    try { fn(); } finally { ctx.restore(); }
+  };
+  eastOfPodium(() => {
     const [hx, hy, hz, hr0] = L.heli, a = tt * 22;
     if (on) { ctx.fillStyle = 'rgba(220,230,240,0.12)'; ctx.beginPath(); const [ox, oy] = P(hx, hy, hz); ctx.arc(ox, oy, hr0 * M, 0, Math.PI * 2); ctx.fill(); }
     line3([hx - Math.cos(a) * hr0, hy - Math.sin(a) * hr0, hz], [hx + Math.cos(a) * hr0, hy + Math.sin(a) * hr0, hz], 'rgba(40,44,50,0.6)', 0.14);
-  }
+  });
   // staff and visitors crossing the forecourt by day
   if (open && fine) for (let p = 0; p < 22; p++) {
     const u = (t * (0.008 + _cmFrac(p) * 0.012) + _cmFrac(p * 5)) % 1;
@@ -310,23 +317,67 @@ function _hqArt(e, px, py, t, v) {
     line3([x, y - 0.3, z], [x, y - 0.3, Math.min(z1, z + 2.2)], `rgba(${rgb},${a.toFixed(3)})`, 0.22);
     if (night) lights(() => glowAt([x, y - 0.3, z + 1], 1.6, rgb, 0.5 * a));
   });
-  // the lifts in the spine
-  if (on && fine) L.spine.forEach(([x0, x1, y, z0, z1], s) => {
+  // the glass lifts in the spine. Only the lower spine: the upper one carries
+  // the crown's lightning emblem, and cars ran across it (Pierce, 2026-12-22).
+  // Each car rides between guide rails on its ropes, stops at a floor, waits
+  // with its doors open, then eases to the next; a glass cabin in a dark steel
+  // frame with a crosshead, lit ceiling, handrail and bronze sill, not a white
+  // block. The sky lobby and skybridge stick figures are gone (same day).
+  // Drawn in the lights pass, after the lit glass, or the night layer covers them.
+  const drawLifts = () => L.spine.slice(0, 1).forEach(([x0, x1, y, z0, z1], s) => {
+    const CW = 0.58, CH = 2.6, GAP = (x1 - x0 - 2 * CW) / 3, FL = 3.4;
+    const n = Math.max(2, Math.floor((z1 - z0 - CH - 0.6) / FL) + 1);
+    const stopZ = (i) => z0 + 0.3 + (n > 1 ? i * (z1 - z0 - CH - 0.6) / (n - 1) : 0);
+    const stop = (seg, k) => {
+      const h = (Math.imul(seg + 7, 73856093) ^ Math.imul(k + 3 + s * 5, 19349663)) >>> 0;
+      return h % n;
+    };
+    const DWELL = 2.6, MOVE = 3.4, SEG = DWELL + MOVE;
     for (let k = 0; k < 2; k++) {
-      const u = 0.5 + 0.5 * Math.sin(tt * (0.22 + k * 0.07) + k * 2.4 + s), z = z0 + 0.4 + u * (z1 - z0 - 3);
-      onFace([x0 + 0.12 + k * 0.7, x0 + 0.68 + k * 0.7, y - 0.02, z, z + 2.4], (w, h) => { ctx.fillStyle = night ? '#fff4d0' : '#f4f8fc'; ctx.fillRect(0, 0, w, h); });
+      const cx0 = x0 + GAP + k * (CW + GAP), cx1 = cx0 + CW;
+      const tk = tt + k * 2.3 + 11, seg = Math.floor(tk / SEG), f = (tk - seg * SEG);
+      let a = stop(seg - 1, k), b = stop(seg, k);
+      if (b === a) b = (b + 1 + k) % n;
+      const p = Math.min(1, Math.max(0, (f - DWELL) / MOVE)), e = p * p * (3 - 2 * p);
+      const z = stopZ(a) + (stopZ(b) - stopZ(a)) * e, moving = p > 0 && p < 1;
+      const doors = moving ? 0 : Math.min(1, Math.min(f, DWELL - f) / 0.5);   // 0 shut .. 1 open
+      // shaft: guide rails the length of the spine, ropes from the head to the car
+      onFace([cx0 - 0.04, cx1 + 0.04, y - 0.015, z0, z1], (w, h) => {
+        ctx.fillStyle = 'rgba(28,34,44,0.55)'; ctx.fillRect(0, 0, 0.5, h); ctx.fillRect(w - 0.5, 0, 0.5, h);
+        const top = (z1 - z - CH) * 10;
+        ctx.strokeStyle = 'rgba(190,200,212,0.55)'; ctx.lineWidth = 0.35;
+        ctx.beginPath(); for (const rx of [w * 0.4, w * 0.6]) { ctx.moveTo(rx, 0); ctx.lineTo(rx, top); } ctx.stroke();
+      });
+      onFace([cx0, cx1, y - 0.03, z, z + CH], (w, h) => {
+        const capH = 2.4, sillH = 2.2, gx = 0.8, gy0 = capH + 0.3, gy1 = h - sillH;
+        ctx.fillStyle = '#2a3039'; ctx.beginPath(); ctx.roundRect(0, 0, w, h, 0.9); ctx.fill();   // frame
+        ctx.fillStyle = '#3d4552'; ctx.fillRect(0.3, 0, w - 0.6, capH);                          // crosshead
+        ctx.fillStyle = 'rgba(220,228,238,0.55)'; ctx.fillRect(0.3, 0, w - 0.6, 0.35);
+        ctx.fillStyle = moving ? (b > a ? '#7dff9a' : '#ffb44a') : '#5c6470';                    // travel lamp
+        ctx.beginPath(); ctx.arc(w / 2, capH * 0.55, 0.55, 0, Math.PI * 2); ctx.fill();
+        // the cabin through the glass: lit ceiling falling off to the floor
+        const gr = ctx.createLinearGradient(0, gy0, 0, gy1);
+        if (night) { gr.addColorStop(0, '#fff3cf'); gr.addColorStop(0.5, '#f0d39a'); gr.addColorStop(1, '#a8834e'); }
+        else { gr.addColorStop(0, '#eef4f9'); gr.addColorStop(0.55, '#b9c9d6'); gr.addColorStop(1, '#7d8e9c'); }
+        ctx.fillStyle = gr; ctx.fillRect(gx, gy0, w - 2 * gx, gy1 - gy0);
+        ctx.fillStyle = night ? 'rgba(255,250,235,0.95)' : 'rgba(255,255,255,0.9)';
+        ctx.fillRect(gx + 0.5, gy0 + 0.2, w - 2 * gx - 1, 0.6);                                  // ceiling light
+        ctx.fillStyle = 'rgba(70,58,44,0.6)'; ctx.fillRect(gx, gy0 + (gy1 - gy0) * 0.62, w - 2 * gx, 0.35); // handrail
+        // doors: two leaves sliding apart at a stop, a dark seam when shut
+        const leaf = (w / 2 - gx) * (1 - 0.75 * doors);
+        ctx.fillStyle = 'rgba(42,50,60,0.75)';
+        ctx.fillRect(gx, gy0 + 0.9, 0.25, gy1 - gy0 - 0.9); ctx.fillRect(w - gx - 0.25, gy0 + 0.9, 0.25, gy1 - gy0 - 0.9);
+        if (doors < 0.98) { ctx.fillRect(gx + leaf - 0.15, gy0 + 0.9, 0.3, gy1 - gy0 - 0.9); ctx.fillRect(w - gx - leaf - 0.15, gy0 + 0.9, 0.3, gy1 - gy0 - 0.9); }
+        // glass sheen
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.beginPath(); ctx.moveTo(gx, gy0 + 3); ctx.lineTo(gx + (w - 2 * gx) * 0.55, gy0); ctx.lineTo(gx + (w - 2 * gx) * 0.8, gy0);
+        ctx.lineTo(gx, gy0 + 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#1e232b'; ctx.fillRect(0, gy1, w, sillH);                               // sill
+        ctx.fillStyle = '#b48c52'; ctx.fillRect(0.3, gy1, w - 0.6, 0.4);
+      });
+      if (night) glowAt([(cx0 + cx1) / 2, y - 0.05, z + CH * 0.55], 1.3, '255,226,170', 0.32);
     }
   });
-  // people in the sky lobby and walking the skybridges
-  if (on && fine) {
-    onFace(L.skyLobby, (w, h) => {
-      for (let p = 0; p < 7; p++) { const x = w * (0.08 + p * 0.13) + Math.sin(tt * 0.5 + p * 2) * 6; ctx.fillStyle = 'rgba(20,24,34,0.85)'; ctx.fillRect(x - 2, h - 17, 4, 15); ctx.beginPath(); ctx.arc(x, h - 20, 2.4, 0, Math.PI * 2); ctx.fill(); }
-    });
-    L.bridges.forEach((b, i) => onFace(b, (w, h) => {
-      const u = (tt * 0.12 + i * 0.5) % 1, x = 8 + (u < 0.5 ? u * 2 : 2 - u * 2) * (w - 16);
-      ctx.fillStyle = 'rgba(20,24,34,0.85)'; ctx.fillRect(x - 2, h - 17, 4, 15); ctx.beginPath(); ctx.arc(x, h - 20, 2.4, 0, Math.PI * 2); ctx.fill();
-    }));
-  }
   // the doormen
   if (on && fine) for (const dx of [-5.6, 5.6]) { line3([dx, L.podium[2] - 2.4, 0.15], [dx, L.podium[2] - 2.4, 1.3], '#1a1a2a', 0.4); dotAt([dx, L.podium[2] - 2.4, 1.6], 0.17, _N_SKIN[1]); }
 
@@ -335,6 +386,7 @@ function _hqArt(e, px, py, t, v) {
     // the lit glass: random office bays, lobby, atria, sky lobby, crown, bridges
     const litA = !on ? 0 : v.showcase ? 1 : Math.max(0, Math.min(1, (dark - 0.12) / 0.33));
     if (litA > 0.01) { ctx.save(); ctx.globalAlpha *= litA; img(litIm, L.litRect || L.rect); ctx.restore(); }
+    if (on && fine) drawLifts();
     // floodlights sweeping up from the podium roof
     if (on && night) for (let k = 0; k < L.floods.length; k++) {
       const [x, y, z] = L.floods[k], [bx, by] = P(x, y, z), a = -Math.PI / 2 + Math.sin(tt * 0.35 + k * 1.7) * 0.5, len = 46 * M;
@@ -345,7 +397,7 @@ function _hqArt(e, px, py, t, v) {
       L.lamps.forEach(p => { dotAt(p, 0.12, '#fff0c0'); glowAt(p, 1.6, '255,236,190', 0.45); });
       L.lobby.forEach(p => glowAt(p, 1.8, '255,220,160', 0.22));
       const [hx, hy, hz, pr] = L.pad;
-      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; dotAt([hx + Math.cos(a) * pr, hy + Math.sin(a) * pr, hz], 0.1, Math.floor(tt * 2 + k) % 2 ? '#60ff90' : '#1c6a34'); }
+      eastOfPodium(() => { for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; dotAt([hx + Math.cos(a) * pr, hy + Math.sin(a) * pr, hz], 0.1, Math.floor(tt * 2 + k) % 2 ? '#60ff90' : '#1c6a34'); } });
       glowAt([fx, fy, fz], 6, GOLD, 0.25);
       for (const [x0, x1, y0, y1, z] of L.pools) for (let j = 0; j < 9; j += 2) glowAt([x0 + (j + 0.5) * (x1 - x0) / 9, (y0 + y1) / 2, z], 1.2, j % 4 ? ACC : GOLD, 0.45);
     }
