@@ -3589,6 +3589,7 @@ RenderSystem.render = function (t, inputState) {
       if (typeof PrisonSystem !== 'undefined') { ctx.save(); PrisonSystem.render(t); ctx.restore(); }
       if (typeof renderMeridianLines === 'function') renderMeridianLines(t);     // Hyperion's national lines, off past the station's edge
       if (typeof renderAirportFlights === 'function') renderAirportFlights(t);   // airliner climb-out over the city
+      if (typeof renderMilitaryFlights === 'function') renderMilitaryFlights(t); // the air base's fighter out on its sortie
       if (typeof renderSpaceLaunches === 'function') renderSpaceLaunches(t);     // a rocket climbing out from the launch complex
 
       // ── Truck world-space render pass ─────────────────────────────────

@@ -10735,6 +10735,64 @@ function renderTransportHub(e, px, py, t) {
 // tower with its beacon. Landside: the terminal, a road of drop-offs and
 // taxis, and a parking lot that fills through the day. Flights run
 // 05:00–24:00; unpowered, it's dark and grounded.
+// ── Aircraft, rendered (scripts/render_planes.py, 2026-12-22) ──────────
+// Pierce: "get some texture on the planes". Each aircraft is a Blender model
+// seen from straight above, nose along +x, in the same units and about the
+// same origin as the vector shapes below (which stay as the fallback), so a
+// caller draws it at its own transform: PlaneArt.draw('liner', opts).
+// plane_<n>_liv is the livery parts alone (fin, cowls, winglets), tinted per
+// flight (multiply, cached per colour). The ground shadow is the sprite's
+// own outline (sil), cached once.
+const PLANES_LAYOUT = { liner: { frame: [-56, -52, 108, 104] }, jet: { frame: [-34, -23, 66, 46] }, heli: { frame: [-31, -14, 54, 28] } };
+const PlaneArt = (() => {
+  const ims = new Map(), tints = new Map(), sils = new Map();
+  let failed = false;
+  function img(n) {
+    if (failed || typeof document === 'undefined') return null;
+    let im = ims.get(n);
+    if (!im) { im = new Image(); im.onerror = () => { failed = true; }; im.src = `img/plane_${n}.png`; ims.set(n, im); }
+    return im.complete && im.naturalWidth ? im : null;
+  }
+  function canvasOf(im) { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; return c; }
+  function sil(n) {
+    let c = sils.get(n); if (c) return c;
+    const im = img(n); if (!im) return null;
+    c = canvasOf(im); const g = c.getContext('2d');
+    g.drawImage(im, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    sils.set(n, c); return c;
+  }
+  function tinted(n, col) {
+    const key = n + col; let c = tints.get(key); if (c) return c;
+    const im = img(n + '_liv'); if (!im) return null;
+    c = canvasOf(im); const g = c.getContext('2d');
+    g.drawImage(im, 0, 0);
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
+    if (tints.size > 24) tints.clear();
+    tints.set(key, c); return c;
+  }
+  return {
+    ready(n) { return !!img(n); },
+    // At the current transform (game units, nose +x). livery: a CSS colour
+    // for the tinted parts; dim 0..1 darkens it (night above the darkness
+    // overlay, or switched off).
+    draw(n, livery, dim = 0) {
+      const im = img(n); if (!im) return false;
+      const [x, y, w, h] = PLANES_LAYOUT[n].frame;
+      ctx.drawImage(im, x, y, w, h);
+      if (livery) { const lv = tinted(n, livery); if (lv) ctx.drawImage(lv, x, y, w, h); }
+      if (dim > 0.01) { const s = sil(n); if (s) { const a = ctx.globalAlpha; ctx.globalAlpha = a * Math.min(1, dim); ctx.drawImage(s, x, y, w, h); ctx.globalAlpha = a; } }
+      return true;
+    },
+    shadow(n, alpha) {
+      const s = sil(n); if (!s) return false;
+      const [x, y, w, h] = PLANES_LAYOUT[n].frame, a = ctx.globalAlpha;
+      ctx.globalAlpha = a * alpha; ctx.drawImage(s, x, y, w, h); ctx.globalAlpha = a;
+      return true;
+    },
+  };
+})();
+
 // Top-down airliner, nose along +x, ~100 units long. Shared by the gate/runway
 // planes drawn inside the airport sprite and the airborne flights drawn in
 // world space (renderAirportFlights). Draws at the current transform.
@@ -10895,12 +10953,12 @@ function renderAirport(e, px, py, t) {
   // shadow sliding away down-right. lights: nav lights + strobes.
   const plane = (x, y, head, sc, livery, alt = 0, lights = false) => {
     const drawShape = (fill, detailOn) => _airlinerShape(fill, detailOn, livery, on, detail);
-    const k = sc * (1 + 0.45 * alt);
+    const k = sc * (1 + 0.45 * alt), pa = PlaneArt.ready('liner');
     ctx.save(); ctx.translate(X(x + alt * 46), Y(y + alt * 34)); ctx.rotate(head); ctx.scale(k * S, k * S);
-    drawShape(`rgba(0,0,0,${(0.28 - alt * 0.12).toFixed(3)})`, false);
+    if (!pa || !PlaneArt.shadow('liner', 0.34 - alt * 0.14)) drawShape(`rgba(0,0,0,${(0.28 - alt * 0.12).toFixed(3)})`, false);
     ctx.restore();
     ctx.save(); ctx.translate(X(x), Y(y)); ctx.rotate(head); ctx.scale(k * S, k * S);
-    drawShape(on ? '#f2f4f6' : '#8a8e92', detail);
+    if (!pa || !PlaneArt.draw('liner', livery, on ? 0 : 0.4)) drawShape(on ? '#f2f4f6' : '#8a8e92', detail);
     if (lights && on) {
       dot(-19, -48, 1.8, '#ff3030'); dot(-19, 48, 1.8, '#30ff60');
       if (Math.sin(t * 9) > 0.85) { dot(-21, -48, 2.4, '#ffffff'); dot(-21, 48, 2.4, '#ffffff'); dot(-52, 0, 2, '#ffffff'); }
@@ -11213,6 +11271,117 @@ function _mbAlong(pts, d, span = 8) {
 // The two flight schedules, on the animation clock. MilitaryBaseAudio plays
 // the fighter's engine and the helicopter's rotor from the same numbers.
 const _MB_JET_PERIOD = 84, _MB_HELI_PERIOD = 52, _MB_HPX = 510, _MB_HPY = 204;
+// The duty fighter's sortie (2026-12-22, Pierce: "the planes should be able
+// to fly some distance there too like the airport"). The sprite rolls it down
+// 09 to liftoff (_MB_LIFT_U, x 567.6) and picks it up again at touchdown
+// (_MB_TD_U, x 261.2, the landing roll); in between renderMilitaryFlights
+// flies it in world space: the climb-out east, a wide left turn north, back
+// west well north of the base, a left turn south and a long final onto 09.
+// Authored units from the base's corner, y down. Speeds match the sprite's
+// roll at both hand-offs; it accelerates away, cruises, and slows on final.
+const _MB_LIFT_U = 0.238, _MB_TD_U = 0.62;
+const _MB_AIR = (() => {
+  const Y = 74, RT = 700, XA = 2770, XW = -1800;
+  const segs = [
+    { l: [567.6, Y, XA, Y] },
+    { a: [XA, Y - RT, RT, Math.PI / 2, -Math.PI / 2] },
+    { l: [XA, Y - 2 * RT, XW, Y - 2 * RT] },
+    { a: [XW, Y - RT, RT, -Math.PI / 2, -3 * Math.PI / 2] },
+    { l: [XW, Y, 261.2, Y] },
+  ];
+  let L = 0;
+  for (const g of segs) { g.s0 = L; g.len = g.l ? Math.hypot(g.l[2] - g.l[0], g.l[3] - g.l[1]) : g.a[2] * Math.abs(g.a[4] - g.a[3]); L += g.len; }
+  const T = _MB_TD_U - _MB_LIFT_U;
+  const v0 = 2 * 1160 * 0.6 / 0.08, v1 = 2 * 1170 * 0.8 / 0.1;        // the sprite's roll speeds at liftoff / touchdown, units per cycle
+  const tA = 0.25 * T, tD = 0.3 * T, tC = T - tA - tD;
+  const vc = (L - v0 * tA / 2 - v1 * tD / 2) / (tA / 2 + tC + tD / 2);
+  const sAt = (tau) => {
+    if (tau < tA) return v0 * tau + (vc - v0) * tau * tau / (2 * tA);
+    const sA = (v0 + vc) / 2 * tA;
+    if (tau < tA + tC) return sA + vc * (tau - tA);
+    const q = tau - tA - tC;
+    return sA + vc * tC + vc * q + (v1 - vc) * q * q / (2 * tD);
+  };
+  const ss = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  return function at(u) {
+    const s = Math.min(L, sAt(u - _MB_LIFT_U));
+    let g = segs[segs.length - 1];
+    for (const q of segs) if (s < q.s0 + q.len) { g = q; break; }
+    const d = s - g.s0;
+    let x, y, head, bank = 0;
+    if (g.l) {
+      const [x0, y0, x1, y1] = g.l, k = d / g.len;
+      x = x0 + (x1 - x0) * k; y = y0 + (y1 - y0) * k; head = Math.atan2(y1 - y0, x1 - x0);
+    } else {
+      const [cx, cy, r, a0, a1] = g.a, a = a0 + (a1 - a0) * d / g.len;
+      x = cx + r * Math.cos(a); y = cy + r * Math.sin(a); head = Math.atan2(-Math.cos(a), Math.sin(a));
+      bank = ss(d / 260) * ss((g.len - d) / 260);                     // rolls in and out at the ends of the turn
+    }
+    const alt = 2.2 * ss(s / 1000) * ss((L - s) / 1300);
+    const burner = 1 - ss((s - 900) / 900);
+    return { x, y, head, alt, bank, burner };
+  };
+})();
+// The fighter's outline, nose along +x (the sprite's jetShape), for its
+// shadow and for when the rendered sprite isn't there.
+function _mbJetPath() {
+  ctx.beginPath();
+  ctx.moveTo(27, 0); ctx.lineTo(12, -3); ctx.lineTo(4, -3.4); ctx.lineTo(-11, -19); ctx.lineTo(-17, -19); ctx.lineTo(-13, -3.4);
+  ctx.lineTo(-20, -3.2); ctx.lineTo(-26, -10); ctx.lineTo(-30, -10); ctx.lineTo(-27, -2.6); ctx.lineTo(-29, -2.2);
+  ctx.lineTo(-29, 2.2); ctx.lineTo(-27, 2.6); ctx.lineTo(-30, 10); ctx.lineTo(-26, 10); ctx.lineTo(-20, 3.2);
+  ctx.lineTo(-13, 3.4); ctx.lineTo(-17, 19); ctx.lineTo(-11, 19); ctx.lineTo(4, 3.4); ctx.lineTo(12, 3); ctx.closePath();
+}
+// World space, after the darkness overlay (beside renderAirportFlights), so
+// the fighter carries its own night dimming and light glows.
+function renderMilitaryFlights(t) {
+  if (typeof T === 'undefined' || T.MILITARYBASE === undefined) return;
+  const bases = EntityRegistry.getByType(T.MILITARYBASE);
+  if (!bases || !bases.size) return;
+  const u = (t / _MB_JET_PERIOD) % 1;
+  if (u < _MB_LIFT_U || u >= _MB_TD_U) return;
+  const p = _MB_AIR(u), dark = DayNight.darkness(), night = dark > 0.3;
+  const W = window.innerWidth, H = window.innerHeight;
+  ctx.save();
+  ctx.translate(-Camera.x * Camera.zoom, -Camera.y * Camera.zoom);
+  ctx.scale(Camera.zoom, Camera.zoom);
+  for (const e of bases) {
+    if (!e.powered) continue;
+    const kx = (e.width || 28) * TILE / 1120, ky = (e.height || 20) * TILE / 800, k = Math.min(kx, ky);
+    const x = e.col * TILE + p.x * kx, y = e.row * TILE + p.y * ky;
+    const sx = (x - Camera.x) * Camera.zoom, sy = (y - Camera.y) * Camera.zoom, m = 260 * Camera.zoom;
+    if (sx < -m || sx > W + m || sy < -m || sy > H + m) continue;
+    const sc = k * (1 + p.alt * 0.35), roll = 1 - 0.42 * p.bank;
+    const pose = (dx, dy) => { ctx.translate(x + dx, y + dy); ctx.rotate(p.head); ctx.scale(sc, sc * roll); };
+    // shadow, sliding away down-right as it climbs
+    ctx.save(); pose((4 + p.alt * 34) * k, (5 + p.alt * 28) * k);
+    if (!PlaneArt.shadow('jet', Math.max(0.1, 0.4 - p.alt * 0.13))) { ctx.fillStyle = `rgba(0,0,0,${Math.max(0.08, 0.32 - p.alt * 0.11).toFixed(3)})`; _mbJetPath(); ctx.fill(); }
+    ctx.restore();
+    ctx.save(); pose(0, 0);
+    if (p.burner > 0.01) {
+      const fl = Math.sin(t * 41) * 1.5;
+      for (const yy of [-1.45, 1.45]) {
+        ctx.fillStyle = `rgba(255,140,50,${(0.75 * p.burner).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(-38 - fl, yy, Math.max(0.5, 9 * p.burner + fl), 1.6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255,244,210,${(0.9 * p.burner).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(-33, yy, Math.max(0.5, 4.5 * p.burner), 1.0, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (!PlaneArt.draw('jet', null, dark * 0.72)) { ctx.fillStyle = night ? '#3c4248' : '#8f979e'; _mbJetPath(); ctx.fill(); }
+    // nav lights and the tail strobe; at night they carry their own glow
+    const lt = [[-15, -19.6, '255,48,40'], [-15, 19.6, '64,255,96']];
+    for (const [lx, ly, c] of lt) {
+      ctx.fillStyle = `rgb(${c})`; ctx.beginPath(); ctx.arc(lx, ly, 1.1, 0, Math.PI * 2); ctx.fill();
+      if (night) { const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, 9); g.addColorStop(0, `rgba(${c},0.55)`); g.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = g; ctx.fillRect(lx - 9, ly - 9, 18, 18); }
+    }
+    if (Math.sin(t * 9) > 0.6) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-24, 0, 1.3, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+    if (p.burner > 0.01 && night) {
+      const bx = x - Math.cos(p.head) * 36 * sc, by = y - Math.sin(p.head) * 36 * sc, r = 34 * k;
+      const g = ctx.createRadialGradient(bx, by, 0, bx, by, r); g.addColorStop(0, `rgba(255,150,70,${(0.5 * p.burner).toFixed(3)})`); g.addColorStop(1, 'rgba(255,150,70,0)');
+      ctx.fillStyle = g; ctx.fillRect(bx - r, by - r, r * 2, r * 2);
+    }
+  }
+  ctx.restore();
+}
+
 // Helicopter: idle on its pad, spin up, lift, one lap of the base, land,
 // spin down. Position in authored units; rotor 0.4 idling, 2 at flight rpm.
 function _mbHeliState(t) {
@@ -11328,13 +11497,15 @@ function renderMilitaryBase(e, px, py, t) {
   // alt 0..1 lifts it off its shadow and grows it; burner 0..1 lights the tail.
   const jet = (x, y, head, alt = 0, burner = 0, lights = false) => {
     const sc = 1 + alt * 0.35;
-    at(x + 4 + alt * 34, y + 5 + alt * 28, head, sc, () => { ctx.fillStyle = `rgba(0,0,0,${(0.32 - alt * 0.14).toFixed(3)})`; jetShape(); ctx.fill(); });
+    const pa = PlaneArt.ready('jet');
+    at(x + 4 + alt * 34, y + 5 + alt * 28, head, sc, () => { if (!pa || !PlaneArt.shadow('jet', 0.4 - alt * 0.16)) { ctx.fillStyle = `rgba(0,0,0,${(0.32 - alt * 0.14).toFixed(3)})`; jetShape(); ctx.fill(); } });
     at(x, y, head, sc, () => {
       if (burner > 0) {
         const fl = Math.sin(t * 41) * 1.5;
         ctx.fillStyle = `rgba(255,140,50,${(0.75 * burner).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(-38 - fl, 0, Math.max(0.5, 10 * burner + fl), 2.8, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = `rgba(255,244,210,${(0.9 * burner).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(-33, 0, Math.max(0.5, 5 * burner), 1.6, 0, 0, Math.PI * 2); ctx.fill();
       }
+      if (pa && PlaneArt.draw('jet', null, on ? (night ? 0.15 : 0) : 0.4)) { /* rendered (scripts/render_planes.py) */ } else {
       ctx.fillStyle = JET; jetShape(); ctx.fill();
       ctx.fillStyle = JETD;
       ctx.beginPath(); ctx.moveTo(20, 0); ctx.lineTo(6, -1.5); ctx.lineTo(-27, -1.5); ctx.lineTo(-27, 1.5); ctx.lineTo(6, 1.5); ctx.closePath(); ctx.fill();   // spine
@@ -11343,6 +11514,7 @@ function renderMilitaryBase(e, px, py, t) {
       ctx.fillStyle = CANOPY; ctx.beginPath(); ctx.ellipse(11, 0, 6, 2.1, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.beginPath(); ctx.ellipse(12.5, -0.6, 2.6, 0.7, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#242424'; ctx.fillRect(-30.5, -2, 2.5, 4);                    // nozzle
+      }
       if (lights && on) {
         ctx.fillStyle = '#ff4030'; ctx.fillRect(-15, -19.6, 2, 1.4); ctx.fillStyle = '#40ff60'; ctx.fillRect(-15, 18.2, 2, 1.4);
         if (Math.sin(t * 9) > 0.6) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-22, 0, 1.3, 0, Math.PI * 2); ctx.fill(); }
@@ -11751,9 +11923,11 @@ function renderMilitaryBase(e, px, py, t) {
     const OUT = _mbPathLen(_MB_TAXI_OUT), IN = _mbPathLen(_MB_TAXI_IN);
     if (u < 0.16) { const [jx, jy, jh] = _mbAlong(_MB_TAXI_OUT, (u / 0.16) * OUT, 14); jet(jx, jy, u < 0.004 ? -Math.PI / 2 : jh, 0, 0, true); }
     else if (u < 0.19) jet(150, 74, 0, 0, Math.max(0, (u - 0.17) / 0.02), true);       // lined up, burner coming in
-    else if (u < 0.27) { const k = (u - 0.19) / 0.08; jet(150 + 1160 * k * k, 74, 0, Math.max(0, (k - 0.6) / 0.4), 1, true); }
-    else if (u < 0.6) { /* away on its sortie */ }
-    else if (u < 0.7) { const k = (u - 0.6) / 0.1; jet(-160 + 1170 * (1 - (1 - k) * (1 - k)), 74, 0, Math.max(0, 1 - k / 0.2), 0, true); }
+    // Off the ground (liftoff to touchdown) it is drawn in world space, out
+    // over the map and back (renderMilitaryFlights).
+    else if (u < _MB_LIFT_U) { const k = (u - 0.19) / 0.08; jet(150 + 1160 * k * k, 74, 0, 0, 1, true); }
+    else if (u < _MB_TD_U) { /* airborne: renderMilitaryFlights */ }
+    else if (u < 0.7) { const k = (u - 0.6) / 0.1; jet(-160 + 1170 * (1 - (1 - k) * (1 - k)), 74, 0, 0, 0, true); }
     else if (u < 0.84) { const [jx, jy, jh] = _mbAlong(_MB_TAXI_IN, ((u - 0.7) / 0.14) * IN, 14); jet(jx, jy, jh, 0, 0, true); }
     else jet(768, 196, -Math.PI / 2);
   }
@@ -11772,9 +11946,10 @@ function renderMilitaryBase(e, px, py, t) {
         ctx.fillStyle = L('#3e4a2a', '#222a18', '#181c12'); ctx.fillRect(-2, -9, 8, 2); ctx.fillRect(-2, 7, 8, 2);   // stub wings
       }
     };
-    at(hx + alt * 30, hy + alt * 24, head, k2, () => heli(SHADOW, false));
+    const ha = PlaneArt.ready('heli');
+    at(hx + alt * 30, hy + alt * 24, head, k2, () => { if (!ha || !PlaneArt.shadow('heli', 0.36 - alt * 0.12)) heli(SHADOW, false); });
     at(hx, hy, head, k2, () => {
-      heli(L('#4e5a34', '#2a321e', '#1e2218'), true);
+      if (!ha || !PlaneArt.draw('heli', null, on ? (night ? 0.15 : 0) : 0.4)) heli(L('#4e5a34', '#2a321e', '#1e2218'), true);
       if (rotor > 1.2) {                                                              // blur disc at speed
         ctx.fillStyle = `rgba(200,210,200,${(0.12 * (rotor - 1.2)).toFixed(3)})`;
         ctx.beginPath(); ctx.arc(2, 0, 26, 0, Math.PI * 2); ctx.fill();
@@ -14735,10 +14910,12 @@ function _drawAirborneLiner(x, y, head, scale, shadowK, livery, alpha, night, t)
   // shadow on the ground: directly under the plane at zero height (matching the
   // sprite's own shadow at the handoff), sliding away as it climbs
   ctx.save(); ctx.translate(x + 260 * shadowK, y + 190 * shadowK); ctx.rotate(head); ctx.scale(scale, scale);
-  _airlinerShape(`rgba(0,0,0,${(0.22 * (1 - shadowK * 0.5)).toFixed(3)})`, false, livery, true, false);
+  const pa = PlaneArt.ready('liner');
+  if (!pa || !PlaneArt.shadow('liner', 0.3 * (1 - shadowK * 0.5))) _airlinerShape(`rgba(0,0,0,${(0.22 * (1 - shadowK * 0.5)).toFixed(3)})`, false, livery, true, false);
   ctx.restore();
   ctx.save(); ctx.translate(x, y); ctx.rotate(head); ctx.scale(scale, scale);
-  _airlinerShape('#f2f4f6', Camera.zoom > 0.3, livery, true, Camera.zoom > 0.3);
+  // this pass is above the darkness overlay: darken the sprite by hand
+  if (!pa || !PlaneArt.draw('liner', livery, DayNight.darkness() * 0.72)) _airlinerShape('#f2f4f6', Camera.zoom > 0.3, livery, true, Camera.zoom > 0.3);
   ctx.fillStyle = '#ff3030'; ctx.beginPath(); ctx.arc(-19, -48, 1.8, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#30ff60'; ctx.beginPath(); ctx.arc(-19, 48, 1.8, 0, Math.PI * 2); ctx.fill();
   if (Math.sin(t * 9) > 0.85) {
