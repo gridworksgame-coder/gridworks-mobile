@@ -823,6 +823,26 @@ function keepPanelOnScreen(p, margin = 10) {
 const PanelOnScreenGuard = (() => {
   const EVERY = 150;   // ms between sweeps
   let last = 0;
+  // Everything on the page placed by an inline left/top. Looked for afresh
+  // at every sweep, that was a search of all ~7,600 elements seven times a
+  // second (10 ms of every second, 2026-12-22); now it is told of new ones.
+  const PLACED = '[style*="left"], [style*="top"]';
+  let placed = null;
+  function watch() {
+    const add = (p) => { if (p.style && (p.style.left || p.style.top)) placed.add(p); };
+    placed = new Set();
+    document.body.querySelectorAll(PLACED).forEach(add);
+    new MutationObserver((l) => {
+      for (const m of l) {
+        if (m.type === 'attributes') { add(m.target); continue; }
+        for (const n of m.addedNodes) {
+          if (n.nodeType !== 1) continue;
+          add(n);
+          if (n.firstElementChild) n.querySelectorAll(PLACED).forEach(add);
+        }
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+  }
   function fitHeight(p, margin) {
     const H = window.innerHeight;
     const r = p.getBoundingClientRect();
@@ -836,9 +856,10 @@ const PanelOnScreenGuard = (() => {
     }
   }
   function sweep() {
-    for (const p of document.querySelectorAll('body [style*="left"], body [style*="top"]')) {
+    if (!placed) watch();
+    for (const p of placed) {
+      if (!p.isConnected || (!p.style.left && !p.style.top)) { placed.delete(p); continue; }
       if (p.dataset.offscreenOk !== undefined || p.id === 'canvas' || p.tagName === 'CANVAS') continue;
-      if (!p.style.left && !p.style.top) continue;
       const r = p.getBoundingClientRect();
       if (r.width < 80 || r.height < 40) continue;
       const cs = getComputedStyle(p);

@@ -810,27 +810,40 @@ const CitizenChatter = (() => {
 
   // Every few seconds: anything not seen before is news; on the first look
   // only the building sites are (a save loads with its city already there).
+  // A look goes over the city a little a frame (SCAN_MS): getting to know
+  // 12,000 pieces at once was a 65 ms frame, just after a load.
+  const SCAN_MS = 0.6;
+  let _look = null, _lookInc = null, _lookNew = false, _lookTopo = -1, _seenTopo = -1;
   function _scan() {
     const t = now();
-    if (t < _scanAt) return;
-    _scanAt = t + 2.5;
     let set; try { set = EntityRegistry.active(); } catch (_e) { return; }
     if (!set) return;
-    const gnow = _gameNow();
-    const inc = [];
-    for (const e of set) {
-      const k = (e._lightningDamaged || e._irreparable || e._detonated) ? _incidentOf(e) : null;
-      if (k) inc.push({ e, kind: k });
+    if (!_look) {
+      if (t < _scanAt) return;
+      _scanAt = t + 2.5;
+      _look = set.values(); _lookInc = [];
+      // Nothing built or cleared since the last look: nothing new to find.
+      _lookTopo = EntityRegistry.getTopologyVersion();
+      _lookNew = !_primed || _lookTopo !== _seenTopo;
     }
-    _incidents = inc;
-    for (const e of set) {
-      if (_known.has(e)) continue;
-      _known.add(e);
-      if (_primed ? false : !e._constructing) continue;
-      const kind = _kindOf(e);
-      if (kind) _news.push({ e, kind, doneAt: e._constructing ? null : gnow });
+    const gnow = _gameNow(), until = performance.now() + SCAN_MS;
+    for (let n = 1; ; n++) {
+      const s = _look.next();
+      if (s.done) break;
+      const e = s.value;
+      if (e._lightningDamaged || e._irreparable || e._detonated) { const k = _incidentOf(e); if (k) _lookInc.push({ e, kind: k }); }
+      if (_lookNew && !_known.has(e)) {
+        _known.add(e);
+        if (_primed || e._constructing) {
+          const kind = _kindOf(e);
+          if (kind) _news.push({ e, kind, doneAt: e._constructing ? null : gnow });
+        }
+      }
+      if (!(n & 63) && performance.now() >= until) return;   // the rest next frame
     }
-    _primed = true;
+    _look = null;
+    _incidents = _lookInc;
+    _primed = true; _seenTopo = _lookTopo;
     const keepFor = NEW_FOR * _gameDay();
     for (let i = _news.length - 1; i >= 0; i--) {
       const n = _news[i];

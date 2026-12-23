@@ -305,7 +305,65 @@ const BuildingSpriteCache = (() => {
   // meanwhile, so nothing pops): a frame spends at most REMEAS_MS on them and
   // their times are spread, since every kind first seen in one frame came
   // due in one frame 12 s later, a 3-4 s freeze after a zoom out.
+  // (2026-12-22, performance) Measuring a kind is a whole extra draw of it and
+  // a read-back, and the graphics card finishes everything it has in hand
+  // before it hands pixels back: 11 a second on a first pan over Pierce City,
+  // 57 ms of every second here and waits of up to 25 ms there, the frame on
+  // screen with them. So a kind is known beforehand where it can be: from
+  // js/sprite_reach.js (made by perf/reach_table.mjs) and from what this
+  // machine has measured before (gw_reach). Looks that can wait (a known
+  // kind once a session, in case its art has changed since; a new one's
+  // second look) are taken one at a time once the view has stood still.
   const _meas = new Map(), _MEAS_B = 16, _MEAS_S = 0.125, REMEAS_MS = 4;
+  const PROVE_STILL_MS = 2500, PROVE_EVERY_MS = 500;
+  const _known = new Map();          // kind -> { l, r, t, b } known beforehand
+  const _toProve = new Map();        // kind -> a building of it, to look at when the view is still
+  let _proveAt = 0, _movedAt = -Infinity, _ownReach = {}, _saveReach = 0;
+  const _REACH_KEY = 'gw_reach', _reachStamp = typeof SPRITE_REACH !== 'undefined' ? String(SPRITE_REACH.stamp || '') : '';
+  (function () {
+    const put = (o) => {
+      for (const k in o) {
+        const a = String(o[k]).split(',').map(Number), old = _known.get(k);
+        if (a.length !== 4 || !a.every(n => n >= 0 && n <= _MEAS_B + 2)) continue;
+        _known.set(k, old ? { l: Math.max(a[0], old.l), r: Math.max(a[1], old.r), t: Math.max(a[2], old.t), b: Math.max(a[3], old.b) } : { l: a[0], r: a[1], t: a[2], b: a[3] });
+      }
+    };
+    if (typeof SPRITE_REACH !== 'undefined') put(SPRITE_REACH.kinds);
+    try {
+      const o = JSON.parse(localStorage.getItem(_REACH_KEY) || 'null');
+      if (o && o.stamp === _reachStamp && o.kinds) put(_ownReach = o.kinds);
+    } catch (_e) { /* no storage, or not ours */ }
+  })();
+  // A kind's reach as measured here: kept for the next session where the
+  // shipped list doesn't already say it.
+  function _keepReach(ck, v) {
+    if (!v) return;
+    const k = _known.get(ck);
+    if (k && k.l >= v.l && k.r >= v.r && k.t >= v.t && k.b >= v.b) return;
+    _known.set(ck, v);
+    _ownReach[ck] = v.l + ',' + v.r + ',' + v.t + ',' + v.b;
+    if (_saveReach) return;
+    _saveReach = setTimeout(() => {
+      _saveReach = 0;
+      try { localStorage.setItem(_REACH_KEY, JSON.stringify({ stamp: _reachStamp, kinds: _ownReach })); } catch (_e) { /* full, or none */ }
+    }, 5000);
+  }
+  if (typeof SpareTime !== 'undefined') SpareTime.add('picture reach', () => {
+    const now = performance.now();
+    if (!_toProve.size || now - _movedAt < PROVE_STILL_MS || now - _proveAt < PROVE_EVERY_MS) return false;
+    if (typeof LoadScreen !== 'undefined' && LoadScreen.isOn()) return false;
+    for (const [ck, e] of _toProve) {
+      _toProve.delete(ck);
+      const rec = _meas.get(ck);
+      if (!rec || rec.pend || rec.next !== Infinity) continue;
+      if (GridManager.getEntity(e.col, e.row) !== e || _shapeKey(e) !== ck) { rec.asked = false; continue; }   // gone: the next one seen
+      _proveAt = now;
+      rec.next = 0; rec.prove = true;
+      _measured(e);
+      break;
+    }
+    return false;
+  });
   let _measCv = null, _remeasSpent = 0, _remeasReset = false;
   // The key extent() and _measured() file a building's shape under, kept per
   // building. Built afresh it was two string joins, two hashes of the new
@@ -332,31 +390,50 @@ const BuildingSpriteCache = (() => {
   // kind's first answer is in, its buildings are drawn live, not baked
   // (_measPending, see _draw), so no bitmap is baked short and nothing pops.
   const MEAS_ASYNC_MAX = 16;
+  const _measWait = new Map();       // kind -> not measured again before this time (its art's copies are coming)
+  // Kinds that found the worker not up yet, or with MEAS_ASYNC_MAX reads in
+  // hand: kind -> when it first asked. They are measured a frame or two on.
+  // Read back in the frame instead (as this did until 2026-12-22), each one
+  // had its whole sprite decoded on the page: 20 ms to 1.6 s a kind.
+  const _measAsked = new Map();
   let _measGcv = null, _measGcx = null;
   function _measPending(e) {
     if (!eligible(e.type)) return false;
-    const rec = _meas.get(_shapeKey(e));
+    const ck = _shapeKey(e), rec = _meas.get(ck);
     // Drawn live for PEND_LIVE_MS at most: a slow answer (a weak PC, a
     // busy worker) must not leave a city drawn live frame after frame.
-    return !!(rec && rec.pend && !rec.tries && performance.now() - rec.at < PEND_LIVE_MS);
+    if (!rec) { const at = _measAsked.get(ck); return at !== undefined && performance.now() - at < PEND_LIVE_MS; }
+    return !!(rec.pend && !rec.tries && performance.now() - rec.at < PEND_LIVE_MS);
   }
   const PEND_LIVE_MS = 600;
   function _measured(e) {
     if (!eligible(e.type)) return null;
     const w = e.width || 1, h = e.height || 1;
     const ck = _shapeKey(e);
-    const rec = _meas.get(ck);
+    let rec = _meas.get(ck);
+    if (rec === undefined) {
+      const k = _known.get(ck);
+      if (k) _meas.set(ck, rec = { v: k, tries: 3, next: Infinity, asked: false });
+    }
     if (rec && rec.pend) return rec.v;
-    if (rec && rec.tries >= 4) return rec.v;
+    if (rec && rec.next === Infinity) {
+      if (rec.asked === false) { rec.asked = true; _toProve.set(ck, e); }
+      return rec.v;
+    }
     const now = performance.now();
     if (rec && now < rec.next) return rec.v;
+    if (_measWait.size) { const until = _measWait.get(ck); if (until > now) return rec ? rec.v : null; if (until) _measWait.delete(ck); }
     if (rec) {
       if (_remeasSpent > REMEAS_MS) return rec.v;
       if (!_remeasReset) { _remeasReset = true; requestAnimationFrame(() => { _remeasSpent = 0; _remeasReset = false; }); }
     }
+    // (AsyncPixels.ready() also says no, for good, where there is no worker:
+    // read back here then.)
+    const AP = typeof AsyncPixels !== 'undefined' ? AsyncPixels : null, async = !!(AP && AP.ready() && AP.inFlight < MEAS_ASYNC_MAX);
+    if (!async && AP && (AP.ready() || AP.coming())) { if (!rec && !_measAsked.has(ck)) _measAsked.set(ck, now); return rec ? rec.v : null; }
+    _measAsked.delete(ck);
     let v = null, waiting = null;
     const B = _MEAS_B * TILE, s = _MEAS_S, cw = Math.ceil((w * TILE + 2 * B) * s), chh = Math.ceil((h * TILE + 2 * B) * s);
-    const async = typeof AsyncPixels !== 'undefined' && AsyncPixels.ready() && AsyncPixels.inFlight < MEAS_ASYNC_MAX;
     let g;
     if (async) {
       if (!_measGcv) { _measGcv = document.createElement('canvas'); _measGcx = _measGcv.getContext('2d'); }
@@ -379,9 +456,15 @@ const BuildingSpriteCache = (() => {
     // right and blurred), so it is added below.
     try {
       const draw = () => SplitPhase.run('static', () => renderEntityAt(e, x, y, 0));
-      const plain = () => (typeof ContactShadow !== 'undefined' && ContactShadow.without ? ContactShadow.without(draw) : draw());
+      const bare = () => (typeof ContactShadow !== 'undefined' && ContactShadow.without ? ContactShadow.without(draw) : draw());
+      const plain = async && typeof ArtMips !== 'undefined' ? () => ArtMips.target(g, bare) : bare;
       if (typeof ArtLoad !== 'undefined' && ArtLoad.collect) waiting = ArtLoad.collect(plain); else plain();
     } catch (_err) { v = undefined; } finally { ctx = main; }
+    // A sprite's small copy is still being made (ArtMips): measured once it is in.
+    if (waiting && waiting.some(im => im._mip === true && im._artLoading)) {
+      if (rec && rec.prove) { rec.next = Infinity; rec.prove = false; rec.asked = false; return rec.v; }   // another time
+      _measWait.set(ck, now + 60); return rec ? rec.v : null;
+    }
     // The painted box [x0, y0, x1, y1] (alpha > 24) as tiles each side.
     const fromBox = (bx) => {
       if (!bx) return null;
@@ -401,7 +484,9 @@ const BuildingSpriteCache = (() => {
       if (old && v) v = (v.l > old.l || v.r > old.r || v.t > old.t || v.b > old.b)
         ? { l: Math.max(v.l, old.l), r: Math.max(v.r, old.r), t: Math.max(v.t, old.t), b: Math.max(v.b, old.b) } : old;
       else v = v || old || null;
-      _meas.set(ck, { v, tries, next: performance.now() + [1000, 4000, 12000, 30000][tries - 1] * (0.75 + Math.random() * 0.5) });
+      // Every sprite in: the last look waits until the view is still.
+      if (tries >= 3) { _meas.set(ck, { v, tries, next: Infinity, asked: tries < 4 ? false : null }); _keepReach(ck, v); }
+      else _meas.set(ck, { v, tries, next: performance.now() + [1000, 4000][tries - 1] * (0.75 + Math.random() * 0.5) });
       return v;
     };
     if (async && v === null) {
@@ -866,7 +951,9 @@ const BuildingSpriteCache = (() => {
   // So round only when the view is still (crisp, and a static position can't
   // jitter); draw at the exact position while it moves, where the bilinear
   // softness of a fractional blit is imperceptible but the hopping is not.
-  let _viewMoving = false, _prevE = null, _prevF = null, _prevA = null;
+  // (In a fast pan the camera itself goes in whole pixels, Camera.snapped:
+  // everything hops together then, so there they stay crisp too.)
+  let _viewMoving = false, _exact = false, _prevE = null, _prevF = null, _prevA = null;
 
   // ── Panning ────────────────────────────────────────────────────────
   // A pan across a city changes how many buildings are on screen from one
@@ -916,20 +1003,50 @@ const BuildingSpriteCache = (() => {
   const ZOOM_SETTLE_MS = 160;
   let _zoomMovedAt = -Infinity, _zoomSettled = true;
 
+  // A sprite that arrived since a bitmap was baked: the bitmap may hold the
+  // painted fallback (or nothing, ArtHold having held the building back), so
+  // it is dropped and baked again from the sprites. Only the bitmaps that
+  // were baked short of art (_bake notes the images it found still loading,
+  // ArtLoad.collect), and only once all of those are in. Every arrival used
+  // to drop every bitmap: a pan over Pierce City brought 14 of them in 10 s,
+  // each cleared ~60 bitmaps, and the buildings were then drawn live until
+  // the first-bake budget had baked them again (3,900 live draws, ~26 ms of
+  // every frame; 2026-12-22).
+  let _artSeen = -1;
+  const _short = new Set();                 // entries baked short of art
+  function _dropShort() {
+    for (const en of _short) {
+      if (en.shortIms && en.shortIms.some(im => im._artLoading)) continue;
+      _short.delete(en);
+      if (entries.get(en.e) !== en) continue;   // already gone
+      en.cv.width = en.cv.height = 0;
+      entries.delete(en.e);
+    }
+  }
   function beginFrame(m) {
     refreshes = 0; spentMs = 0; _splitSeen = 0; _splitMs = 0; _firstBakeMs = 0; _alwaysMs = 0;
     const now = performance.now();
+    // Any arrival (ArtLoad.version), not only one a world frame waited for:
+    // a bake outside the world frame (prebake) collects its images too, and
+    // this only walks the bitmaps that are short, a handful at most.
+    const _artV = typeof ArtLoad === 'undefined' ? _artSeen : ArtLoad.version;
+    if (_artV !== _artSeen) {
+      _artSeen = _artV;
+      if (_short.size) _dropShort();
+      if (typeof FixtureCache !== 'undefined' && FixtureCache.dropShort) FixtureCache.dropShort();
+    }
     _pace(now);
     if (m) _zoomNow = m.a;
     if (m) {
       _viewMoving = _prevE !== null &&
         (Math.abs(m.e - _prevE) > 0.01 || Math.abs(m.f - _prevF) > 0.01 ||
          Math.abs(m.a - _prevA) > 1e-6);
-      if (_viewMoving) _panUntil = now + PAN_HOLD_MS;
+      _exact = _viewMoving && !Camera.snapped;
+      if (_viewMoving) { _panUntil = now + PAN_HOLD_MS; _movedAt = now; }
       if (_prevA !== null && Math.abs(m.a - _prevA) > 1e-6) _zoomMovedAt = now;
       _prevE = m.e; _prevF = m.f; _prevA = m.a;
     } else {
-      _viewMoving = false; _prevE = _prevF = _prevA = null;
+      _viewMoving = _exact = false; _prevE = _prevF = _prevA = null;
     }
     _panning = now < _panUntil;
     _zoomSettled = now - _zoomMovedAt >= ZOOM_SETTLE_MS;
@@ -1029,11 +1146,13 @@ const BuildingSpriteCache = (() => {
     // nor closer in, where a bitmap is hundreds of pixels across.
     const keep = _tier === 'live' || Camera.zoom > HI_CACHE_ZOOM || entries.size > KEEP_LONG_MAX ? KEEP_MS : KEEP_LONG_MS;
     for (const [e, en] of entries) {
+      if (en.ahead && en.zoom === _zoomNow) continue;   // made ahead, and not come on screen yet (prebake)
       if (now - en.seen > keep) { en.cv.width = en.cv.height = 0; entries.delete(e); }
     }
   }
 
   function clear() {
+    _short.clear();
     if (!entries.size) return;
     for (const en of entries.values()) en.cv.width = en.cv.height = 0;
     entries.clear();
@@ -1058,10 +1177,19 @@ const BuildingSpriteCache = (() => {
     g.setTransform(z, 0, 0, z, -wx0 * z, -wy0 * z);
     const main = ctx;
     ctx = g;
+    let missing = null;
     try {
-      if (_splitting(en)) SplitPhase.run('static', () => renderEntityAt(e, x, y, t));
-      else renderEntityAt(e, x, y, t);
+      const draw = () => {
+        if (_splitting(en)) SplitPhase.run('static', () => renderEntityAt(e, x, y, t));
+        else renderEntityAt(e, x, y, t);
+      };
+      const paint = typeof ArtMips !== 'undefined' ? () => ArtMips.target(g, draw) : draw;
+      if (typeof ArtLoad !== 'undefined' && ArtLoad.collect) missing = ArtLoad.collect(paint);
+      else paint();
     } finally { ctx = main; }
+    // Short of art: dropped and baked again once it is in (see _dropShort).
+    if (missing && missing.length) { en.shortIms = missing; _short.add(en); }
+    else if (en.shortIms) { en.shortIms = null; _short.delete(en); }
     // A first bake lands at a random point in the interval so a screenful of
     // new bitmaps doesn't all come due on the same frame.
     en.at = en.at ? now : now - Math.random() * interval;
@@ -1141,14 +1269,14 @@ const BuildingSpriteCache = (() => {
   // Bake a building's bitmap ahead of it coming on screen, at `zoom`. False
   // if it already has one. Paced by the caller (ApocalypseSystem spends a
   // few ms a frame on it); off screen it is never swept while pinned.
-  function prebake(e, zoom) {
+  function prebake(e, zoom, ahead) {
     if (!e || entries.has(e) || !eligible(e.type)) return false;
     const { x, y } = GridManager.tileToWorld(e.col, e.row);
     const cv = document.createElement('canvas');
     const split = RenderSplit.for(e);
     const en = { cv, cx: cv.getContext('2d'), zoom: 0, scale: 1, at: 0, seen: 0,
                  e, x, y, t: (typeof GameLoop !== 'undefined' && GameLoop.animT ? GameLoop.animT() : 0) || 0,
-                 split, key: split ? split.key(e) : null };
+                 split, key: split ? split.key(e) : null, ahead: !!ahead };
     GfxQuality.muteBlur(en.cx);
     const now = performance.now();
     // Off the frame, so a renderer that leans on per-frame state can fail
@@ -1219,7 +1347,7 @@ const BuildingSpriteCache = (() => {
     }
     // Where and when to redraw this building when its turn comes round.
     en.x = x; en.y = y; en.t = t;
-    en.seen = now;
+    en.seen = now; en.ahead = false;
 
     // The part of a split sprite that belongs beneath the building, drawn
     // live before the bitmap goes over it.
@@ -1230,8 +1358,8 @@ const BuildingSpriteCache = (() => {
       // it moves, so the sprite tracks the terrain instead of hopping — see
       // _viewMoving above.
       ctx.setTransform(1, 0, 0, 1,
-                       _viewMoving ? sx : Math.round(sx),
-                       _viewMoving ? sy : Math.round(sy));
+                       _exact ? sx : Math.round(sx),
+                       _exact ? sy : Math.round(sy));
       ctx.drawImage(en.cv, 0, 0);
       if (NL) blit = [en.cv, ctx.getTransform(), 0, 0, en.cv.width, en.cv.height, box];
       ctx.setTransform(m);
@@ -1255,7 +1383,34 @@ const BuildingSpriteCache = (() => {
     if (blit && ctx.canvas && ctx.canvas.isConnected && ctx.globalAlpha > 0.99) NL.occluder(blit);
   }
 
-  return { eligible, draw, beginFrame, endFrame, clear, useCache, stats, setPinned, prebake, coverTop, extent, reach };
+  // Every kind there is in this world measured afresh, a few buildings of
+  // each: what js/sprite_reach.js is made from (perf/reach_table.mjs).
+  async function measureWorld(each = 3) {
+    const kinds = new Map(), out = {};
+    for (const e of EntityRegistry.all()) {
+      if (!eligible(e.type)) continue;
+      const k = _shapeKey(e), l = kinds.get(k);
+      if (!l) kinds.set(k, [e]); else if (l.length < each) l.push(e);
+    }
+    for (const [ck, l] of kinds) {
+      _meas.delete(ck); _known.delete(ck); _toProve.delete(ck);
+      let v = null;
+      for (const e of l) {
+        const r0 = _meas.get(ck);
+        if (r0) { r0.next = 0; r0.prove = true; }
+        for (let n = 0; n < 160; n++) {
+          _remeasSpent = 0;
+          _measured(e);
+          await new Promise(r => setTimeout(r, 25));
+          const r = _meas.get(ck);
+          if (r && !r.pend) { if (r.next === Infinity && !(r.asked === false && r.prove)) { v = r.v; break; } r.next = 0; }
+        }
+      }
+      if (v) out[ck] = v.l + ',' + v.r + ',' + v.t + ',' + v.b;
+    }
+    return out;
+  }
+  return { eligible, draw, beginFrame, endFrame, clear, useCache, stats, setPinned, prebake, coverTop, extent, reach, measureWorld };
 })();
 
 // ── Occlusion fade ───────────────────────────────────────────────────
@@ -1502,6 +1657,7 @@ const FixtureCache = (() => {
   // type -> { maxZoom, margin, key(e), minMs, refreshMs, nearZoom, nearRefreshMs }
   const specs = new Map();
   const entries = new Map();   // entity -> { cv, g, key, zoom, at, seen }
+  const short = new Set();     // entries baked short of art (dropShort)
   const BAKES_PER_FRAME = 8;
   const BACKSTOP_MS = 8000;
   const ZOOM_SETTLE_MS = 160;  // as the ground cache: stretch while the zoom is moving
@@ -1525,7 +1681,7 @@ const FixtureCache = (() => {
     if (m.a !== frameZoom) { frameZoom = m.a; zoomMovedAt = now; }
     // Rounded blits only while the view is still, as BuildingSpriteCache
     // (see _viewMoving there): exact positions while it moves.
-    viewMoving = prevE !== null && (Math.abs(m.e - prevE) > 0.01 || Math.abs(m.f - prevF) > 0.01 || Math.abs(m.a - prevA) > 1e-6);
+    viewMoving = !Camera.snapped && prevE !== null && (Math.abs(m.e - prevE) > 0.01 || Math.abs(m.f - prevF) > 0.01 || Math.abs(m.a - prevA) > 1e-6);
     prevE = m.e; prevF = m.f; prevA = m.a;
   }
 
@@ -1540,8 +1696,16 @@ const FixtureCache = (() => {
     g.setTransform(z, 0, 0, z, -wx0 * z, -wy0 * z);
     const main = ctx;
     ctx = g;
-    try { renderEntityAt(e, x, y, t); }
+    let missing = null;
+    try {
+      const paint = typeof ArtMips !== 'undefined' ? () => ArtMips.target(g, () => renderEntityAt(e, x, y, t)) : () => renderEntityAt(e, x, y, t);
+      if (typeof ArtLoad !== 'undefined' && ArtLoad.collect) missing = ArtLoad.collect(paint);
+      else paint();
+    }
     finally { ctx = main; }
+    // Short of art: dropped once it is in (dropShort), as BuildingSpriteCache.
+    if (missing && missing.length) { en.e = e; en.shortIms = missing; short.add(en); }
+    else if (en.shortIms) { en.shortIms = null; short.delete(en); }
     // A first bake lands at a random point in its refresh interval, so a
     // screenful baked together doesn't all come due again on one frame.
     en.at = en.zoom === 0 && refreshMs ? now - Math.random() * refreshMs : now;
@@ -1607,9 +1771,20 @@ const FixtureCache = (() => {
   function clear() {
     for (const en of entries.values()) en.cv.width = en.cv.height = 0;
     entries.clear();
+    short.clear();
+  }
+  // The bitmaps baked short of art whose images have all come in since.
+  function dropShort() {
+    for (const en of short) {
+      if (en.shortIms && en.shortIms.some(im => im._artLoading)) continue;
+      short.delete(en);
+      if (entries.get(en.e) !== en) continue;
+      en.cv.width = en.cv.height = 0;
+      entries.delete(en.e);
+    }
   }
 
-  return { register, active, beginFrame, draw, endFrame, clear,
+  return { register, active, beginFrame, draw, endFrame, clear, dropShort,
            stats: () => ({ cached: entries.size, bakedLastFrame: baked }) };
 })();
 
@@ -1730,24 +1905,32 @@ const ContactShadow = (() => {
 
   let baking = false;                // re-entry guard: the bake calls back
                                      // into renderEntityAt, which calls us
-  let scratch = null, scratchCx = null;
-  const cache = new WeakMap();       // entity -> canvas, or null for "nothing drawn"
+  // Two of each: the ordinary GPU ones, and CPU ones for a shadow drawn
+  // into a CPU canvas (an icon thumbnail, which reads itself back: a GPU
+  // shadow drawn into it made that read wait on the GPU, see ctxIsCpu).
+  const scr = [null, null], scrCx = [null, null];
+  let scratch = null;
+  const RETRY_MS = 250;              // a shadow baked while some of the art was missing is baked again after this
+  const cache = new WeakMap();       // entity -> { shape, pad: canvas or null for "nothing drawn", again }
+  const cacheCpu = new WeakMap();
 
-  function ensureScratch(w, h) {
-    if (!scratch) {
-      scratch = document.createElement('canvas');
-      scratchCx = scratch.getContext('2d');
-      GfxQuality.muteBlur(scratchCx);
+  function ensureScratch(w, h, cpu) {
+    const k = cpu ? 1 : 0;
+    if (!scr[k]) {
+      scr[k] = document.createElement('canvas');
+      scrCx[k] = cpu ? scr[k].getContext('2d', { willReadFrequently: true }) : scr[k].getContext('2d');
+      GfxQuality.muteBlur(scrCx[k]);
     }
+    scratch = scr[k];
     if (scratch.width < w || scratch.height < h) {
       scratch.width  = Math.max(scratch.width,  w);
       scratch.height = Math.max(scratch.height, h);
     }
-    return scratchCx;
+    return scrCx[k];
   }
 
-  function bake(e, x, y, t, pw, ph, wx0, wy0) {
-    const g = ensureScratch(pw, ph);
+  function bake(e, x, y, t, pw, ph, wx0, wy0, cpu) {
+    const g = ensureScratch(pw, ph, cpu);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, scratch.width, scratch.height);
     g.globalAlpha = 1;
@@ -1758,10 +1941,16 @@ const ContactShadow = (() => {
     const main = ctx;
     baking = true;
     ctx = g;
+    short = false;
     try {
       // Always the whole sprite: the shadow is cast by the building, not by
       // whichever layer of it happens to be drawing when this first runs.
-      SplitPhase.run('all', () => renderEntityAt(e, x, y, t));
+      // From the sprites' small copies (ArtMips): a third of its size at
+      // most, and until 2026-12-22 every sprite of a building coming on
+      // screen was decoded whole for it.
+      const draw = () => SplitPhase.run('all', () => renderEntityAt(e, x, y, t));
+      const all = !cpu && typeof ArtMips !== 'undefined' ? () => ArtMips.target(g, draw) : draw;
+      if (typeof ArtLoad !== 'undefined' && ArtLoad.collect) short = ArtLoad.collect(all).some(im => im._artLoading); else all();
     } catch (_) {
       // A renderer that doesn't survive being drawn into a foreign context
       // shouldn't take the frame down with it — that entity just goes
@@ -1784,7 +1973,7 @@ const ContactShadow = (() => {
     // bitmap is stretched back up on draw.
     const out = document.createElement('canvas');
     out.width = pw; out.height = ph;
-    const o = out.getContext('2d');
+    const o = cpu ? out.getContext('2d', { willReadFrequently: true }) : out.getContext('2d');
     try { o.filter = `blur(${(BLUR * SCALE).toFixed(2)}px)`; } catch (_) {}
     o.drawImage(scratch, 0, 0, pw, ph, 0, 0, pw, ph);
     return out;
@@ -1812,15 +2001,17 @@ const ContactShadow = (() => {
   ]);
 
   // Off for the length of fn(): see WireReach, which reads its drawing back.
-  let suspended = false;
+  // Nor in a dry run (ArtHold), which only asks for the art: a shadow baked
+  // there was the shape of whatever had loaded by then, and kept.
+  let suspended = false, short = false;
   function without(fn) {
     const prev = suspended;
     suspended = true;
     try { return fn(); } finally { suspended = prev; }
   }
 
-  function draw(e, x, y, t) {
-    if (baking || suspended || SKIP.has(e.type)) return;
+  function draw(e, x, y, t, only) {
+    if (baking || suspended || ArtHold.isDry(ctx) || SKIP.has(e.type)) return;
     const ww = (e.width  || 1) * TILE + OVERHANG * 2;
     const wh = (e.height || 1) * TILE + OVERHANG * 2;
     // Baked once, but for the shape it had then: a building turned where it
@@ -1828,12 +2019,16 @@ const ContactShadow = (() => {
     // slides its shell across to the other side of its plot, and went on
     // casting the shadow of where it used to be.)
     const shape = (e.width || 1) + 'x' + (e.height || 1) + 'r' + (e._rotation || 0);
-    let rec = cache.get(e);
-    if (rec === undefined || rec.shape !== shape) {
+    const cpu = typeof ctxIsCpu === 'function' && ctxIsCpu(ctx);
+    const store = cpu ? cacheCpu : cache;
+    let rec = store.get(e);
+    if (rec === undefined || rec.shape !== shape || (rec.again && performance.now() >= rec.again)) {
       rec = { shape, pad: bake(e, x, y, t, Math.ceil(ww * SCALE), Math.ceil(wh * SCALE),
-                               x - OVERHANG, y - OVERHANG) };
-      cache.set(e, rec);
+                               x - OVERHANG, y - OVERHANG, cpu), again: 0 };
+      if (short) rec.again = performance.now() + RETRY_MS;
+      store.set(e, rec);
     }
+    if (only) return;
     const pad = rec.pad;
     if (!pad) return;
     // Softened at night: a black pool over already-dark ground just reads
@@ -1855,7 +2050,7 @@ const ContactShadow = (() => {
   function busy() { return baking || suspended; }
 
   return {
-    draw, without, busy, clear() { scratch = null; scratchCx = null; },
+    draw, without, busy, clear() { scr[0] = scr[1] = scrCx[0] = scrCx[1] = scratch = null; },
     // How far (world px) the shadow paints past the picture it is cast by,
     // right and down: the drop and the blur (two deviations: past that it
     // is under the read-back's alpha floor). For BuildingSpriteCache's
@@ -1921,16 +2116,36 @@ const ArtHold = (() => {
   const MAX_MS = 4000;
   let scratch = null;
   const kindOf = (e) => e.type + '|' + (e.commercialSubtype || '') + '|' + (e.businessName || '') + '|' + (e._rotation || 0) + (e._ghost ? 'g' : '');
-  function dry(draw) {
-    if (!scratch) { const c = document.createElement('canvas'); c.width = c.height = 1; scratch = c.getContext('2d'); }
+  // (bad: an object whose `v` is set when the draw threw)
+  function dry(draw, bad) {
+    if (!scratch) { const c = document.createElement('canvas'); c.width = c.height = 1; scratch = c.getContext('2d'); if (typeof ArtMips !== 'undefined') ArtMips.dry = scratch; }
     const main = ctx;
     scratch.setTransform(1, 0, 0, 1, 0, 0); scratch.globalAlpha = 1;
     ctx = scratch;
     // Every layer ('all'): a layer drawn only in one phase (the trees over
     // a plant, 'over') still has its sprites asked for.
     try { return ArtLoad.collect(() => { scratch.save(); try { SplitPhase.run('all', draw); } finally { scratch.restore(); } }); }
-    catch (_e) { return []; }
+    catch (_e) { if (bad) bad.v = true; return []; }
     finally { ctx = main; }
+  }
+  // A dry run before the building comes on screen (first_sight.js): 'ok' once
+  // every picture its kind uses is in, and the kind passes from then on;
+  // 'wait' while they are coming (the dry run asked for them); 'skip' when it
+  // can't be told off the frame (not on the grid, or its draw threw there).
+  // It doesn't hold the building back: that only starts on screen (pass).
+  const pre = new WeakMap();
+  function ahead(e, draw) {
+    if (typeof ArtLoad === 'undefined' || (typeof _imageFillsOff !== 'undefined' && _imageFillsOff)) return 'skip';
+    if (!(typeof GridManager !== 'undefined' && GridManager.getEntity(e.col, e.row) === e)) return 'skip';
+    const k = kindOf(e);
+    if (kindsOk.has(k)) { ok.add(e); return 'ok'; }
+    const had = pre.get(e);
+    if (had && had.some(im => im._artLoading)) return 'wait';
+    const bad = { v: false }, ims = dry(draw, bad);
+    if (bad.v) { pre.delete(e); return 'skip'; }
+    if (!ims.length) { ok.add(e); kindsOk.add(k); pre.delete(e); return 'ok'; }
+    pre.set(e, ims);
+    return 'wait';
   }
   // Draw e now? (false: hold it back this frame)
   function pass(e, draw) {
@@ -1951,7 +2166,9 @@ const ArtHold = (() => {
     wait.set(e, { ims, t0: w ? w.t0 : now });
     return false;
   }
-  return { isOk: (e) => ok.has(e), pass, dry };
+  return { isOk: (e) => ok.has(e), kindOk: (e) => kindsOk.has(kindOf(e)), kindOf, pass, ahead, dry, isDry: (c) => c === scratch && c !== null,
+           // ahead() said 'wait' and its pictures are still coming
+           coming: (e) => { const had = pre.get(e); return !!had && had.some(im => im._artLoading); } };
 })();
 
 /* ── Loading the unlocked buildings' sprites in the background ──────────
@@ -2332,6 +2549,7 @@ function _renderEntitySprite(e, x, y, t) {
   }
 }
 
+const _groundParts = { place: '', base: '', art: '', look: '' };   // the ground's version, in parts
 RenderSystem.render = function (t, inputState) {
   if (typeof _armPipesOverBelts === 'function') _armPipesOverBelts();
       _wireHighlightNetId = inputState.hoverNetworkId;
@@ -2425,7 +2643,9 @@ RenderSystem.render = function (t, inputState) {
       ctx.fillRect(0, 0, W, H);
 
       // 2. Apply camera transform — all world drawing goes between here and resetTransform
+      Camera.frame(performance.now());
       Camera.applyTransform(ctx);
+      SpriteSheet.screen(ctx, Camera.zoom * _rs);
 
       // 2a. The country past the city limits (world_backdrop.js) — under
       // the clouds, and outside the map so the ground layer never covers it.
@@ -2505,8 +2725,23 @@ RenderSystem.render = function (t, inputState) {
         // ever compared with !==, so a composite key is fine.
         // ...and the season: the canopies painted into zone ground turn,
         // drop and regrow in a handful of steps (Seasons.foliageStep).
-        const _zoneVer = ZoneSystem.getVersion() + ':' + GeoField.version() + ':' + DepositGround.version() + ':' + IslandGround.version() + ':' + LandCover.version() + ':' + GroundTextures.grassDetailLoaded + ':' + GroundTextures.landDetailLoaded + ':' + GroundTextures.zoneTexLoaded + ':' + GroundPlants.ready() + ':' + TerrainSystem.version() + (TerrainSystem.active() ? 'a' : 'x') + ':' + Seasons.foliageStep() + ':' + (typeof GroundCover !== 'undefined' ? GroundCover.ready() : 0);
+        // In four parts, for what each of them means to ground already painted
+        // (GroundTiles.begin): what is where, the textures all of it uses,
+        // pictures some of it uses, still arriving, and the season's step.
+        const _gp = _groundParts, _pieces = typeof ZoneSetPieces !== 'undefined';
+        _gp.place = ZoneSystem.getVersion() + ':' + GeoField.version() + ':' + DepositGround.places() + ':' + IslandGround.version() + ':' + LandCover.places() + ':' + TerrainSystem.version() + (TerrainSystem.active() ? 'a' : 'x') + ':' + (_pieces ? ZoneSetPieces.rev() : 0);
+        _gp.base = GroundTextures.grassDetailLoaded + ':' + GroundTextures.landDetailLoaded + ':' + GroundTextures.zoneTexLoaded + ':' + (typeof GroundCover !== 'undefined' ? GroundCover.ready() : 0);
+        _gp.art = PhotoGround.version() + ':' + LandCover.version() + ':' + GroundPlants.ready() + ':' + (_pieces ? ZoneSetPieces.ready() : 0) + ':' + BldWater.ready();
+        _gp.look = Seasons.foliageStep() + ':' + FrostSystem.skinStep() + ':' + (_pieces ? ZoneSetPieces.iceStep() : 0);
+        const _zoneVer = _gp.place + '|' + _gp.base + '|' + _gp.art + '|' + _gp.look;
         const _zoom = Camera.zoom;
+        // A pan at a settled zoom is drawn straight from the ground tiles
+        // (bgDirect, render_core.js); anything else goes by the bitmap, first
+        // brought up to date with where the camera has got to.
+        const _bgNow = performance.now();
+        const _directOk = bgDirect(_zoom, W, H, _bgNow);
+        if (!_directOk) bgSync();
+        if (typeof GroundTiles !== 'undefined') GroundTiles.begin(_zoneVer, _gp, _bgNow);
 
         const ZOOM_SETTLE_MS = 160;
         // How far (as a zoom ratio, ~1.2x) a still-moving zoom may get from
@@ -2519,12 +2754,15 @@ RenderSystem.render = function (t, inputState) {
         // old ground no longer covering the screen: paint the view's ground
         // now rather than over the next second (RenderCut, bgCutTo).
         if (RenderCut.check(Camera.x, Camera.y, _zoom, W, H) && _bgValid) bgCutTo(_zoom, _dark, _zoneVer, W, H);
-        else if (_bgValid && _zoomSettled && _zoom !== _bgZoom) {
+        else if (_bgValid && _zoomSettled && _zoom !== _bgZoom && !(typeof GroundTiles !== 'undefined' && GroundTiles.bg)) {   // (the painters have it in as soon, without the wait)
           const _sc = _zoom / _bgZoom;
           const _gx = (_bgWorldLeft - Camera.x) * _zoom, _gy = (_bgWorldTop - Camera.y) * _zoom;
           if (_gx > 0 || _gy > 0 || _gx + bgCache.width * _sc / _rs < W || _gy + bgCache.height * _sc / _rs < H)
             bgCutTo(_zoom, _dark, _zoneVer, W, H);
         }
+
+        // (Not on a camera cut: that one has just been painted.)
+        const _direct = _directOk && !RenderCut.active;
 
         // Does the cached bitmap's own baked-in zoom still match live zoom?
         // If not, we're mid zoom-gesture — the panning offset math below
@@ -2566,7 +2804,13 @@ RenderSystem.render = function (t, inputState) {
         // pop-out). What a cancelled job was for is re-requested below on
         // the next check.
         let _didScroll = false;
-        if (_bgValid && _zoom === _bgZoom) {
+        if (_direct) {
+          _bgBehind = true; _bgJob = null;
+          const _gt0 = performance.now();
+          GroundTiles.view(_zoom, _bgDark, DW, DH, BG_PENDING_BUDGET_MS, _dark);
+          if (_dark !== _bgDark && GroundTiles.covers(_zoom, _dark, DW, DH, true)) bgDirectDark(_dark);
+          PerfMonitor.record('BG strip paint', performance.now() - _gt0);
+        } else if (_bgValid && _zoom === _bgZoom) {
           const _driftX = Math.abs((_bgWorldLeft - Camera.x) * _zoom + BG_MARGIN);
           const _driftY = Math.abs((_bgWorldTop  - Camera.y) * _zoom + BG_MARGIN);
           if (Math.max(_driftX, _driftY) > BG_SCROLL_DRIFT_PX) {
@@ -2579,20 +2823,23 @@ RenderSystem.render = function (t, inputState) {
           // First frame / after resize — nothing valid to display, so pay
           // for one synchronous full render (one-off, not a gameplay hitch).
           const _bgT0 = performance.now();
+          _bgBehind = false;
           _bgJob = null;
           bgPendingClear();
-          _bgWorldLeft = Camera.x - BG_MARGIN / _zoom;
-          _bgWorldTop  = Camera.y - BG_MARGIN / _zoom;
+          _bgWorldLeft = _bgSnap(Camera.x - BG_MARGIN / _zoom, _zoom);
+          _bgWorldTop  = _bgSnap(Camera.y - BG_MARGIN / _zoom, _zoom);
           bgCtx.setTransform(1, 0, 0, 1, 0, 0);
           bgCtx.clearRect(0, 0, bgCache.width, bgCache.height);
-          _bgBandDraw(bgCtx, _bgWorldLeft, _bgWorldTop, _zoom, _dark,
+          _bgPaint(bgCtx, _bgWorldLeft, _bgWorldTop, _zoom, _dark,
             _bgWorldLeft, _bgWorldTop,
             _bgWorldLeft + bgCache.width / (_zoom * _rs),
-            _bgWorldTop  + bgCache.height / (_zoom * _rs));
+            _bgWorldTop  + bgCache.height / (_zoom * _rs), Infinity);
           _bgZoom = _zoom; _bgDark = _dark; _bgZoneVer = _zoneVer; _bgW = W; _bgH = H;
           _bgValid = true;
           bgMemCapture();
           PerfMonitor.record('BG cache redraw', performance.now() - _bgT0);
+        } else if (_direct) {
+          // Nothing to rebuild: GroundTiles.view has seen to the screen.
         } else if (_stretchGap) {
           // Overflow case — see note above. Used to pay for one immediate
           // *synchronous* full redraw here (uncapped — the rest of this
@@ -2678,8 +2925,8 @@ RenderSystem.render = function (t, inputState) {
         // screen has reached are painted at once, which mid-zoom includes
         // the ones a zoom out has brought on screen. (It used to paint every
         // one of them in the first frame of any zoom.)
-        bgPendingStep(BG_PENDING_BUDGET_MS);
-        bgMemTick();
+        if (!_direct) { bgPendingStep(BG_PENDING_BUDGET_MS); bgMemTick(); }
+        if (typeof GroundTiles !== 'undefined') GroundTiles.feed();
 
         ctx.save();
         Camera.resetTransform(ctx);
@@ -2699,7 +2946,8 @@ RenderSystem.render = function (t, inputState) {
           _mixF = _span ? (_liveDark - _bgFadeFromDark) / _span : 1;
           const _fs = _zoom / _bgFadeZoom;
           const _fx = (_bgFadeLeft - Camera.x) * _zoom * _rs, _fy = (_bgFadeTop - Camera.y) * _zoom * _rs;
-          const _covers = _fx <= 0 && _fy <= 0 &&
+          const _covers = _direct ? _bgFadeZoom === _zoom && GroundTiles.covers(_zoom, _bgFadeFromDark, DW, DH)
+                        : _fx <= 0 && _fy <= 0 && !(_bgFadeHoles && _bgNow - _bgMovedAt < BG_DIRECT_MS) &&
                           _fx + bgFade.width * _fs >= DW && _fy + bgFade.height * _fs >= DH;
           if (_mixF >= 1 || !_covers) {
             _bgFadeActive = false; _bgFadeRelease(); _mixF = -1;
@@ -2715,7 +2963,8 @@ RenderSystem.render = function (t, inputState) {
           g.clearRect(0, 0, DW, DH);
           g.globalCompositeOperation = 'lighter';
           g.globalAlpha = 1 - _mixF;
-          {
+          if (_direct) GroundTiles.draw(g, _zoom, _bgFadeFromDark, DW, DH);
+          else {
             const _fs = _zoom / _bgFadeZoom;
             g.drawImage(bgFade, 0, 0, bgFade.width, bgFade.height,
                         Math.round((_bgFadeLeft - Camera.x) * _zoom * _rs),
@@ -2723,7 +2972,8 @@ RenderSystem.render = function (t, inputState) {
                         Math.round(bgFade.width * _fs), Math.round(bgFade.height * _fs));
           }
           g.globalAlpha = _mixF;
-          g.drawImage(bgCache,
+          if (_direct) GroundTiles.draw(g, _zoom, _bgDark, DW, DH);
+          else g.drawImage(bgCache,
                       Math.round((_bgWorldLeft - Camera.x) * _zoom * _rs),
                       Math.round((_bgWorldTop  - Camera.y) * _zoom * _rs));
           g.globalCompositeOperation = 'source-over';
@@ -2731,6 +2981,9 @@ RenderSystem.render = function (t, inputState) {
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.drawImage(bgMix, 0, 0);
           PerfMonitor.record('BG keyframe blend', 1);
+        } else if (_direct) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          GroundTiles.draw(ctx, _zoom, _bgDark, DW, DH);
         } else if (_zoom === _bgZoom) {
           const _blitX = Math.round((_bgWorldLeft - Camera.x) * _zoom * _rs);
           const _blitY = Math.round((_bgWorldTop  - Camera.y) * _zoom * _rs);
@@ -2759,6 +3012,10 @@ RenderSystem.render = function (t, inputState) {
           if (_stretchGap) {
             bgMemFillGap(ctx, _zoom, _rs, DW, DH, _destX, _destY,
                          _destX + bgCache.width * _scale, _destY + bgCache.height * _scale);
+            // ...and, over that, with the ground tiles round the bitmap.
+            if (typeof GroundTiles !== 'undefined')
+              GroundTiles.fillGap(ctx, _bgZoom, _bgDark, _zoom, _rs, DW, DH, _destX, _destY,
+                                  _destX + bgCache.width * _scale, _destY + bgCache.height * _scale);
           }
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.drawImage(bgCache, 0, 0, bgCache.width, bgCache.height, _destX, _destY, _destW, _destH);
@@ -2931,6 +3188,7 @@ RenderSystem.render = function (t, inputState) {
       const _markOutages = typeof OutageWatch !== 'undefined' && OutageWatch.anyFlagged();
       let _eligibleSeen = 0, _liveBuildingMs = 0;
       _outageMarked.length = 0;
+      if (typeof ArtMips !== 'undefined') ArtMips.frame(performance.now());
       BuildingSpriteCache.beginFrame(_worldM);
       if (typeof EventsBehind !== 'undefined') EventsBehind.begin({ sprites: _useSprites, t, now: _frameNow, lv: _gfxLv, m: _worldM, W: DW, H: DH });
       // Poles, pylons, protectors, substations and solar arrays from
@@ -3163,7 +3421,7 @@ RenderSystem.render = function (t, inputState) {
 
       // 5c2. Snow on roofs and lawns (weather_state.js): over the buildings,
       // under the smog, the weather and the night.
-      BuildingSnow.render(ctx, cStart, cEnd, rStart, rEnd);
+      BuildingSnow.render(ctx, cStart, cEnd, rStart, rEnd);   // (the mobile keeps its own BuildingSnow, which takes the view)
       // 5c2b. A calendar event's bunting over the buildings taking part (seasonal_event_fx.js).
       if (typeof SeasonalEventFx !== 'undefined') {
         SeasonalEventFx.renderDay(ctx, t, cStart, cEnd, rStart, rEnd);

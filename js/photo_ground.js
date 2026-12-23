@@ -22,40 +22,84 @@ const PhotoGround = (() => {
 
   // Load an image, retrying if it fails: on a patchy phone connection one
   // dropped download left that deposit on its plain painted stand-in for the
-  // rest of the session. Tries again after 2, 4, 8 ... s (8 tries in all).
-  function _load(im, src, onload) {
+  // rest of the session. Tries again after 2, 4, 8 ... s (8 tries in all);
+  // onfail once they have all failed.
+  function _load(im, src, onload, onfail) {
     let tries = 0;
     im.onload = onload;
     im.onerror = () => {
-      if (++tries >= 8) return;
+      if (++tries >= 8) { if (onfail) onfail(); return; }
       setTimeout(() => { im.src = src + (src.includes('?') ? '&' : '?') + 'r=' + tries; }, 1000 * 2 ** tries);
     };
     im.src = src;
   }
 
+  // Work done in the bake workers (bake_workers.js) where there are any.
+  // texLevels: a texture whole and at 1/2 ... 1/32, on the graphics card. A
+  // fill from the picture itself has the browser make the size it needs on
+  // the page, for every canvas anew: 25-30 ms, and a deposit's patch has two
+  // (Pierce City's 24 deposits: 40-250 ms each as they came on screen).
+  // filterPic: a sprite with a CSS filter, as a PNG (filtered()).
+  const _B = typeof BakeWorkers !== 'undefined' ? BakeWorkers : null;
+  if (_B) {
+    _B.add('texLevels', `async ({ url, n }) => { try {
+      const r = await fetch(url); if (!r.ok) return [null];
+      const full = await createImageBitmap(await r.blob()), out = [onCard(await createImageBitmap(full))];
+      for (let L = 1; L < n; L++) out.push(onCard(await createImageBitmap(full, { resizeWidth: full.width >> L, resizeHeight: full.height >> L, resizeQuality: 'medium' })));
+      full.close(); return [out, out];
+    } catch (e) { return [null]; } }`);
+    _B.add('filterPic', `async ({ url, filter }) => { try {
+      const r = await fetch(url); if (!r.ok) return [null];
+      const b = await createImageBitmap(await r.blob()), c = new OffscreenCanvas(b.width, b.height), g = c.getContext('2d');
+      g.filter = filter; g.drawImage(b, 0, 0); b.close();
+      return [await c.convertToBlob({ type: 'image/png' })];
+    } catch (e) { return [null]; } }`);
+  }
+  // Has a worker do it, or `else_` where none can.
+  function _work(name, msg, done, else_) {
+    if (_B && _B.ready() && _B.ask(name, msg, null, a => { if (a) done(a); else else_(); })) return;
+    if (_B && _B.coming()) setTimeout(() => _work(name, msg, done, else_), 30); else else_();
+  }
+  // What a picture still being made is waited for with (ArtLoad).
+  const _token = () => ({ _artLoading: true });
+  function _short(tok) { GroundArt.missing++; if (typeof ArtLoad !== 'undefined') ArtLoad.note([tok]); }
+  function _isIn(tok) { tok._artLoading = false; if (typeof ArtLoad !== 'undefined') ArtLoad.bump(!!tok._artNeeded); }
+
   function img(name) {
     let im = _imgs.get(name);
     if (!im) {
       im = new Image();
-      _load(im, `img/${name}.jpg`, () => { _loaded++; });
+      const tok = im._tok = _token(), done = l => { im._lv = l || null; im._in = true; _loaded++; _isIn(tok); };
+      im._in = false;
+      _load(im, `img/${name}.jpg`, () => _work('texLevels', { url: im.currentSrc || im.src, n: 6 }, done, done), () => { tok._artLoading = false; });
       _imgs.set(name, im);
     }
-    return im.complete && im.naturalWidth ? im : null;
+    if (im._in) return im;
+    _short(im._tok);
+    return null;
   }
   // A repeating pattern of `name` on context `g`, `span` world px across
   // one repeat, anchored to the world origin. Kept per context, so a sprite
   // drawn every frame doesn't make a new one each time.
+  // Its picture is the smallest copy no smaller than it is drawn, which is
+  // the one the browser would have made.
   const _pats = new WeakMap();
   function pattern(g, name, span) {
     const im = img(name);
     if (!im) return null;
+    let src = im, L = 0;
+    if (im._lv && !(typeof ctxIsCpu === 'function' && ctxIsCpu(g))) {
+      const t = g.getTransform(), k = Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) * span / TEX;
+      while (L < im._lv.length - 1 && k <= 0.5 / (1 << L)) L++;
+      src = im._lv[L];
+    }
     let m = _pats.get(g);
     if (!m) { m = new Map(); _pats.set(g, m); }
-    const key = name + '@' + span;
+    const key = name + '@' + span + '@' + L;
     let p = m.get(key);
     if (!p) {
-      p = g.createPattern(im, 'repeat');
-      p.setTransform(new DOMMatrix().scale(span / TEX));
+      p = g.createPattern(src, 'repeat');
+      p.setTransform(new DOMMatrix().scale(span / src.width));
       m.set(key, p);
     }
     return p;
@@ -73,7 +117,9 @@ const PhotoGround = (() => {
       _sets.set(prefix, set);
     }
     const im = set[Math.min(set.length - 1, Math.floor(u * set.length))];
-    return im.complete && im.naturalWidth ? im : null;
+    if (im.complete && im.naturalWidth) return im;
+    GroundArt.missing++;
+    return null;
   }
 
   const _patches = new Map();
@@ -81,7 +127,7 @@ const PhotoGround = (() => {
   //         innerFrom, innerTo (fractions of R where the inner texture is
   //         full / gone), shade (0..1 darkening at the middle), edge (blur
   //         as a fraction of R), tone (rgba laid over all, optional) }
-  // Returns { cv, x, y, size } in world px, or null until textures load.
+  // Returns { cv, g, x, y, size } in world px, or null until textures load.
   function patch(spec) {
     let p = _patches.get(spec.key);
     if (p) return p;
@@ -89,18 +135,17 @@ const PhotoGround = (() => {
     if (!rimP || !innerP) return null;
     const size = spec.R * 2.5, x = spec.cx - size / 2, y = spec.cy - size / 2;
     const px = Math.max(16, Math.min(MAX_PX, Math.ceil(size * RES)));
-    const mk = () => { const c = document.createElement('canvas'); c.width = c.height = px; return c; };
     const toWorld = g => { g.scale(px / size, px / size); g.translate(-x, -y); };
 
     // 1. The rim texture over everything.
-    const cv = mk(), g = cv.getContext('2d');
+    const { cv, g } = CanvasPool.get(px, px);
     toWorld(g);
     g.fillStyle = pattern(g, spec.rim, spec.span);
     g.fillRect(x, y, size, size);
 
     // 2. The inner texture, faded out toward the rim.
     if (spec.inner && spec.inner !== spec.rim) {
-      const ic = mk(), ig = ic.getContext('2d');
+      const { cv: ic, g: ig } = CanvasPool.get(px, px);
       toWorld(ig);
       ig.fillStyle = pattern(ig, spec.inner, spec.span);
       ig.fillRect(x, y, size, size);
@@ -111,6 +156,7 @@ const PhotoGround = (() => {
       ig.fillRect(x, y, size, size);
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.drawImage(ic, 0, 0);
+      CanvasPool.put(ic, ig);
       toWorld(g);
     }
 
@@ -125,14 +171,16 @@ const PhotoGround = (() => {
     // 4. Cut to the ragged outline, faded out over a wide band
     // (featherMask), so the ground thins into the grass rather than ending
     // on a line. No blur filter: canvas filters cost seconds on some phones.
-    const mc = featherMask(spec.outline, x, y, size, spec.R, spec.R * Math.min(spec.edge, 0.06));
+    // (Drawn by the processor: scaled up this far, a pixel smoothed a little
+    // differently shows, and the ground's painter threads have no card.)
+    const mc = featherMask(spec.outline, x, y, size, spec.R, spec.R * Math.min(spec.edge, 0.06), true);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'destination-in';
     g.imageSmoothingEnabled = true;
     blit(g, mc, 0, 0, px, px);
     g.globalCompositeOperation = 'source-over';
 
-    p = { cv, x, y, size, mask: mc };   // mask: fades what a bake lays over the photo the same way
+    p = { cv, g, x, y, size, mask: mc };   // mask: fades what a bake lays over the photo the same way
     _patches.set(spec.key, p);
     return p;
   }
@@ -157,10 +205,10 @@ const PhotoGround = (() => {
   // pixel per `soft` world px (as softMask). Ragged outlines reach 1.18x,
   // so FEATHER_OUT keeps inside a patch's 2.5R square.
   const FEATHER_IN = 0.78, FEATHER_OUT = 1.04, FEATHER_N = 10;
-  function featherMask(outline, x, y, size, R, soft) {
+  function featherMask(outline, x, y, size, R, soft, cpu) {
     const px = Math.max(8, Math.min(256, Math.ceil(size / Math.max(1, soft))));
     const c = document.createElement('canvas'); c.width = c.height = px + 2;   // + the clear border, see blit
-    const g = c.getContext('2d');
+    const g = c.getContext('2d', cpu ? { willReadFrequently: true } : undefined);
     g.translate(1, 1); g.scale(px / size, px / size); g.translate(-x, -y);
     g.globalCompositeOperation = 'lighter';
     g.fillStyle = `rgba(0,0,0,${1 / FEATHER_N})`;
@@ -172,10 +220,10 @@ const PhotoGround = (() => {
   // world px) so that scaling it up blurs its edge by about that much.
   // Used instead of ctx.filter blur, which some phones run on the CPU over
   // a whole canvas-sized layer per draw: seconds, every ground re-bake.
-  function softMask(path, x, y, size, soft) {
+  function softMask(path, x, y, size, soft, cpu) {
     const px = Math.max(8, Math.min(256, Math.ceil(size / Math.max(1, soft))));
     const c = document.createElement('canvas'); c.width = c.height = px + 2;   // + the clear border, see blit
-    const g = c.getContext('2d');
+    const g = c.getContext('2d', cpu ? { willReadFrequently: true } : undefined);
     g.translate(1, 1); g.scale(px / size, px / size); g.translate(-x, -y);
     g.fillStyle = '#000';
     g.fill(path);
@@ -220,36 +268,54 @@ const PhotoGround = (() => {
   // ~120 µs against ~12 µs a rock). Until it has decoded the plain sprite
   // is returned, and its arrival bumps version() so the ground re-bakes.
   // Browsers without canvas filters get the plain sprite.
+  // Made in a worker: turning one into a PNG on the page took it 15-30 ms.
   const _filtered = new WeakMap();
   function filtered(im, filter) {
     if (!im || !filter) return im;
     let m = _filtered.get(im);
     if (!m) { m = new Map(); _filtered.set(im, m); }
-    let out = m.get(filter);
-    if (!out) {
-      const c = document.createElement('canvas');
-      c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height;
-      const g = c.getContext('2d');
-      g.filter = filter;
-      g.drawImage(im, 0, 0);
-      try {
-        out = new Image();
-        out.onload = () => { _spritesLoaded++; };
-        out.src = c.toDataURL();
-      } catch (_e) {
-        // The game opened straight from its folder (file://): every image is
-        // "cross-origin" there, so the canvas can't be exported. Use the
-        // canvas itself — slower to draw, but it works (an uncaught throw
-        // here, mid-render, blacked out the whole world).
-        out = c; out._ready = true;
-      }
-      m.set(filter, out);
+    let q = m.get(filter);
+    if (!q) {
+      m.set(filter, q = { im: null, tok: _token() });
+      const got = p => { q.im = p; _spritesLoaded++; _isIn(q.tok); };
+      const page = () => {
+        const c = document.createElement('canvas');
+        c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height;
+        const g = c.getContext('2d');
+        g.filter = filter;
+        g.drawImage(im, 0, 0);
+        try {
+          const out = new Image();
+          out.onload = () => got(out);
+          out.src = c.toDataURL();
+        } catch (_e) {
+          // The game opened straight from its folder (file://): every image is
+          // "cross-origin" there, so the canvas can't be exported. Use the
+          // canvas itself — slower to draw, but it works (an uncaught throw
+          // here, mid-render, blacked out the whole world).
+          got(c);
+        }
+      };
+      if (!im.src) page();
+      else _work('filterPic', { url: im.currentSrc || im.src, filter }, blob => {
+        const out = new Image(), url = URL.createObjectURL(blob);
+        out.onload = () => { URL.revokeObjectURL(url); got(out); };
+        out.onerror = () => { URL.revokeObjectURL(url); page(); };
+        out.src = url;
+      }, page);
     }
-    return out._ready || (out.complete && out.naturalWidth) ? out : im;
+    if (q.im) return q.im;
+    _short(q.tok);
+    return im;
   }
 
-  // Drop a patch once its owner has baked it into something of its own.
-  function forget(key) { _patches.delete(key); }
+  // Drop a patch once its owner has baked it into something of its own
+  // (kept: its canvas is that something).
+  function forget(key, kept) {
+    const p = _patches.get(key);
+    if (p && !kept) CanvasPool.put(p.cv, p.g);
+    _patches.delete(key);
+  }
 
   return {
     img, pattern, patch, sprite, hole, soft, blit, filtered, forget,

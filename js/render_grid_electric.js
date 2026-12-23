@@ -919,8 +919,17 @@ function renderWirePass(cStart, cEnd, rStart, rEnd, t) {
 // stand under one: they go into a small offscreen mask, the cable round them
 // into another, which keeps only the people's pixels and is laid on the map.
 // Buildings, and the ground beside the people, are untouched.
+//
+// Laying down a canvas that was only just painted is dear (it is handed over
+// first, ~0.4 ms), and this used to do two for every row of people with the
+// cables of the row's whole width in them: 2-3 ms of every frame zoomed out.
+// So all of a frame's patches are made in one go, side by side on the same
+// two canvases, each with the cable round its own people only (prepare),
+// and a row lays down its own out of that (after).
 const WireOverFigures = (() => {
   let mask = null, mg = null, layer = null, lg = null;
+  const patches = [], NEAR = 2 * 40;           // people of one row this close (world px) share a patch
+  let next = 0;                                // the first patch not laid down yet
   const _rect = { x0: 0, y0: 0, x1: 0, y1: 0 };
   // A generous box round a figure, in world px: (x, y) are its feet.
   function _box(r) {
@@ -936,57 +945,80 @@ const WireOverFigures = (() => {
       }
     return false;
   }
-  // list[i0..i1): figure records (ZoneLife's held list); drawOne(g, base, i)
-  // draws figure i onto g with the given world->device transform.
-  function after(main, base, list, i0, i1, drawOne, t) {
+  // list: the frame's figure records, by row (ZoneLife's held list);
+  // drawOne(g, base, i) draws figure i onto g with the given world->device
+  // transform. Before the first of them is drawn.
+  function prepare(main, base, list, drawOne, t) {
+    patches.length = 0; next = 0;
     if (Camera.zoom <= 0.35) return;                       // too small to tell
-    let ux0 = Infinity, uy0 = Infinity, ux1 = -Infinity, uy1 = -Infinity, any = null;
-    for (let i = i0; i < i1; i++) {
+    for (let i = 0, row = NaN, r0 = 0; i < list.length; i++) {
+      if (list[i].row !== row) { row = list[i].row; r0 = patches.length; }
       const b = _box(list[i]);
       if (!_wireUnder(b)) continue;
-      (any || (any = [])).push(i);
-      if (b.x0 < ux0) ux0 = b.x0; if (b.y0 < uy0) uy0 = b.y0;
-      if (b.x1 > ux1) ux1 = b.x1; if (b.y1 > uy1) uy1 = b.y1;
+      let p = null;
+      for (let k = r0; k < patches.length && !p; k++) if (b.x0 < patches[k].x1 + NEAR && b.x1 > patches[k].x0 - NEAR) p = patches[k];
+      if (!p) { patches.push({ first: i, who: [i], x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, dx: 0, dy: 0, w: 0, h: 0, ax: 0, ay: 0 }); continue; }
+      p.who.push(i);
+      if (b.x0 < p.x0) p.x0 = b.x0; if (b.y0 < p.y0) p.y0 = b.y0;
+      if (b.x1 > p.x1) p.x1 = b.x1; if (b.y1 > p.y1) p.y1 = b.y1;
     }
-    if (!any) return;
-    // The union in device pixels, clipped to the canvas.
-    const p0 = base.transformPoint(new DOMPoint(ux0, uy0)), p1 = base.transformPoint(new DOMPoint(ux1, uy1));
+    // Each in device pixels, clipped to the canvas, and its place on ours.
     const cw = main.canvas.width, ch = main.canvas.height;
-    const dx0 = Math.max(0, Math.floor(Math.min(p0.x, p1.x))), dy0 = Math.max(0, Math.floor(Math.min(p0.y, p1.y)));
-    const dx1 = Math.min(cw, Math.ceil(Math.max(p0.x, p1.x))), dy1 = Math.min(ch, Math.ceil(Math.max(p0.y, p1.y)));
-    const w = dx1 - dx0, h = dy1 - dy0;
-    if (w <= 0 || h <= 0) return;
-    if (!mask) { mask = document.createElement('canvas'); mg = mask.getContext('2d'); layer = document.createElement('canvas'); lg = layer.getContext('2d'); }
-    if (mask.width < w || mask.height < h) {               // grows, never shrinks
-      mask.width = layer.width = Math.max(mask.width, w);
-      mask.height = layer.height = Math.max(mask.height, h);
+    let n = 0, ax = 0, ay = 0, tall = 0;
+    for (const p of patches) {
+      const p0 = base.transformPoint(new DOMPoint(p.x0, p.y0)), p1 = base.transformPoint(new DOMPoint(p.x1, p.y1));
+      p.dx = Math.max(0, Math.floor(Math.min(p0.x, p1.x))); p.dy = Math.max(0, Math.floor(Math.min(p0.y, p1.y)));
+      p.w = Math.min(cw, Math.ceil(Math.max(p0.x, p1.x))) - p.dx; p.h = Math.min(ch, Math.ceil(Math.max(p0.y, p1.y))) - p.dy;
+      if (p.w <= 0 || p.h <= 0) continue;
+      if (ax && ax + p.w > cw) { ax = 0; ay += tall + 1; tall = 0; }
+      p.ax = ax; p.ay = ay; ax += p.w + 1; tall = Math.max(tall, p.h);
+      patches[n++] = p;
     }
-    const sb = new DOMMatrix().translate(-dx0, -dy0).multiply(base);
-    // 1. The people standing under cable: the mask.
-    mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1; mg.globalCompositeOperation = 'source-over';
-    mg.clearRect(0, 0, w, h);
-    for (const i of any) { mg.setTransform(sb); drawOne(mg, sb, i); }
-    mg.setTransform(1, 0, 0, 1, 0, 0); mg.globalAlpha = 1;
-    // 2. The cable round them, drawn by the wire pass itself into the layer.
-    lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalAlpha = 1; lg.globalCompositeOperation = 'source-over';
-    lg.clearRect(0, 0, w, h);
-    lg.setTransform(sb);
+    patches.length = n;
+    if (!n) return;
+    const h = ay + tall;
+    if (!mask) { mask = document.createElement('canvas'); mg = mask.getContext('2d'); layer = document.createElement('canvas'); lg = layer.getContext('2d'); }
+    if (mask.width < cw || mask.height < h) {              // grows, never shrinks
+      mask.width = layer.width = Math.max(mask.width, cw);
+      mask.height = layer.height = Math.max(mask.height, h + 32);
+    }
     const saved = ctx;
-    ctx = lg;
     try {
-      _renderWireBlock(Math.floor(ux0 / TILE) - 1, Math.floor(ux1 / TILE) + 2,
-                       Math.floor(uy0 / TILE) - 1, Math.floor(uy1 / TILE) + 2, t, Camera.zoom > 0.5, false, true);
+      for (const g of [mg, lg]) {
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+        g.clearRect(0, 0, cw, h);
+        for (const p of patches) {
+          const sb = new DOMMatrix().translate(p.ax - p.dx, p.ay - p.dy).multiply(base);
+          g.save();
+          g.setTransform(1, 0, 0, 1, 0, 0); g.beginPath(); g.rect(p.ax, p.ay, p.w, p.h); g.clip();
+          if (g === mg) for (const i of p.who) { mg.setTransform(sb.a, sb.b, sb.c, sb.d, sb.e, sb.f); drawOne(mg, sb, i); }   // 1. the people standing under cable: the mask
+          else {                                           // 2. the cable round them, drawn by the wire pass itself into the layer
+            lg.setTransform(sb.a, sb.b, sb.c, sb.d, sb.e, sb.f);
+            ctx = lg;
+            _renderWireBlock(Math.floor(p.x0 / TILE) - 1, Math.floor(p.x1 / TILE) + 2,
+                             Math.floor(p.y0 / TILE) - 1, Math.floor(p.y1 / TILE) + 2, t, Camera.zoom > 0.5, false, true);
+          }
+          g.restore();
+        }
+      }
     } finally { ctx = saved; }
-    // 3. Keep only what lies on the people, and lay it on the map.
+    // 3. Keep only what lies on the people.
     lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalAlpha = 1;
     lg.globalCompositeOperation = 'destination-in';
-    lg.drawImage(mask, 0, 0, w, h, 0, 0, w, h);
+    lg.drawImage(mask, 0, 0, cw, h, 0, 0, cw, h);
     lg.globalCompositeOperation = 'source-over';
+  }
+  // The figures up to list[i1) are drawn: the cable over those of them.
+  function after(main, i1) {
+    if (next >= patches.length || patches[next].first >= i1) return;
     main.save(); main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1; main.globalCompositeOperation = 'source-over';
-    main.drawImage(layer, 0, 0, w, h, dx0, dy0, w, h);
+    for (; next < patches.length && patches[next].first < i1; next++) {
+      const p = patches[next];
+      main.drawImage(layer, p.ax, p.ay, p.w, p.h, p.dx, p.dy, p.w, p.h);
+    }
     main.restore();
   }
-  return { after };
+  return { prepare, after };
 })();
 
 // overlay: redrawing cable over the people walking under it (WireOverFigures):

@@ -1855,7 +1855,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     for (const t of redo) { cache.delete(t); blobs.delete(t); if (!queue.includes(t)) queue.push(t); }
     // Rebuild them in idle time, then repaint every icon already on screen
     idle(function again(deadline) {
-      if (_inEntrance()) { _later(again); return; }
+      if (_inEntrance() || _panning()) { _later(again); return; }
       while (queue.length && deadline.timeRemaining() > 6) { const t = queue.shift(); if (!cache.has(t)) { thumb(t); built++; } _drawn(t); }
       if (queue.length) { idle(again); return; }
       _store().catch(() => {});
@@ -2300,6 +2300,16 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
     return performance.now() - _titleAt < ENTRANCE_QUIET;
   };
   const _later = fn => setTimeout(() => idle(fn), 250);
+  // Nor in a fast pan (up to 6 s of one): a thumbnail decodes whole sprites,
+  // 60-140 ms each, and the frame that lands on is the one that shows most.
+  let _panFrom = 0, _panSeen = -1e9;
+  const _panning = () => {
+    if (typeof Camera === 'undefined' || !Camera.snapped) return false;
+    const t = performance.now();
+    if (t - _panSeen > 1000) _panFrom = t;
+    _panSeen = t;
+    return t - _panFrom < 6000;
+  };
   // Nor while a city is loading (the frames under the load screen are its).
   const _loading = () => typeof LoadScreen !== 'undefined' && !!LoadScreen.isOn && LoadScreen.isOn();
   // A canvas on screen waiting for its icon (the build bar, a category just
@@ -2320,7 +2330,7 @@ RenderSystem.renderIcon = function (iconCanvas, type) {
   let _pumpOn = false;
   const ON_SCREEN_MS = 24;
   const pump = deadline => {
-    if (_inEntrance() || _loading()) { _later(pump); return; }
+    if (_inEntrance() || _loading() || _panning()) { _later(pump); return; }
     // One a pass whatever the time left for an icon on screen still showing
     // its stand-in; the rest only in real idle time, since a build holds the
     // page for 30-300 ms.

@@ -1,3 +1,22 @@
+// Every module is there by now: the ones with getters in them go into the
+// browser's fast mode (fastObject, constants_core.js). The frame and the tick
+// read them thousands of times each.
+for (const o of [
+  typeof Camera !== 'undefined' && Camera, typeof DevMode !== 'undefined' && DevMode, typeof Seasons !== 'undefined' && Seasons,
+  typeof Economy !== 'undefined' && Economy, typeof PowerNetwork !== 'undefined' && PowerNetwork, typeof Progression !== 'undefined' && Progression,
+  typeof GovernmentSystem !== 'undefined' && GovernmentSystem, typeof CityScore !== 'undefined' && CityScore, typeof PowerHistory !== 'undefined' && PowerHistory,
+  typeof InputManager !== 'undefined' && InputManager, typeof GamepadInput !== 'undefined' && GamepadInput, typeof Keybinds !== 'undefined' && Keybinds,
+  typeof Sandbox !== 'undefined' && Sandbox, typeof WorldMapSystem !== 'undefined' && WorldMapSystem,
+  typeof CloudState !== 'undefined' && CloudState, typeof WindState !== 'undefined' && WindState, typeof FrostSystem !== 'undefined' && FrostSystem,
+  typeof HeatSystem !== 'undefined' && HeatSystem, typeof DustSystem !== 'undefined' && DustSystem, typeof FogSystem !== 'undefined' && FogSystem,
+  typeof SmokeSystem !== 'undefined' && SmokeSystem, typeof AuroraSystem !== 'undefined' && AuroraSystem, typeof PuddleSystem !== 'undefined' && PuddleSystem,
+  typeof ArtLoad !== 'undefined' && ArtLoad, typeof ArtMips !== 'undefined' && ArtMips, typeof ArtPreload !== 'undefined' && ArtPreload,
+  typeof AsyncPixels !== 'undefined' && AsyncPixels, typeof GroundTiles !== 'undefined' && GroundTiles, typeof PropertyTrees !== 'undefined' && PropertyTrees,
+  typeof DrawStamp !== 'undefined' && DrawStamp, typeof WinStamp !== 'undefined' && WinStamp, typeof RenderCut !== 'undefined' && RenderCut,
+  typeof WireReach !== 'undefined' && WireReach, typeof OcclusionFade !== 'undefined' && OcclusionFade, typeof HouseArt !== 'undefined' && HouseArt,
+  typeof EntityInfoPanel !== 'undefined' && EntityInfoPanel, typeof InspectionPanel !== 'undefined' && InspectionPanel, typeof WireInspector !== 'undefined' && WireInspector,
+]) fastObject(o);
+
 /* ═══════════════════════════════════════════════════════════════════
    UI BOOTSTRAP
    CSS injection, hotbar init, dev panel wiring, and DOM event bindings

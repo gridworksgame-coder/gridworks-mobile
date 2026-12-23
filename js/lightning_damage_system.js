@@ -274,7 +274,7 @@ const LightningDamageSystem = (() => {
   function countDamaged() {
     let n = 0;
     // Scenery (water, trees, bushes) is never strikeable, so cannot be damaged.
-    for (const e of EntityRegistry.active()) if (e._lightningDamaged) n++;
+    for (const e of Struck.list()) if (e._lightningDamaged) n++;
     return n;
   }
 
@@ -3100,8 +3100,9 @@ const LightningDamageSystem = (() => {
     // on a paused game; only the crew timer is gated on sim time.
     _damaged      = [];
     _burningWires = [];
-    // Scenery can neither burn nor be damaged, so this per-tick pass skips it.
-    for (const e of EntityRegistry.active()) {
+    // Struck (core.js) knows them; a blast below may have taken one off the map.
+    for (const e of Struck.list()) {
+      if (!EntityRegistry.active().has(e)) continue;
       // Burning cable is tracked in its own list — it has its own state,
       // its own much faster spread and its own repair route.
       if (e._wireOnFire) _burningWires.push(e);

@@ -126,6 +126,23 @@ function formatPowerPair(cur, target) {
 // true. Everything else is kept, so setting it false brings it all back.
 const CONVEYOR_SPLITTER_ARCHIVED = true;
 
+// Puts an object in the browser's fast mode for good. A literal with a getter
+// in it, or with more than 128 fields, starts life as a look-up table: every
+// read of it (each `T.WIRE`, each `Camera.zoom`) is a hash look-up the compiler
+// can't see through. Being read as somebody's prototype is what makes V8 lay
+// an object out properly. For objects read by name; one used as a table
+// (EntityDefs[type]) is as well off as it is.
+const fastObject = (() => {
+  let proto = null;
+  function F(o) {
+    if (proto !== null && typeof proto.property) { const r = proto; proto = F.prototype = null; return r; }
+    proto = F.prototype = o;
+    return new F();
+  }
+  for (let i = 0; i <= 10; i++) F(Object.create(null));   // the read above has to be a warm one
+  return (o) => { if (o && typeof o === 'object') F(o); return o; };
+})();
+
 // Entity type IDs
 const T = {
   SOLAR:      'solar',
@@ -304,6 +321,7 @@ const T = {
   SCMILL:           'scmill',           // Superconductor Mill — 12×10, oxide + hydrogen + nitrogen → HTS tape
   COREWORKS:        'coreworks',        // Core Works — 12×10, HTS tape → Field Cores; winds, charges and recharges them in four bays
 };
+fastObject(T);
 
 // ─── Entity type definitions ───────────────────────────────────────
 // Static def data. powerOutput for SOLAR is dynamic (computed per tick

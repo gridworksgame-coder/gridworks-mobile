@@ -239,5 +239,5 @@ const LoadScreen = (() => {
     if (label) show(label, label === MENU_LABEL ? 2 : 0);
   })();
 
-  return { show, hide, done, setStage, reload, painted, isOn };
+  return { show, hide, done, setStage, reload, painted, isOn, get stage() { return stage; } };   // stage 3: the world is in, its first frames settling
 })();

@@ -229,6 +229,31 @@ function _loopApply(ctx, raw, plan) {
   }
   return out;
 }
+// The stretches of a file _loopPlan reads, as [from, to) sample ranges, a
+// little wide: the first 0.3 s and the fade (the lead-in trim and the head),
+// a second round the middle (the trim's reference level), and the last fade,
+// the alignment search and one swell (the tail). Anything else it never
+// looks at, so the worker is sent arrays that are zeros elsewhere: copied,
+// that is a tenth of the file instead of all of it (2026-12-23: 107 ms of
+// copying in a second fast pan over Pierce City, 15 files of up to 20 M
+// samples). Same plan to the bit: perf/pan/loop_check.js.
+function _loopWindows(length, sr, xfade, period) {
+  const xf = Math.round(sr * xfade), pad = 64, mid = Math.floor(length / 2), half = Math.ceil(sr / 2);
+  return [
+    [0, Math.min(length, Math.round(sr * 0.3) + Math.max(1, Math.round(sr * 0.02)) + xf + pad)],
+    [Math.max(0, mid - half - pad), Math.min(length, mid + half + pad)],
+    [Math.max(0, length - xf - Math.round(sr * 0.1) - Math.round(sr * 0.05) - (period > 0 ? Math.ceil(period * sr) : 0) - pad), length],
+  ];
+}
+function _loopChans(raw, xfade, period) {
+  const w = _loopWindows(raw.length, raw.sampleRate, xfade, period), chans = [];
+  for (let ch = 0; ch < raw.numberOfChannels; ch++) {
+    const src = raw.getChannelData(ch), a = new Float32Array(raw.length);
+    for (const [f, t] of w) if (t > f) a.set(src.subarray(f, t), f);
+    chans.push(a);
+  }
+  return chans;
+}
 function seamlessLoopBuffer(ctx, raw, xfade, trimHead = false, align = false, period = 0) {
   const chans = [];
   for (let ch = 0; ch < raw.numberOfChannels; ch++) chans.push(raw.getChannelData(ch));
@@ -240,9 +265,16 @@ function seamlessLoopBuffer(ctx, raw, xfade, trimHead = false, align = false, pe
 // time in an idle slot, but a busy city's frames leave no idle time, so the
 // slot's timeout ran it between two frames anyway: a pan over Pierce City
 // heard ~9 machines for the first time in 10 s, each a dropped frame. Here
-// the page only copies the samples out and back. Same loop to the bit (the
-// worker runs _loopPlan's own source). Falls back to the page on any
-// failure; three timeouts, or a worker error, and it stays on the page.
+// the page only copies out the stretches the plan reads (_loopChans) and the
+// loop back in (_loopApply). Same loop to the bit (the worker runs
+// _loopPlan's own source). Falls back to the page on any failure; three
+// timeouts, or a worker error, and it stays on the page.
+//   (2026-12-23) A load starts every machine bed in the city, and their
+// loops are built one an idle slot (_loopTurn), ~2 a second in Pierce City:
+// a pan in the first ~15 s after a load builds 15-20 a pass. Copying whole
+// files out for this took 65 ms in a first pass and 116 in a second; the
+// stretches alone, 19 and 20. Building each loop's own buffer is the other
+// 45-98 ms a pass: only loop points on the decoded file would save that.
 const LoopWorker = (() => {
   let w = null, ok = null, seq = 0, late = 0;
   const waiting = new Map();
@@ -278,8 +310,7 @@ const LoopWorker = (() => {
   function plan(raw, xfade, trimHead, align, period) {
     if (!_ready()) return Promise.reject(new Error('no loop worker'));
     return new Promise((resolve, reject) => {
-      const id = ++seq, chans = [];
-      for (let ch = 0; ch < raw.numberOfChannels; ch++) chans.push(raw.getChannelData(ch).slice());
+      const id = ++seq, chans = _loopChans(raw, xfade, align ? period : 0);
       const timer = setTimeout(() => {
         if (!waiting.has(id)) return;
         waiting.delete(id); reject(new Error('loop worker timeout'));

@@ -4020,6 +4020,7 @@ const InputManager = (() => {
   // whether `e` turned.
   function rotatePlaced(e, quiet) {
     if (!e) return false;
+    if (typeof PipeFill !== 'undefined') PipeFill.reorient();
     const before = [e._rotation, e._outSideDc, e._outSideDr, e._reservoirSide, e._udgAxis, e._orientation];
     let turned = false;
     // Coal mines with a rail yard (every MK2, and MK1s built since the

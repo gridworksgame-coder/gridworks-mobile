@@ -92,7 +92,7 @@ body { font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiase
    integrated graphics ~4.5ms of the browser GPU process's time per frame,
    time the world's own drawing was short of. A denser tint stands in for the
    blur. The pause menu keeps its blur: the city under it is a still frame. */
-body.gfx-lite { --glass: rgba(15, 20, 30, 0.88); }
+body.gfx-lite { --glass: rgba(15, 20, 30, 0.88); --bar-under: transparent; }
 body.gfx-lite *:not(#pause-menu):not(.pause-box), body.gfx-lite *::before, body.gfx-lite *::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
@@ -142,25 +142,33 @@ body.gfx-lite *:not(#pause-menu):not(.pause-box), body.gfx-lite *::before, body.
 .value.bad  { color: var(--bad)  !important; }
 
 /* Pill tabs (Grid / Weather / Progress / Menu) */
+/* No blur of their own (2026-12-22, performance): they stand on the bar,
+   which is frosted already, so all theirs did was blur the bar's own flat
+   glass. That is --bar-under, laid under each button's colour; the picture
+   is the same. The blurs were done again on every frame anything in the bar
+   moved (the Hyperion button's pulse): 0.6 ms of the graphics process's
+   time each. */
+@property --face { syntax: '<color>'; inherits: false; initial-value: rgba(15, 20, 30, 0.78); }
 .grid-tab, #btn-progress, #btn-menu {
-  background: var(--glass) !important;
+  --face: var(--glass);
+  background: linear-gradient(var(--face), var(--face)) var(--bar-under, rgba(16, 23, 36, 0.78)) !important;
   border: 1px solid var(--ui-border-b) !important;
   color: var(--text) !important;
   border-radius: var(--r-pill) !important;
   padding: 6px 14px !important;
   font-weight: 600 !important;
-  -webkit-backdrop-filter: var(--blur);
-  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   box-shadow: var(--shadow-sm) !important;
-  transition: background 0.15s, border-color 0.15s, color 0.15s !important;
+  transition: --face 0.15s, border-color 0.15s, color 0.15s !important;
 }
 .grid-tab:hover, #btn-progress:hover, #btn-menu:hover {
-  background: rgba(40, 52, 70, 0.85) !important;
+  --face: rgba(40, 52, 70, 0.85);
   color: var(--text-hi) !important;
   border-color: rgba(150, 180, 215, 0.32) !important;
 }
 .grid-tab.active, .grid-tab.open, #btn-progress.active, #btn-progress.open {
-  background: var(--accent-faint) !important;
+  --face: var(--accent-faint);
   border-color: rgba(59, 158, 255, 0.6) !important;
   color: var(--accent-hi) !important;
 }

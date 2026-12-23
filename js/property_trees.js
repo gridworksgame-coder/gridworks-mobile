@@ -14,14 +14,19 @@
    grey-brown mass of twigs rather than see-through.
 
    A recoloured canopy is made once per sprite, canopy and look, and kept.
-   Reading the sprite's pixels throws under file:// (the canvas is tainted);
-   then the trees just stay green. Evergreens (cypresses, firs) and hedges
-   are not in the boxes, so they stay as they are. */
+   It is made in a worker (BakeWorkers), all a building needs in one go: on
+   the page each one had the whole sprite decoded and read back, in the frame
+   the building came on screen. Until they are in, the building waits as it
+   does for a sprite (ArtLoad.note). Where there are no workers they are made
+   on the page. Reading the sprite's pixels throws under file:// (the canvas
+   is tainted); then the trees just stay green. Evergreens (cypresses, firs)
+   and hedges are not in the boxes, so they stay as they are. */
 const PropertyTrees = (() => {
+  // The recolouring itself, on a canopy's pixels. Its text also goes to the
+  // workers: nothing from outside it.
+  const core = () => {
   const AUT = [[214, 158, 40], [205, 104, 30], [170, 42, 30]];   // gold, amber, crimson
   const BLOSSOM = [[246, 190, 210], [250, 246, 240]];             // pink, white
-  const patches = new Map();   // name|box|state|tint -> canvas (or null: can't be read)
-  let failed = false;
 
   // Same test as leaf_mask() in scripts/property_tree_boxes.py.
   function _leaf(r, g, b, a) {
@@ -51,16 +56,9 @@ const PropertyTrees = (() => {
   }
   const _noise =(x, y) => ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 1000 / 1000;
 
-  function _make(im, box, state, tint) {
-    if (failed || typeof document === 'undefined') return null;
-    const [x0, y0, x1, y1] = box, w = x1 - x0, h = y1 - y0;
-    if (w <= 0 || h <= 0) return null;
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(im, x0, y0, w, h, 0, 0, w, h);
-    let id;
-    try { id = g.getImageData(0, 0, w, h); } catch (_e) { failed = true; return null; }
-    const d = id.data, rough = _rough(d, w, h);
+  // d: the w x h pixels at (x0, y0) of the sprite, changed in place
+  return (d, w, h, x0, y0, state, tint) => {
+    const rough = _rough(d, w, h);
     for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
       const r = d[i], gg = d[i + 1], b = d[i + 2];
       if (!rough[y * w + x] || !_leaf(r, gg, b, d[i + 3])) { d[i + 3] = 0; continue; }
@@ -79,13 +77,83 @@ const PropertyTrees = (() => {
       }
       d[i] = Math.min(255, col[0] * f); d[i + 1] = Math.min(255, col[1] * f); d[i + 2] = Math.min(255, col[2] * f);
     }
+  };
+  };
+  let recolour = null;
+  const patches = new Map();   // name|box|state|tint -> bitmap or canvas (or null: can't be read)
+  let failed = false;
+
+  function _make(im, box, state, tint) {
+    if (failed || typeof document === 'undefined') return null;
+    const [x0, y0, x1, y1] = box, w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0) return null;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(im, x0, y0, w, h, 0, 0, w, h);
+    let id;
+    try { id = g.getImageData(0, 0, w, h); } catch (_e) { failed = true; return null; }
+    (recolour || (recolour = core()))(id.data, w, h, x0, y0, state, tint);
     g.putImageData(id, 0, 0);
     return c;
   }
 
-  function _patch(name, im, k, box, state, tint) {
-    const key = name + '|' + k + '|' + state + '|' + tint;
-    if (patches.has(key)) return patches.get(key);
+  // ── In the worker ──────────────────────────────────────────────────
+  // Everything asked of one sprite in a frame goes in one job: it has the
+  // sprite decoded once. null for an answer: it couldn't be read there.
+  if (typeof BakeWorkers !== 'undefined') BakeWorkers.add('canopies', `(() => { const R = (${core})(); return async (m) => {
+    let im;
+    try { const r = await fetch(m.url); if (!r.ok) return [null]; im = await createImageBitmap(await r.blob()); } catch (e) { return [null]; }
+    if (im.width !== m.w || im.height !== m.h) { im.close(); return [null]; }
+    const out = [];
+    for (const [x0, y0, x1, y1, state, tint] of m.list) {
+      const w = x1 - x0, h = y1 - y0, c = new OffscreenCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(im, x0, y0, w, h, 0, 0, w, h);
+      const id = g.getImageData(0, 0, w, h);
+      R(id.data, w, h, x0, y0, state, tint);
+      g.putImageData(id, 0, 0);
+      out.push(onCard(c.transferToImageBitmap()));
+    }
+    im.close();
+    return [out, out.slice()];
+  }; })()`);
+  const asks = new Map();      // name -> { im, tok, list, keys } being gathered
+  const coming = new Map();    // key -> the token of the job that is making it
+  let pageOnly = typeof location === 'undefined' || location.protocol === 'file:' || typeof BakeWorkers === 'undefined';
+  function _send() {
+    for (const [name, a] of [...asks]) {
+      const done = (r) => {
+        if (!r) pageOnly = true;                       // made on the page from here on, as they are drawn
+        for (let i = 0; i < a.keys.length; i++) { coming.delete(a.keys[i]); if (r) patches.set(a.keys[i], r[i]); }
+        a.tok._artLoading = false;
+        if (typeof ArtLoad !== 'undefined') ArtLoad.bump(!!a.tok._artNeeded);
+      };
+      if (!BakeWorkers.ready()) {
+        if (BakeWorkers.coming()) { setTimeout(_send, 30); return; }
+        asks.delete(name); done(null); continue;
+      }
+      asks.delete(name);
+      if (!BakeWorkers.ask('canopies', { url: a.im.currentSrc || a.im.src, w: a.im.naturalWidth, h: a.im.naturalHeight, list: a.list }, null, done)) done(null);
+    }
+  }
+  function _ask(name, im, key, box, state, tint) {
+    let tok = coming.get(key);
+    if (!tok) {
+      let a = asks.get(name);
+      if (!a) { if (!asks.size) setTimeout(_send, 0); asks.set(name, a = { im, tok: { _artLoading: true }, list: [], keys: [] }); }
+      a.list.push([...box, state, tint]); a.keys.push(key);
+      coming.set(key, tok = a.tok);
+    }
+    if (typeof ArtLoad !== 'undefined') ArtLoad.note([tok]);
+    return null;
+  }
+
+  // `cpu`: drawn into a canvas that is read back (an icon). One made there
+  // for it, as a bitmap on the graphics card would be fetched back each time.
+  function _patch(name, im, k, box, state, tint, cpu) {
+    const key = (cpu ? 'cpu|' : '') + name + '|' + k + '|' + state + '|' + tint;
+    const have = patches.get(key);
+    if (have !== undefined) return have;
+    if (!cpu && !pageOnly && box[2] > box[0] && box[3] > box[1]) return _ask(name, im, key, box, state, tint);
     const c = _make(im, box, state, tint);
     if (failed) return null;
     patches.set(key, c);
@@ -102,7 +170,7 @@ const PropertyTrees = (() => {
     const sx = dw / im.naturalWidth, sy = dh / im.naturalHeight;
     let vis = e._ptVis;
     if (!vis || vis.name !== name) vis = e._ptVis = { name, b: [] };
-    const a0 = g.globalAlpha;
+    const a0 = g.globalAlpha, cpu = typeof ctxIsCpu === 'function' && ctxIsCpu(g);
     for (let k = 0; k < boxes.length; k++) {
       const st = _seasonState(col + 101 * k + 7, row + 59 * k + 3, false);
       const v = vis.b[k] || (vis.b[k] = {});
@@ -116,7 +184,7 @@ const PropertyTrees = (() => {
       for (let j = 0; j < looks.length; j++) {
         const [ls, w] = looks[j];
         if (ls.state === 0) continue;
-        const p = _patch(name, im, k, box, ls.state, ls.tint);
+        const p = _patch(name, im, k, box, ls.state, ls.tint, cpu);
         if (!p) continue;
         g.globalAlpha = a0 * (both && j === 0 ? 1 : w);
         g.drawImage(p, dx + box[0] * sx, dy + box[1] * sy, (box[2] - box[0]) * sx, (box[3] - box[1]) * sy);

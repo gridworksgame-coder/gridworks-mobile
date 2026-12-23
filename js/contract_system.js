@@ -3736,7 +3736,10 @@ const ContractSystem = (() => {
           // The piece in hand, rising behind its scaffold.
           K.slab(g, tx, ty, false);
           const top = piece(s.type, x, w, Math.max(0.04, s.prog));
-          K.blockwork(g, tx, ty, K.courses(i, Math.max(0.05, s.prog), seed).map(c => Math.min(c, TILE * 0.35)));
+          // The fresh courses, ~70 canvas calls: one stamp until a course goes on.
+          const rows = K.courses(i, Math.max(0.05, s.prog), seed).map(c => Math.min(c, TILE * 0.35));
+          if (typeof DrawStamp !== 'undefined') DrawStamp.drawOn(g, SiteCam, 'camRows', rows.join(','), tx - 1, ty - 1, tx + TILE + 2, ty + TILE + 2, q => K.blockwork(q, tx, ty, rows));
+          else K.blockwork(g, tx, ty, rows);
           K.scaffold(g, tx, ty, Math.max(0.2, s.prog), t, 2);
           if (s.prog > 0.85) K.toppingOut(g, tx, ty, s.prog, t, seed);
           work = { x, y: ty + TILE * 0.5, top };

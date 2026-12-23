@@ -845,6 +845,7 @@ const GameLoop = (() => {
     if (_frameErrSeen.size < 50 && !_frameErrSeen.has(key)) { _frameErrSeen.add(key); console.error('[frame] error caught, loop kept running:', err); }
   }
   function _frame(now) {
+    const _frameStart = performance.now();
     const _cap = GfxQuality.fpsCap();
     if (_cap) {
       const iv = 1000 / _cap;
@@ -1121,6 +1122,8 @@ const GameLoop = (() => {
     // seconds from here rather than on the 10 Hz sim tick — the speed
     // multiplier and a slow tick must not slide the picture off the music.
     if (typeof ApocalypseSystem !== 'undefined') ApocalypseSystem.frame(frameDt);
+    // What is left of the frame gets things ready for the next ones.
+    if (typeof SpareTime !== 'undefined' && !_menuHeld && !_stillHeld && !_minimized && !_mapUp) SpareTime.run(_frameStart);
 
     requestAnimationFrame(frame);
   }

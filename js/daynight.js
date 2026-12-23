@@ -359,6 +359,10 @@ const Seasons = (() => {
     // The same, in the steps the baked ground layer is repainted at. Each
     // repaint turns that share of the zones' painted canopies at once, so
     // the steps are small: at 6 a sixth of every wood changed in one frame.
+    // foliage() at the step foliageStep() names: what the ground is painted
+    // with, so pieces of it painted at different times within one step give
+    // every tree the same look (the ground is kept in pieces, ground_tiles.js).
+    groundFoliage() { const f = this.foliage(), q = v => Math.round(v * 24) / 24; return { ...f, turned: q(f.turned), bare: q(f.bare), blossom: q(f.blossom) }; },
     foliageStep() { const f = this.foliage(); return Math.round(f.turned * 24) + '.' + Math.round(f.bare * 24) + '.' + Math.round(f.blossom * 24); },
     // How far into its colour the land is, 0..1: a golden cast on grass and
     // lawns through autumn, giving way to winter's straw (dormancy).

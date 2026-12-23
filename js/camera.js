@@ -136,7 +136,26 @@ const Camera = (() => {
     };
   }
 
+  // ── A fast pan goes in whole pixels ──────────────────────────────
+  // Above SNAP_PX screen px a second the world is drawn at a whole device
+  // pixel (applyTransform), so everything in it keeps its place between the
+  // pixels from one frame to the next: a building's bitmap lands on the same
+  // pixels as the ground under it (it used to be drawn between them, a touch
+  // soft, while the ground went in whole pixels anyway), and what is kept by
+  // that place, lit windows above all (WinStamp), is found again instead of
+  // being drawn afresh every frame of the pan. Nothing to see at that speed.
+  // Slower, every position is exact, as it always was: a drift would step.
+  const SNAP_PX = 150;
+  let snap = false, fx = null, fy = 0, fz = 0, ft = 0;
+  function frame(now) {
+    const dt = (now - ft) / 1000;
+    snap = fx !== null && zoom === fz && dt > 0 && dt < 0.5 && Math.hypot(panX - fx, panY - fy) * zoom / dt > SNAP_PX;
+    fx = panX; fy = panY; fz = zoom; ft = now;
+  }
+
   return {
+    frame,                                 // once a frame, before it is drawn
+    get snapped() { return snap && shakeMag === 0; },
     get x()    { return panX; },
     get y()    { return panY; },
     get zoom() { return zoom; },
@@ -168,9 +187,8 @@ const Camera = (() => {
       const s = shakeOffset();
       const rs = typeof RenderScale === 'undefined' ? 1 : RenderScale.get();
       const z = zoom * rs;
-      ctx.setTransform(z, 0, 0, z,
-                       (-panX * zoom + (s ? s.x : 0)) * rs,
-                       (-panY * zoom + (s ? s.y : 0)) * rs);
+      const e = (-panX * zoom + (s ? s.x : 0)) * rs, f = (-panY * zoom + (s ? s.y : 0)) * rs, whole = snap && !s;
+      ctx.setTransform(z, 0, 0, z, whole ? Math.round(e) : e, whole ? Math.round(f) : f);
     },
 
     // "Screen space" for the caller — still CSS pixels, not device pixels.

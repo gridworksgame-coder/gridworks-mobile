@@ -19,9 +19,12 @@
      AsyncPixels.ready()          true once the worker has shown it can
                                   read pixels (Worker, OffscreenCanvas with
                                   a 2d context, createImageBitmap); false
-                                  until then (callers measure the old way
-                                  for those first moments) and for good if
-                                  it can't
+                                  until then and for good if it can't
+     AsyncPixels.coming()         true while the worker is on its way: a
+                                  caller that can wait a frame or two does,
+                                  rather than read pixels back itself. It
+                                  is started with the page, so it is up
+                                  before there is a world to draw
      AsyncPixels.inFlight         reads not yet answered
      AsyncPixels.read(cv, w, h, job, done)   false if it couldn't start
        job { kind: 'min2' }       w x h holds two pictures side by side:
@@ -166,5 +169,9 @@ onmessage = async (ev) => {
     }, () => _finish(id, null));
     return true;
   }
-  return { ready, read, get inFlight() { return inFlight; }, get state() { return ok; }, _off };
+  // Started here, not by the first caller: that was the first frame of a
+  // loaded city, which then measured every building on screen the old way
+  // (10 of the 18 seconds Pierce City took to load, 2026-12-22).
+  ready();
+  return { ready, read, coming: () => ok === 'wait', get inFlight() { return inFlight; }, get state() { return ok; }, _off };
 })();

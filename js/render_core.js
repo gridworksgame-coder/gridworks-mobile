@@ -7,6 +7,27 @@
 
 const RenderSystem = {};
 
+// Whatever is drawn between these two keeps to `path`, all of it within the
+// box x, y, w, h. The ground is drawn with them in place of save, clip and
+// restore: a clip in a worker has jagged edges, so ground_painter_worker.js
+// has its own. No path: keeps to the box itself; false: to the path laid on
+// the canvas just now.
+let clipTo = (g, path, x, y, w, h, rule) => {
+  g.save();
+  if (path) g.clip(path, rule || 'nonzero');
+  else { if (path !== false) { g.beginPath(); g.rect(x, y, w, h); } g.clip(rule || 'nonzero'); }
+};
+let unclip = g => g.restore();
+// Which of the ground _bgBandDraw paints: all of it (0), or one of three parts
+// that come to the same: the open land (1: the grass and its detail, wet
+// ground, tracks, the relief), what lies on it (2: on a clear canvas, laid
+// over the first), and the season's colours and flowers over both (3). Here it
+// is always 0; the ground painters (ground_painter_worker.js) do 1 and 3 on the
+// graphics card and 2 on the processor.
+// So nothing in 2 should use a blend that needs what is under it: where
+// something does, they paint that piece's 1 and 2 on the processor both.
+let groundPart = 0;
+
 // ── Sprite arrival (Pierce: buildings showed their old painted look for
 // 1-3 s before the rendered sprite popped in). Sprites load on first use;
 // until one arrives the renderer falls back to the painted version, and the
@@ -36,7 +57,8 @@ const ArtLoad = (() => {
       configurable: true, enumerable: d.enumerable,
       get() { return d.get.call(this); },
       set(v) {
-        if (typeof v === 'string' && /(^|\/)img\/[^?]*\.png/.test(v) && !this._artHooked) {
+        if (this._mip) ArtMips.drop(this);
+        if (typeof v === 'string' && /(^|\/)img\/[^?]*\.(png|jpe?g|webp)/.test(v) && !this._artHooked) {
           this._artHooked = true; this._artLoading = true; pending++;
           if (collecting) collecting.push(this);
           let fin = false;
@@ -47,6 +69,8 @@ const ArtLoad = (() => {
             if (this._artNeeded) needAt = performance.now();
           };
           this.addEventListener('load', () => {
+            // With ArtMips the frame never decodes it whole (art_mips.js).
+            if (typeof ArtMips !== 'undefined' && ArtMips.on) { ArtMips.adopt(this); done(true); return; }
             // Decoded before it counts; a browser without decode(), or one
             // that refuses it, counts it as loaded (it still draws).
             if (typeof this.decode === 'function') this.decode().then(() => done(true), () => done(true));
@@ -78,6 +102,12 @@ const ArtLoad = (() => {
     if (prev) for (const im of got) prev.push(im);
     return got;
   }
+  // Tells the collector running now (if any) about images a draw is still
+  // waiting on without reading them again (ArtHold, holding a building back).
+  function note(ims) {
+    if (!collecting) return;
+    for (const im of ims) if (im._artLoading) collecting.push(im);
+  }
   // A frame drawn through here notes when it last wanted an image not in.
   function frame(fn) {
     const got = collect(fn);
@@ -85,7 +115,9 @@ const ArtLoad = (() => {
     needAt = performance.now();
     for (const im of got) im._artNeeded = true;
   }
-  return { get version() { return version; }, get pending() { return pending; }, get needAt() { return needAt; }, collect, frame };
+  // A better copy of a sprite is in (ArtMips): bitmaps short of it re-bake.
+  function bump(needed) { version++; if (needed) needAt = performance.now(); }
+  return { bump, get version() { return version; }, get pending() { return pending; }, get needAt() { return needAt; }, collect, note, frame };
 })();
 
 
@@ -488,6 +520,7 @@ const canvas = document.getElementById('canvas');
 // an offscreen canvas for the duration of one building's draw. Only the
 // sprite cache may reassign it, and it always puts it back.
 let ctx = canvas.getContext('2d');
+if (typeof ArtMips !== 'undefined') ArtMips.screen = ctx;
 
 // ── Draw stamps (2026-12-22, performance) ──────────────────────────
 // A still piece of drawing (a bridge's steelwork, say) is dozens to
@@ -910,7 +943,11 @@ function drawGlowHalo(cx, cy, r, stops, alpha) {
   // "script time is fine but the screen shows 4fps" profile. Tunable at
   // runtime via RenderSystem.setBgMargin() so it can be A/B'd on the machine
   // that actually reproduces the problem.
-  let BG_MARGIN = 800; // screen px of slack in each direction before re-render
+  // 800 -> 256 (2026-12-22): the ground round the bitmap is kept in tiles now
+  // (ground_tiles.js), a screen and more of it each way, so the bitmap needs
+  // only enough to scroll in; it is copied whole at every scroll. Without
+  // the tiles (GroundTiles.on = false) 800 is what it takes.
+  let BG_MARGIN = 256; // screen px of slack in each direction before re-render
   // Two canvases, ping-ponged: `bgCache` is the currently-displayed bitmap,
   // `bgScratch` is where incremental work happens (strip scrolls, time-sliced
   // rebuild jobs). Swapped via _bgSwap() when scratch is complete.
@@ -1005,6 +1042,7 @@ function _bgStartDarkLerp(fromDark, toDark) {
   bgFadeCtx.clearRect(0, 0, bgFade.width, bgFade.height);
   bgFadeCtx.drawImage(bgCache, 0, 0);
   _bgFadeLeft = _bgWorldLeft; _bgFadeTop = _bgWorldTop; _bgFadeZoom = _bgZoom;
+  _bgFadeHoles = false;
   _bgFadeFromDark = fromDark; _bgFadeToDark = toDark;
   _bgFadeMode = 'dark';
   _bgFadeActive = true;
@@ -1978,6 +2016,11 @@ function drawZoneQuays(g, cStart, cEnd, rStart, rEnd, shade, dark) {
 // added, moved or removed. Everything else is keyed off world tile
 // coordinates, so separately rendered cache bands/strips butt together
 // seamlessly like the rest of this layer.
+// A plan also keeps the buildings it was made with (`req`: those built on
+// request, `solid`: every tile one stands on), and all that is laid out from
+// it (_nbLots, _comLayout, _indLayout, ZoneSetPieces.layout) goes by those,
+// not by the map as it is later: whoever has the plan, in whichever thread
+// (ground_painters.js), comes to the same lots.
 function _nbHash(c, r, salt) {
   let h = (c * 668265263 + r * 374761393 + salt * 1442695041) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -2006,14 +2049,17 @@ function _zoneGroundPlan(zoneKey, rect) {
   const w = c1 - c0 + 1, h = r1 - r0 + 1;
   const I = (c, r) => (r - r0) * w + (c - c0);
   const inside = (c, r) => c >= c0 && c <= c1 && r >= r0 && r <= r1;
-  const blocked = new Uint8Array(w * h), path = new Uint8Array(w * h), front = new Uint8Array(w * h);
+  const blocked = new Uint8Array(w * h), path = new Uint8Array(w * h), front = new Uint8Array(w * h), solid = new Uint8Array(w * h), req = [];
 
   // Buildings (not trees, not power poles and other small player kit that
   // doesn't touch the zone version) and water block a route.
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-    if (WaterSystem.isWater(c, r)) { blocked[I(c, r)] = 1; continue; }
     const e = GridManager.getEntity(c, r);
-    if (e && !GridManager.isVegetation(e) && (e.fromRequest || (e.width || 1) > 1 || (e.height || 1) > 1)) blocked[I(c, r)] = 1;
+    if (e && !GridManager.isVegetation(e) && (e.fromRequest || (e.width || 1) > 1 || (e.height || 1) > 1)) {
+      blocked[I(c, r)] = solid[I(c, r)] = 1;
+      if (e.fromRequest && e.col === c && e.row === r) req.push({ type: e.type, c, r, w: e.width || 1, h: e.height || 1, sub: e.commercialSubtype || '', tier: e.houseWealthTier || 'mid' });
+    }
+    if (WaterSystem.isWater(c, r)) blocked[I(c, r)] = 1;
   }
   let held = null;
   if (site) {
@@ -2145,7 +2191,7 @@ function _zoneGroundPlan(zoneKey, rect) {
     }
   }
 
-  const plan = { c0, c1, r0, r1, w, path, front, blocked, held, portals, portalAt, national: !!rect.label };
+  const plan = { c0, c1, r0, r1, w, path, front, blocked, held, portals, portalAt, solid, req, national: !!rect.label };
   _zonePlanCache.set(key, plan);
   _zoneClearVeg(plan);
   return plan;
@@ -2546,8 +2592,7 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
 
   // Carriageway, with weathering clipped to the asphalt
   g.fillStyle = col(50, 51, 54); g.fill(asphalt);
-  g.save();
-  g.clip(asphalt);
+  clipTo(g, asphalt, cStart*T, rStart*T, (cEnd - cStart)*T, (rEnd - rStart)*T);
   g.fillStyle = col(62, 62, 64, 0.35); g.fill(blotchLight);
   g.fillStyle = col(36, 36, 38, 0.35); g.fill(blotchDark);
   g.fillStyle = col(104, 102, 98, 0.55); g.fill(speck);
@@ -2564,7 +2609,7 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
     g.fillStyle = 'rgba(8,8,10,0.2)';
     g.beginPath(); g.ellipse(sx + 2, sy + 1, 2, 1.5, 0, 0, Math.PI*2); g.fill();
   }
-  g.restore();
+  unclip(g);
 
   // Markings
   g.fillStyle = col(226, 224, 214, 0.85); g.fill(white);
@@ -2995,6 +3040,7 @@ const GroundPlants = (() => {
     if (c) return c;
     let img = look === 'autumn' ? autumn[vi] : look === 'bare' ? winter[vi] : summer[vi];
     const stand = !img.loaded;            // its own look not in yet: summer for now, not cached
+    if (stand) GroundArt.missing++;
     if (stand) img = summer[vi];
     if (!img.loaded) return null;
     if (cache.size > 400) cache.clear();
@@ -3064,7 +3110,7 @@ const GroundPlants = (() => {
     draw,
     // 0 none, 1 summer set in, 2 every look in (ground cache key)
     ready() { return nLoaded >= 18 ? 2 : summer.every(i => i.loaded) ? 1 : 0; },
-    summerReady() { return summer.every(i => i.loaded); },
+    summerReady() { if (summer.every(i => i.loaded)) return true; GroundArt.missing++; return false; },
   };
 })();
 // The ground's shade (the 0-1 factor its col() multiplies by).
@@ -3092,7 +3138,7 @@ function _drawGroundShrubs(g, list, col, darkFill, liteFill) {
   for (const [x, y, rad] of list) _circlePath(sp, x + 1.5, y + 2, rad);
   g.fillStyle = 'rgba(0,0,0,0.22)'; g.fill(sp);
   if (GroundPlants.summerReady()) {
-    const fol = typeof Seasons !== 'undefined' ? Seasons.foliage() : null, sh = _colShade(col);
+    const fol = typeof Seasons !== 'undefined' ? Seasons.groundFoliage() : null, sh = _colShade(col);
     for (const [x, y, rad, hv] of list) {
       const [look, tint] = _groundPlantLook(hv, fol, true);
       // mostly plain (d-f); one in five a berry bush (a-c)
@@ -3121,7 +3167,7 @@ function _drawCanopies(g, trees, col, dark) {
   // being repainted: the ground cache's key carries Seasons.foliageStep().
   // Each canopy turns, drops and regrows on its own cue (from its hv), in
   // step with the tree sprites (render_world_civic.js _seasonState).
-  const fol = typeof Seasons !== 'undefined' ? Seasons.foliage() : null;
+  const fol = typeof Seasons !== 'undefined' ? Seasons.groundFoliage() : null;
   const AUTUMN = [[204, 156, 44], [204, 104, 32], [172, 44, 30]];
   const sprites = GroundPlants.summerReady(), sh = sprites ? _colShade(col) : 1;
   for (const [x, y, rad, hv] of trees) {
@@ -3226,7 +3272,7 @@ const TunnelPortal = {
     g.fillStyle = col(gr*0.82, gg*0.82, gb*0.82); g.fill(hill);
     const crest = g.createRadialGradient(HD + 9, -4, 2, HD + 9, -4, RY);
     crest.addColorStop(0, col(gr*1.18, gg*1.16, gb*1.1)); crest.addColorStop(1, col(gr, gg, gb, 0));
-    g.save(); g.clip(hill); g.fillStyle = crest; g.fillRect(HD - 2, -RY, RX + 2, RY*2); g.restore();
+    g.fillStyle = crest; g.fill(hill);
     g.strokeStyle = col(gr*0.6, gg*0.6, gb*0.6, 0.7); g.lineWidth = 1.2;
     g.beginPath(); g.ellipse(HD, 0, RX, RY, 0, -Math.PI/2, Math.PI/2); g.stroke();
     // a few shrubs on the bank
@@ -3510,12 +3556,8 @@ function _nbLots(plan) {
   const open = (c, r) => inside(c, r) && !blocked[I(c, r)] && !path[I(c, r)];
   const owner = new Int32Array(n).fill(-1);
   const houses = [];
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-    const e = GridManager.getEntity(c, r);
-    if (!e || e.col !== c || e.row !== r || e.type !== T.HOUSE || !e.fromRequest) continue;
-    houses.push({ c, r, w: e.width || 1, h: e.height || 1, style: _nbHash(c, r, 400), tint: _nbHash(c, r, 401),
-                  tier: e.houseWealthTier || 'mid' });
-  }
+  for (const { type, c, r, w, h, tier } of plan.req)
+    if (type === T.HOUSE) houses.push({ c, r, w, h, style: _nbHash(c, r, 400), tint: _nbHash(c, r, 401), tier });
   // Blocks of open lawn
   const block = new Int32Array(n).fill(-1);
   let nb = 0;
@@ -4014,11 +4056,9 @@ function _comLayout(plan) {
   const { c0, c1, r0, r1, w } = plan;
   const I = (c, r) => (r - r0) * w + (c - c0);
   const bldgs = [];
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-    const e = GridManager.getEntity(c, r);
-    if (!e || e.col !== c || e.row !== r || e.type !== T.COMMERCIAL || !e.fromRequest) continue;
-    const sub = e.commercialSubtype || '';
-    bldgs.push({ e, c, r, w: e.width || 1, h: e.height || 1, sub,
+  for (const { type, c, r, w, h, sub } of plan.req) {
+    if (type !== T.COMMERCIAL) continue;
+    bldgs.push({ c, r, w, h, sub,
                  food: _COM_FOOD.has(sub), parking: _COM_PARKING.has(sub), awning: _COM_AWNING.has(sub),
                  hue: _COM_AWNING_COLS[Math.floor(_nbHash(c, r, 500) * _COM_AWNING_COLS.length) % _COM_AWNING_COLS.length] });
   }
@@ -4276,17 +4316,9 @@ const _indLayoutCache = new WeakMap();
 function _indLayout(plan) {
   let L = _indLayoutCache.get(plan);
   if (L) return L;
-  const { c0, c1, r0, r1 } = plan;
-  const B = [];
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-    const e = GridManager.getEntity(c, r);
-    if (e && e.col === c && e.row === r && e.type === T.INDUSTRIAL && e.fromRequest) B.push({ c, r, w: e.width || 1, h: e.height || 1 });
-  }
+  const B = plan.req.filter(q => q.type === T.INDUSTRIAL).map(({ c, r, w, h }) => ({ c, r, w, h }));
   const clear = (ca, cb, ra, rb) => {   // no building inside the corridor
-    for (let r = ra; r <= rb; r++) for (let c = ca; c <= cb; c++) {
-      const e = GridManager.getEntity(c, r);
-      if (e && !GridManager.isVegetation(e) && (e.width > 1 || e.height > 1 || e.fromRequest)) return false;
-    }
+    for (let r = ra; r <= rb; r++) for (let c = ca; c <= cb; c++) if (plan.solid[(r - plan.r0) * plan.w + c - plan.c0]) return false;
     return true;
   };
   const racks = [];   // [horizontal, x0, x1 | y0, y1, fixed]
@@ -4414,7 +4446,7 @@ function drawIndustrialGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
       _circlePath(bollards, x + 4, y + 9, 1.8); _circlePath(bollards, x + T - 4, y + 9, 1.8);
     }
     g.fillStyle = col(226, 180, 40); g.fill(yellow);
-    g.save(); g.clip(yellow); g.fillStyle = col(30, 30, 30); g.fill(black); g.restore();
+    clipTo(g, yellow, Z.lc0*T, Z.lr0*T, (Z.lc1 - Z.lc0 + 1)*T, (Z.lr1 - Z.lr0 + 1)*T); g.fillStyle = col(30, 30, 30); g.fill(black); unclip(g);
     g.fillStyle = col(236, 190, 40); g.fill(bollards);
   }
 
@@ -4690,16 +4722,20 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
   // Wrought-iron railing round the quarter, stone pillars at intervals
   {
     const x0 = Z.c0*T + 2, y0 = Z.r0*T + 2, x1 = (Z.c1 + 1)*T - 2, y1 = (Z.r1 + 1)*T - 2;
-    const rail = new Path2D(), finials = new Path2D();
+    // Only the finials in the piece being painted: round a whole quarter there
+    // are thousands, and every tile of its ground used to draw them all.
+    const near = (y, lo, hi) => y >= lo*T - 8 && y <= (hi + 1)*T + 8, from = (a, lo) => a + 4 + 4*Math.max(0, Math.floor((lo*T - 12 - a) / 4));
+    const rail = new Path2D(), finials = new Path2D(), xe = Math.min(x1, (cc1 + 1)*T + 8), ye = Math.min(y1, (rr1 + 1)*T + 8);
     rail.rect(x0, y0, x1 - x0, y1 - y0);
-    for (let x = x0 + 4; x < x1; x += 4) { _circlePath(finials, x, y0, 0.9); _circlePath(finials, x, y1, 0.9); }
-    for (let y = y0 + 4; y < y1; y += 4) { _circlePath(finials, x0, y, 0.9); _circlePath(finials, x1, y, 0.9); }
+    for (const y of [y0, y1]) if (near(y, rr0, rr1)) for (let x = from(x0, cc0); x < xe; x += 4) _circlePath(finials, x, y, 0.9);
+    for (const x of [x0, x1]) if (near(x, cc0, cc1)) for (let y = from(y0, rr0); y < ye; y += 4) _circlePath(finials, x, y, 0.9);
     g.strokeStyle = col(34, 36, 40); g.lineWidth = 1.6; g.stroke(rail);
     g.fillStyle = col(34, 36, 40); g.fill(finials);
     const pillars = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
     for (let x = x0 + T*3; x < x1 - T; x += T*3) pillars.push([x, y0], [x, y1]);
     for (let y = y0 + T*3; y < y1 - T; y += T*3) pillars.push([x0, y], [x1, y]);
     for (const [x, y] of pillars) {
+      if (!near(x, cc0, cc1) || !near(y, rr0, rr1)) continue;
       g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x - 2.5, y - 2.5, 7, 7);
       g.fillStyle = col(196, 188, 170); g.fillRect(x - 3.5, y - 3.5, 7, 7);
       g.fillStyle = col(160, 152, 134); g.fillRect(x - 2, y - 2, 4, 4);
@@ -4713,7 +4749,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
   // inline render() code so it can target either the live canvas or the
   // offscreen background cache — same pixels, same logic, just callable.
   function drawStaticBackgroundLayer(targetCtx, cStart, cEnd, rStart, rEnd, _dark, zoom) {
-    const _alpha = 0.88 - _dark * 0.3;
+    const _alpha = 0.88 - _dark * 0.3, _land = groundPart !== 2;
     // Simple value noise — sample on a coarse grid and interpolate
     function _vnoise(cx, cy, scale) {
       const SCALE = scale || 18; // larger = bigger patches
@@ -4779,7 +4815,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
       const bk = TerrainSystem.version() + (TerrainSystem.active() ? 'a' : 'x');
       if (bk !== _grassBiomeKey) { _grassBucketCache.clear(); _grassVarCache.clear(); _landWCache.clear(); _grassBiomeKey = bk; }
     }
-    if (SIMPLE_GROUND_MODE) {
+    if (!_land) { /* there already */ } else if (SIMPLE_GROUND_MODE) {
       const _grassT0 = performance.now();
       targetCtx.fillStyle = `rgba(40,64,26,${_alpha})`;
       targetCtx.fillRect(cStart * TILE, rStart * TILE, (cEnd - cStart) * TILE, (rEnd - rStart) * TILE);
@@ -4936,7 +4972,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
     const _grassT = Math.max(0, Math.min(1, (zoom - 0.35) / 0.95));
     const _grassLOD = SIMPLE_GROUND_MODE ? 0 : _grassT * _grassT * (3 - 2 * _grassT);
 
-    if (_grassLOD > 0) {
+    if (_grassLOD > 0 && _land) {
       const _gx = cStart * TILE, _gy = rStart * TILE, _gw = (cEnd - cStart) * TILE, _gh = (rEnd - rStart) * TILE;
       targetCtx.save();
       const _GD = GroundTextures.grassDetail;
@@ -5009,20 +5045,20 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
     // ── Open landscape detail (_landDetailDraw) ──────────────────
     // Aerial ground texture at every zoom, bare / withered / woodland
     // patches; most of the land's texture once the blades have faded.
-    if (!SIMPLE_GROUND_MODE && GroundTextures.landDetail && GroundTextures.landDetail.far) {
+    if (_land && !SIMPLE_GROUND_MODE && GroundTextures.landDetail && GroundTextures.landDetail.far) {
       const _ldT0 = performance.now();
       _landDetailDraw(targetCtx, GroundTextures.landDetail, cStart, cEnd, rStart, rEnd, _grassLOD, _dark, zoom);
       PerfMonitor.record('BG land detail', performance.now() - _ldT0);
     }
 
     // ── Wet ground along natural water (ground_cover.js) ─────────
-    if (!SIMPLE_GROUND_MODE && typeof GroundCover !== 'undefined') {
+    if (_land && !SIMPLE_GROUND_MODE && typeof GroundCover !== 'undefined') {
       const _wtT0 = performance.now();
       GroundCover.drawWet(targetCtx, cStart, cEnd, rStart, rEnd, _dark);
       PerfMonitor.record('BG wet ground', performance.now() - _wtT0);
     }
     // ── Tracks out of the settlements (ground_cover.js) ───────────
-    if (!SIMPLE_GROUND_MODE && typeof GroundCover !== 'undefined') {
+    if (_land && !SIMPLE_GROUND_MODE && typeof GroundCover !== 'undefined') {
       const _tkT0 = performance.now();
       GroundCover.drawTracks(targetCtx, cStart, cEnd, rStart, rEnd, _dark);
       PerfMonitor.record('BG tracks', performance.now() - _tkT0);
@@ -5031,7 +5067,8 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
     // ── Terrain relief ─────────────────────────────────────────────
     // Hill shade, altitude tint and contour lines (terrain_system.js),
     // over the grass and under everything drawn on the ground.
-    TerrainSystem.drawRelief(targetCtx, cStart, cEnd, rStart, rEnd, _dark, zoom);
+    if (_land) TerrainSystem.drawRelief(targetCtx, cStart, cEnd, rStart, rEnd, _dark, zoom);
+    if (groundPart === 1) return;
 
     // ── Rocky islands (island_ground.js) ──────────────────────────
     // Small islands in lakes and rivers are bare stone, not meadow.
@@ -5073,7 +5110,8 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
       const _gkey = 'geo:' + _ge.col + ',' + _ge.row;
       const _gver = typeof PhotoGround !== 'undefined' ? PhotoGround.version() : 0;
       const _gb = _geoBaked.get(_gkey);
-      if (_gb && _gb.ver === _gver) {
+      if (_gb && (_gb.ver === _gver || !_gb.miss)) {   // (made again only if a picture was missing)
+        if (_gb.miss) GroundArt.missing++;
         targetCtx.save(); targetCtx.imageSmoothingEnabled = true;
         PhotoGround.blit(targetCtx, _gb.cv, _gb.x, _gb.y, _gb.size, _gb.size);
         targetCtx.restore();
@@ -5082,6 +5120,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
       const _gspec = { key: _gkey, cx: f.cx, cy: f.cy, R: f.R,
             outline: sc => GeoField.pathFor(f, sc), rim: 'ground_geo_rim', inner: 'ground_geo_altered',
             span: TILE * 5, innerFrom: 0.12, innerTo: 0.62, shade: 0.12, edge: 0.12 };
+      const _gmiss = GroundArt.missing;
       const _gph = typeof PhotoGround !== 'undefined' ? PhotoGround.patch(_gspec) : null;
       let tc = targetCtx, _gbake = null;
       if (_gph) {
@@ -5160,8 +5199,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
 
       }
 
-      tc.save();
-      tc.clip(GeoField.pathFor(f, ph ? 1.04 : 0.97));   // 1.04: the photo's outer fade edge
+      clipTo(tc, GeoField.pathFor(f, ph ? 1.04 : 0.97), f.cx - f.R * 1.3, f.cy - f.R * 1.3, f.R * 2.6, f.R * 2.6);   // 1.04: the photo's outer fade edge
 
       if (!ph) {
       // Broad tonal variation — ash grey, pale silica, ochre and iron stain
@@ -5317,7 +5355,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
           tc.fillStyle = 'rgba(0,0,0,0.18)'; tc.fill();
         }
       }
-      tc.restore();
+      unclip(tc);
       if (_gbake && ph && ph.mask) {
         // Fade the scars and rocks out with the photo (PhotoGround.featherMask),
         // then lay the fringe in behind it all.
@@ -5353,6 +5391,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
         }
       }
       if (_gbake) {
+        _gbake.miss = GroundArt.missing !== _gmiss;
         _geoBaked.set(_gkey, _gbake);
         PhotoGround.forget(_gkey);                 // the bake holds it now
         targetCtx.save(); targetCtx.imageSmoothingEnabled = true;
@@ -5697,10 +5736,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
           // SINGLE cobblestone (hundreds per zone). The clip region is the
           // exact same rect for every stone in this zone, so it only needs
           // to be set up once per zone-rect, not once per stone.
-          targetCtx.save();
-          targetCtx.beginPath();
-          targetCtx.rect(cc0*TILE, rr0*TILE, (cc1-cc0+1)*TILE, (rr1-rr0+1)*TILE);
-          targetCtx.clip();
+          clipTo(targetCtx, null, cc0*TILE, rr0*TILE, (cc1-cc0+1)*TILE, (rr1-rr0+1)*TILE);
 
           const _groundFn = key === 'residential' ? drawNeighbourhoodGround
                           : key === 'commercial'  ? drawCommercialGround
@@ -5709,7 +5745,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
                           : null;
           if (_groundFn) {
             _groundFn(targetCtx, rect, cc0, cc1, rr0, rr1, _shade, _dark, _grassLOD);
-            targetCtx.restore();
+            unclip(targetCtx);
             continue;
           }
 
@@ -5756,7 +5792,7 @@ function drawGovernmentGround(g, rect, cc0, cc1, rr0, rr1, shade, dark, lod) {
             rowIdx++;
           }
 
-          targetCtx.restore();
+          unclip(targetCtx);
         }
       }
       PerfMonitor.record('Zone cobblestone', performance.now() - _stoneT0);
@@ -5852,8 +5888,89 @@ function _bgBandDraw(targetCtx, worldLeft, worldTop, zoom, dark, wx0, wy0, wx1, 
   targetCtx.beginPath();
   targetCtx.rect(wx0, wy0, wx1 - wx0, wy1 - wy0);
   targetCtx.clip();
-  drawStaticBackgroundLayer(targetCtx, cS, cE, rS, rE, dark, zoom);
+  if (groundPart !== 3) drawStaticBackgroundLayer(targetCtx, cS, cE, rS, rE, dark, zoom);
+  // The season's colours, wildflowers and fallen leaves lie on it.
+  if (!(groundPart % 3) && typeof FrostSystem !== 'undefined') FrostSystem.skin(targetCtx, zoom, wx0, wy0, wx1, wy1);
   targetCtx.restore();
+}
+
+// The same rect, by way of the ground tiles (ground_tiles.js): what they
+// lack is painted into them, then copied out. Nothing is started after
+// `until`; false if the rect isn't all there yet (and nothing was laid down).
+function _bgPaint(targetCtx, worldLeft, worldTop, zoom, dark, wx0, wy0, wx1, wy1, until) {
+  if (typeof GroundTiles === 'undefined' || !GroundTiles.on) {
+    _bgBandDraw(targetCtx, worldLeft, worldTop, zoom, dark, wx0, wy0, wx1, wy1);
+    return true;
+  }
+  const cz = zoom * RENDER_SCALE;
+  const x0 = Math.round(wx0 * cz), y0 = Math.round(wy0 * cz), x1 = Math.round(wx1 * cz), y1 = Math.round(wy1 * cz);
+  if (!GroundTiles.prepare(zoom, dark, x0, y0, x1, y1, until)) return false;
+  GroundTiles.copy(targetCtx, Math.round(worldLeft * cz), Math.round(worldTop * cz), zoom, dark, x0, y0, x1, y1);
+  return true;
+}
+// The bitmap's corner, on the tiles' pixel grid.
+function _bgSnap(v, zoom) { const cz = zoom * RENDER_SCALE; return Math.round(v * cz) / cz; }
+
+// ── A pan drawn straight from the tiles ─────────────────────────────
+// While the camera moves at a settled zoom the ground is drawn from its tiles
+// (GroundTiles.view / draw) and this bitmap is left where it was: following
+// the camera, it had to be painted BG_MARGIN past the screen on every side,
+// each strip copied in and the whole of it shifted every 96 px. Everything
+// else that uses it (a zoom gesture's stretch, a rebuild, a cross-fade, the
+// ground memory) comes after bgSync(), which lays the tiles into it round the
+// view the camera has got to and queues what they lack. Same pixels either
+// way, so going over from one to the other doesn't show.
+// A rebuild under way is dropped for it (what it has painted is in the
+// tiles), a new ground version is taken in as the tiles go (ground_tiles.js),
+// and the light's next keyframe is painted behind the one on screen until it
+// has all of the view (bgDirectDark). All three used to send the pan back to
+// the bitmap, a new version for as long as the camera went on moving.
+const BG_DIRECT_MS = 250;        // straight from the tiles until this long after the last move
+let _bgBehind = false;           // the bitmap has not followed the camera
+let _bgMovedAt = -Infinity, _bgCamX = null, _bgCamY = 0;
+let _bgFadeHoles = false;        // bgFade lacks part of its margin (bgSync)
+function bgDirect(zoom, W, H, now) {
+  if (_bgCamX !== null && (Camera.x !== _bgCamX || Camera.y !== _bgCamY)) _bgMovedAt = now;
+  _bgCamX = Camera.x; _bgCamY = Camera.y;
+  return typeof GroundTiles !== 'undefined' && GroundTiles.on && _bgValid &&
+    now - _bgMovedAt < BG_DIRECT_MS && zoom === _bgZoom && W === _bgW && H === _bgH;
+}
+// The tiles hold the view at the light's next keyframe: from here on the
+// ground is a blend of the two, as _bgStartDarkLerp's (whose bitmap is made
+// by bgSync, if the camera comes to rest before the blend is over).
+function bgDirectDark(dark) {
+  _bgFadeFromDark = _bgDark; _bgFadeToDark = dark;
+  _bgFadeZoom = _bgZoom; _bgFadeHoles = false;
+  _bgFadeMode = 'dark'; _bgFadeActive = true;
+  _bgDark = dark;
+}
+function bgSync() {
+  if (!_bgBehind) return;
+  _bgBehind = false;
+  if (!_bgValid) return;
+  if (typeof GroundTiles === 'undefined' || !GroundTiles.on) { _bgValid = false; return; }
+  const cz = _bgZoom * RENDER_SCALE, Wc = bgCache.width, Hc = bgCache.height;
+  // Round the middle of the view: a zoom may just have begun.
+  const mx = (Camera.x + window.innerWidth / Camera.zoom / 2) * cz, my = (Camera.y + window.innerHeight / Camera.zoom / 2) * cz;
+  const L = Math.round(mx - Wc / 2), T = Math.round(my - Hc / 2);
+  _bgWorldLeft = L / cz; _bgWorldTop = T / cz;
+  bgCtx.setTransform(1, 0, 0, 1, 0, 0);
+  bgCtx.clearRect(0, 0, Wc, Hc);
+  bgPendingClear();
+  for (const p of GroundTiles.lay(bgCtx, L, T, Wc, Hc, _bgZoom, _bgDark)) _bgPending.push(p);
+  // All of it up to date: no rebuild needed for the version it got to.
+  if (!GroundTiles.laidStale) _bgZoneVer = GroundTiles.version;
+  // The keyframe being blended from comes along, if its ground is held here.
+  if (_bgFadeActive && _bgFadeMode === 'dark') {
+    if (bgFade.width !== Wc || bgFade.height !== Hc) { bgFade.width = Wc; bgFade.height = Hc; }
+    bgFadeCtx.setTransform(1, 0, 0, 1, 0, 0);
+    bgFadeCtx.clearRect(0, 0, Wc, Hc);
+    const miss = GroundTiles.lay(bgFadeCtx, L, T, Wc, Hc, _bgFadeZoom, _bgFadeFromDark);
+    _bgFadeLeft = _bgWorldLeft; _bgFadeTop = _bgWorldTop;
+    _bgFadeHoles = miss.length > 0;
+    const vx0 = Camera.x, vy0 = Camera.y, vx1 = vx0 + window.innerWidth / Camera.zoom, vy1 = vy0 + window.innerHeight / Camera.zoom;
+    if (_bgFadeZoom !== _bgZoom || miss.some(p => p[0] < vx1 && p[2] > vx0 && p[1] < vy1 && p[3] > vy0)) { _bgFadeActive = false; _bgFadeRelease(); }
+  }
 }
 
 // Cap on how far a single bgScrollTo() call will actually redraw — see the
@@ -5918,8 +6035,8 @@ function bgScrollTo() {
   if (Math.abs(shiftY) > capC && Math.abs(shiftY) < marginC + capC)
     shiftY = Math.sign(shiftY) * capC;
   const _t0 = performance.now();
-  const newLeft = _bgWorldLeft - shiftX / cz;
-  const newTop  = _bgWorldTop  - shiftY / cz;
+  const newLeft = _bgSnap(_bgWorldLeft - shiftX / cz, zoom);
+  const newTop  = _bgSnap(_bgWorldTop  - shiftY / cz, zoom);
   const Wc = bgScratch.width, Hc = bgScratch.height;
 
   // A rebuild in flight that is anchored with this bitmap (bgJobStart: a
@@ -6043,21 +6160,31 @@ function bgPendingStep(budgetMs) {
   const zoom = _bgZoom, lz = Camera.zoom, g = BG_PENDING_GUARD_PX / lz;
   const vx0 = Camera.x - g, vy0 = Camera.y - g;
   const vx1 = Camera.x + window.innerWidth / lz + g, vy1 = Camera.y + window.innerHeight / lz + g;
+  // Of the rest, first what the camera is heading for: the strips the view
+  // will have swept in the next quarter second.
+  let ax = 0, ay = 0;
+  if (typeof GroundTiles !== 'undefined' && GroundTiles.on) { ax = GroundTiles.vx * 0.25 / lz; ay = GroundTiles.vy * 0.25 / lz; }
+  const wx0 = vx0 + Math.min(0, ax), wx1 = vx1 + Math.max(0, ax), wy0 = vy0 + Math.min(0, ay), wy1 = vy1 + Math.max(0, ay);
+  // (Painted in the background: those that aren't in yet are passed over.)
+  const bg = typeof GroundTiles !== 'undefined' && GroundTiles.bg, passed = bg ? new Set() : null;
   for (;;) {
     // nearest the screen first
-    let best = -1, bestD = Infinity;
+    let best = -1, bestD = Infinity, seen = false;
     for (let i = 0; i < _bgPending.length; i++) {
       const p = _bgPending[i];
+      if (bg && passed.has(p)) continue;
       const dx = Math.max(0, p[0] - vx1, vx0 - p[2]), dy = Math.max(0, p[1] - vy1, vy0 - p[3]);
-      const d = Math.max(dx, dy);
+      let d = Math.max(dx, dy);
+      if (d > 0) d += 4 * Math.max(0, p[0] - wx1, wx0 - p[2], p[1] - wy1, wy0 - p[3]);
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best < 0) break;
-    if (bestD > 0 && performance.now() - t0 >= budgetMs) break;
+    seen = bestD <= 0;
+    if (!seen && performance.now() - t0 >= budgetMs) break;
     const p = _bgPending[best];
+    if (!_bgPaint(bgCtx, _bgWorldLeft, _bgWorldTop, zoom, _bgDark, p[0], p[1], p[2], p[3], seen ? Infinity : t0 + budgetMs)) { if (!bg) break; passed.add(p); continue; }
     _bgPending[best] = _bgPending[_bgPending.length - 1];
     _bgPending.length--;
-    _bgBandDraw(bgCtx, _bgWorldLeft, _bgWorldTop, zoom, _bgDark, p[0], p[1], p[2], p[3]);
   }
   PerfMonitor.record('BG strip paint', performance.now() - t0);
 }
@@ -6069,8 +6196,8 @@ function bgPendingStep(budgetMs) {
 function bgJobStart(zoom, dark, zoneVer, W, H) {
   const lock = _bgValid && zoom === _bgZoom && W === _bgW && H === _bgH &&
                bgScratch.width === bgCache.width && bgScratch.height === bgCache.height;
-  const worldLeft = lock ? _bgWorldLeft : Camera.x - BG_MARGIN / zoom;
-  const worldTop  = lock ? _bgWorldTop  : Camera.y - BG_MARGIN / zoom;
+  const worldLeft = lock ? _bgWorldLeft : _bgSnap(Camera.x - BG_MARGIN / zoom, zoom);
+  const worldTop  = lock ? _bgWorldTop  : _bgSnap(Camera.y - BG_MARGIN / zoom, zoom);
   bgScratchCtx.setTransform(1, 0, 0, 1, 0, 0);
   bgScratchCtx.clearRect(0, 0, bgScratch.width, bgScratch.height);
   const cz = zoom * RENDER_SCALE;
@@ -6088,6 +6215,17 @@ function bgJobStart(zoom, dark, zoneVer, W, H) {
       todo.push([worldLeft + x / cz, r * TILE, worldLeft + Math.min(Wc, x + chunk) / cz, r1 * TILE]);
   }
   todo.reverse();
+  // By way of the ground tiles: their cells, those on screen first (last in
+  // the list), so the bitmap can go up as soon as the screen is covered.
+  if (typeof GroundTiles !== 'undefined' && GroundTiles.on) {
+    todo.length = 0;
+    const C = GroundTiles.CELL, L = Math.round(worldLeft * cz), Tp = Math.round(worldTop * cz), Hc = bgScratch.height;
+    const mx = L + Wc / 2, my = Tp + Hc / 2, l = [];
+    for (let y = Math.floor(Tp / C) * C; y < Tp + Hc; y += C) for (let x = Math.floor(L / C) * C; x < L + Wc; x += C)
+      l.push([Math.max(Math.abs(x + C / 2 - mx) / Wc, Math.abs(y + C / 2 - my) / Hc), Math.max(x, L), Math.max(y, Tp), Math.min(x + C, L + Wc), Math.min(y + C, Tp + Hc)]);
+    l.sort((a, b) => b[0] - a[0]);
+    for (const [, x0, y0, x1, y1] of l) todo.push([x0 / cz, y0 / cz, x1 / cz, y1 / cz]);
+  }
   _bgJob = { worldLeft, worldTop, zoom, dark, zoneVer, W, H, lock, todo };
 }
 
@@ -6122,10 +6260,11 @@ const RenderCut = (() => {
 // the whole cache in one frame is 40-460ms (closest to farthest zoom); the
 // screen is about an eighth of it.
 function bgCutTo(zoom, dark, zoneVer, W, H) {
+  _bgBehind = false;
   _bgJob = null;
   bgPendingClear();
   _bgFadeActive = false;
-  const wl = Camera.x - BG_MARGIN / zoom, wt = Camera.y - BG_MARGIN / zoom;
+  const wl = _bgSnap(Camera.x - BG_MARGIN / zoom, zoom), wt = _bgSnap(Camera.y - BG_MARGIN / zoom, zoom);
   bgCtx.setTransform(1, 0, 0, 1, 0, 0);
   bgCtx.clearRect(0, 0, bgCache.width, bgCache.height);
   _bgWorldLeft = wl; _bgWorldTop = wt;
@@ -6140,7 +6279,7 @@ function bgCutTo(zoom, dark, zoneVer, W, H) {
   const ox = Math.round(BG_MARGIN * RENDER_SCALE);
   const sx0 = Math.max(0, Math.floor(ox - g)), sy0 = Math.max(0, Math.floor(ox - g));
   const sx1 = Math.min(Wc, Math.ceil(ox + W * RENDER_SCALE + g)), sy1 = Math.min(Hc, Math.ceil(ox + H * RENDER_SCALE + g));
-  _bgBandDraw(bgCtx, wl, wt, zoom, dark, wl + sx0 / cz, wt + sy0 / cz, wl + sx1 / cz, wt + sy1 / cz);
+  _bgPaint(bgCtx, wl, wt, zoom, dark, wl + sx0 / cz, wt + sy0 / cz, wl + sx1 / cz, wt + sy1 / cz, Infinity);
   // The margin round it, queued in bands like a pan's strips.
   const queue = (x0, y0, x1, y1) => {
     for (let y = y0; y < y1; y += band)
@@ -6161,12 +6300,29 @@ function bgJobStep(budgetMs) {
   if (!_bgJob) return;
   const t0 = performance.now();
   const j = _bgJob, q = j.todo;
-  while (q.length && performance.now() - t0 < budgetMs) {
-    const p = q.pop();
-    _bgBandDraw(bgScratchCtx, j.worldLeft, j.worldTop, j.zoom, j.dark, p[0], p[1], p[2], p[3]);
+  // (Painted in the background: all of what has come in is laid down.)
+  if (typeof GroundTiles !== 'undefined' && GroundTiles.bg) {
+    for (let i = q.length - 1; i >= 0; i--) {
+      const p = q[i];
+      if (_bgPaint(bgScratchCtx, j.worldLeft, j.worldTop, j.zoom, j.dark, p[0], p[1], p[2], p[3], t0 + budgetMs)) q.splice(i, 1);
+    }
+  } else while (q.length && performance.now() - t0 < budgetMs) {
+    const p = q[q.length - 1];
+    if (!_bgPaint(bgScratchCtx, j.worldLeft, j.worldTop, j.zoom, j.dark, p[0], p[1], p[2], p[3], t0 + budgetMs)) break;
+    q.pop();
   }
   PerfMonitor.record('BG job chunk', performance.now() - t0);
-  if (!q.length) {
+  // With the ground tiles it goes up once it covers the screen; what is left
+  // of the margin is painted as a pan's strips are.
+  let ready = !q.length;
+  if (!ready && typeof GroundTiles !== 'undefined' && GroundTiles.on) {
+    const lz = Camera.zoom, g = BG_PENDING_GUARD_PX * 2 / lz, x0 = Camera.x - g, y0 = Camera.y - g, x1 = Camera.x + window.innerWidth / lz + g, y1 = Camera.y + window.innerHeight / lz + g;
+    ready = true;
+    for (const p of q) if (p[0] < x1 && p[2] > x0 && p[1] < y1 && p[3] > y0) { ready = false; break; }
+    // Zoomed out on past it meanwhile: only the whole of it will do.
+    if (ready && (j.worldLeft > x0 && x0 > 0 || j.worldTop > y0 && y0 > 0)) ready = false;
+  }
+  if (ready) {
     // A rebuild that changed nothing but the lighting blends in with the
     // live darkness (see the dark-lerp); anything else — a settled zoom, a
     // zone edit — keeps the short timed cross-fade.
@@ -6182,6 +6338,7 @@ function bgJobStep(budgetMs) {
     else _bgStartFade();
     _bgSwap();
     bgPendingClear();
+    for (const p of q) _bgPending.push(p);
     _bgWorldLeft = j.worldLeft; _bgWorldTop = j.worldTop;
     _bgZoom = j.zoom; _bgDark = j.dark; _bgZoneVer = j.zoneVer;
     _bgW = j.W; _bgH = j.H;
@@ -6217,7 +6374,7 @@ let _bgMem = null, _bgMemCtx = null;
 const BG_MEM_DELAY_MS = 250;
 let _bgMemDueAt = 0;
 function bgMemTick() {
-  if (_bgMemDueAt && performance.now() >= _bgMemDueAt) { _bgMemDueAt = 0; bgMemCapture(); }
+  if (_bgMemDueAt && performance.now() >= _bgMemDueAt && !_bgPending.length) { _bgMemDueAt = 0; bgMemCapture(); }
 }
 
 function bgMemCapture() {

@@ -9537,14 +9537,25 @@ function _anBoard(F, pts, lines, S, glowRGB) {
 // cpu: a copy for a CPU canvas (ctxIsCpu: building measuring, icon
 // thumbnails), where a GPU blob made every glow wait on a read-back.
 const _anGlowBlobs = new Map();
+const _anGlowPaint = (g, rgb) => {
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+};
+// The first ANGLOW_PLACES colours have a place on the sprite sheet instead
+// (SpriteSheet), so a row of lamps is one picture; any after that a blob each.
+const ANGLOW_PLACES = 96, _anGlowAt = new Map();
+function _anGlowPlace(rgb) {
+  let s = _anGlowAt.get(rgb);
+  if (s === undefined && _anGlowAt.size < ANGLOW_PLACES) _anGlowAt.set(rgb, s = SpriteSheet.put(128, 128, g => _anGlowPaint(g, rgb)));
+  return s || null;
+}
 function _anGlowBlob(rgb, cpu) {
   const key = cpu ? rgb + '|cpu' : rgb;
   let c = _anGlowBlobs.get(key);
   if (!c) {
     c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = cpu ? c.getContext('2d', { willReadFrequently: true }) : c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(1, `rgba(${rgb},0)`);
-    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    _anGlowPaint(cpu ? c.getContext('2d', { willReadFrequently: true }) : c.getContext('2d'), rgb);
     if (_anGlowBlobs.size > 256) _anGlowBlobs.clear();
     _anGlowBlobs.set(key, c);
   }
@@ -9554,7 +9565,9 @@ function _anGlow(x, y, r, rgb, a) {
   if (a <= 0.005 || !(r > 0)) return;
   const ga = ctx.globalAlpha;
   ctx.globalAlpha = ga * Math.min(1, a);
-  ctx.drawImage(_anGlowBlob(rgb, ctxIsCpu(ctx)), x - r, y - r, r * 2, r * 2);
+  const cpu = ctxIsCpu(ctx), s = cpu ? null : _anGlowPlace(rgb);
+  if (s) ctx.drawImage(s.cv, s.x, s.y, s.w, s.h, x - r, y - r, r * 2, r * 2);
+  else ctx.drawImage(_anGlowBlob(rgb, cpu), x - r, y - r, r * 2, r * 2);
   ctx.globalAlpha = ga;
 }
 

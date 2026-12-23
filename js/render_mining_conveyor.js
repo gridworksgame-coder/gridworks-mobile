@@ -2230,9 +2230,12 @@ const PipeFill = (() => {
   // every building that puts the line's fluid out (SOURCES), each pipe
   // keeping the side it was reached from (flowFrom). So the contents always
   // run from producer to consumer, lines that were full when a save loaded
-  // included. Redone every ORIENT seconds (cheap: one pass over the pipes).
-  const ORIENT = 1.2;
-  let lastOrient = -1e9;
+  // included. Redone, ORIENT seconds apart at least, when something it goes by
+  // has changed: a line filled or run dry, a pipe's links, anything built or
+  // cleared, a building turned (reorient). And every ORIENT_ANYWAY for the
+  // rest: a pass over 4,000 pipes is 5 ms, and it was made every 1.2 s.
+  const ORIENT = 1.2, ORIENT_ANYWAY = 8;
+  let lastOrient = -1e9, orientTopo = -1, turned = true;
   // A storage tank or gas holder puts its contents out only at its OUT stub:
   // a pipe on its IN is fed from the other end. (Counting every stub made a
   // line into a tank run backwards from the tank's IN.)
@@ -2272,8 +2275,8 @@ const PipeFill = (() => {
   }
   function begin(p, f, loaded, now) {
     if (!filling.size) lastStart = now;
-    const s = { fluid: f, u: loaded ? 1 : 0, from: -2, full: loaded, dryAt: 0 };
-    st.set(p, s);
+    const s = { fluid: f, u: loaded ? 1 : 0, from: -2, full: loaded, dryAt: 0, links: p._links };
+    st.set(p, s); turned = true;
     if (!loaded) filling.add(p);
     return s;
   }
@@ -2310,14 +2313,17 @@ const PipeFill = (() => {
           if (!f) {
             // A flag can drop for a tick while a line re-settles; only a pipe
             // dry for a while forgets it was full.
-            if (s) { if (!s.dryAt) s.dryAt = now; else if (now - s.dryAt > DRY_FORGET) { st.delete(p); filling.delete(p); } }
+            if (s) { if (!s.dryAt) s.dryAt = now; else if (now - s.dryAt > DRY_FORGET) { st.delete(p); filling.delete(p); turned = true; } }
             continue;
           }
-          if (s && s.fluid === f) { s.dryAt = 0; continue; }
+          if (s && s.fluid === f) { s.dryAt = 0; if (s.links !== p._links) { s.links = p._links; turned = true; } continue; }
           begin(p, f, loaded, now);
         }
       }
-      if (real - lastOrient > ORIENT && typeof allPipes === 'function') { lastOrient = real; orient(); }
+      if (real - lastOrient > ORIENT && typeof allPipes === 'function') {
+        const topo = EntityRegistry.getTopologyVersion();
+        if (turned || topo !== orientTopo || real - lastOrient > ORIENT_ANYWAY) { lastOrient = real; orientTopo = topo; turned = false; orient(); }
+      }
       if (!filling.size) return;
       let started = false;
       for (const p of filling) {
@@ -2334,6 +2340,8 @@ const PipeFill = (() => {
       }
       if (started) lastStart = now;
     },
+    // A building's ports have moved round (input_manager.js rotatePlaced).
+    reorient() { turned = true; },
     // The fill state of pipe `e`, now carrying `fluid`, while it is still
     // filling; null once it is full. A pipe drawn carrying something before
     // the per-tick scan has met it starts empty here, so it never shows full

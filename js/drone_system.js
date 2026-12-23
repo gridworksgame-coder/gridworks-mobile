@@ -593,7 +593,20 @@ const DroneSystem = (() => {
       const len = routeLen(net, d, centreOf(s.port));
       if (len < bestLen) { best = s.port; bestLen = len; }
     }
+    _reach.set(d, { net, len: bestLen, x: d.x, y: d.y, left: REACH_SECS });
     return d.battery * cap <= (bestLen / speed) * 1.2 ? best : null;
+  }
+  // Whether it is time to ask that again. It works out a route to every port
+  // of the network, and was asked for every drone in the air every frame.
+  // Until its battery is down to what the last answer's route takes, plus the
+  // way it has come since, the answer stays no; asked every REACH_SECS all
+  // the same, for a port that has lost its power.
+  const REACH_SECS = 0.2;
+  const _reach = new WeakMap();
+  function chargeDue(port, d, dt) {
+    const c = _reach.get(d);
+    if (!c || (c.left -= dt) <= 0 || c.net !== netOf(port)) return true;
+    return d.battery * batteryCap() <= ((c.len + Math.hypot(d.x - c.x, d.y - c.y)) / flySpeed()) * 1.2;
   }
 
   // ── Jobs ─────────────────────────────────────────────────────────
@@ -610,10 +623,8 @@ const DroneSystem = (() => {
   function repairCandidates() {
     if (_repairList) return _repairList;
     _repairList = [];
-    // active(): every entity but water, trees and bushes, which lightning
-    // and fire never damage (LightningDamageSystem's excluded list) and
-    // which are over half of all() on a grown map.
-    for (const o of EntityRegistry.active()) if (o._lightningDamaged && !o._irreparable) _repairList.push(o);
+    // (Struck, core.js: what is damaged, without a walk of the map to find it.)
+    for (const o of Struck.list()) if (o._lightningDamaged && !o._irreparable) _repairList.push(o);
     return _repairList;
   }
 
@@ -1852,7 +1863,7 @@ const DroneSystem = (() => {
         // Running low: make for the nearest port to charge, then carry on
         // with the job (the route is rebuilt from wherever it tops up). If
         // the nearest port is its own, it just goes home.
-        if (!d._chargingAt && !(d.path && d.path[0] && d.path[0].swap)) {
+        if (!d._chargingAt && !(d.path && d.path[0] && d.path[0].swap) && chargeDue(port, d, dt)) {
           const at = needsCharge(port, d);
           if (at === port) { release(d); d.state = 'home'; return; }
           if (at) { const pc = centreOf(at); d.path = [{ x: pc.x, y: pc.y, swap: at }]; }

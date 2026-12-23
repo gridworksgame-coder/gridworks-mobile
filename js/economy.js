@@ -114,6 +114,30 @@ const Economy = (() => {
     return OUTAGE_PAY_START - (OUTAGE_PAY_START - raw) * OUTAGE_LOSS_SCALE;
   }
 
+  // What the plant, cables, pipes and belts of one type cost to run, so that a
+  // tick doesn't visit thousands of tiles to add up figures that only change
+  // with the map: { u, n } is the same figure n times over (still added one by
+  // one, in the old order, for the same total to the last digit); { e } is one
+  // that has to be looked at, as its upkeep is income it only earns with power.
+  // Made again when anything is built or removed, or the prices change.
+  const _upkeepOf = new Map();
+  function _upkeepList(type) {
+    const topo = EntityRegistry.getTopologyVersion(), base = EntityDefs[type] ? EntityDefs[type].upkeep : 0;
+    let l = _upkeepOf.get(type);
+    if (l && l.topo === topo && l.base === base) return l.runs;
+    const runs = [];
+    let last = null;
+    for (const e of EntityRegistry.getByType(type)) {
+      const u = e.def.upkeep;
+      if (!u) continue;
+      if (u < 0) { runs.push({ e, u: 0, n: 0 }); last = null; }
+      else if (last && last.u === u) last.n++;
+      else runs.push(last = { e: null, u, n: 1 });
+    }
+    _upkeepOf.set(type, { topo, base, runs });
+    return runs;
+  }
+
   return {
     CONSTRUCTION_PAY,
     get balance() { return balance; },
@@ -162,6 +186,14 @@ const Economy = (() => {
           // Something that has to be plugged in earns it only while it has
           // power: these used to pay dark or lit, though their own panels
           // read $0/s unpowered. Parks that draw nothing always pay.
+          if (!rec && _econType !== T.BIOHARVESTER) {
+            for (const r of _upkeepList(_econType)) {
+              if (r.e === null) { for (let i = 0; i < r.n; i++) upkeep += r.u; continue; }
+              const d = r.e.def, u = d.upkeep;
+              if (u && !(u < 0 && d.powerInput > 0 && !r.e.powered)) upkeep += u;
+            }
+            continue;
+          }
           for (const e of EntityRegistry.getByType(_econType)) {
             // A Biofuel Harvester costs more while its automatic mode runs.
             const u = e.type === T.BIOHARVESTER && typeof BioHarvester !== 'undefined' ? BioHarvester.upkeep(e) : e.def.upkeep;

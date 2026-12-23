@@ -143,7 +143,7 @@ var BldWater = (() => {     // var: re-evaluable by dev tools
       idle(() => { ripple = bakeRipples(); glint = bakeGlints('255,250,225', 0x61AB); warm = bakeGlints('255,200,120', 0x7A11);
         bakeCaustics(cv => { caus = cv; }); });
     }
-    if (!caus || !ripple) return null;
+    if (!caus || !ripple) { GroundArt.missing++; return null; }   // (ground painted now is painted again once they are in)
     pats = {
       caus: g.createPattern(caus, 'repeat'), ripple: g.createPattern(ripple, 'repeat'),
       glint: g.createPattern(glint, 'repeat'), warm: g.createPattern(warm, 'repeat'),
@@ -152,11 +152,13 @@ var BldWater = (() => {     // var: re-evaluable by dev tools
   }
 
   // ── Drawing ──────────────────────────────────────────────────────
-  function shapePath(g, shape, x, y, w, h, r) {
-    g.beginPath();
-    if (shape === 'ell') g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-    else if (shape === 'rr' && g.roundRect) g.roundRect(x, y, w, h, Math.min(r || 0, w / 2, h / 2));
-    else g.rect(x, y, w, h);
+  function shapePath(shape, x, y, w, h, r) {
+    if (shape !== 'ell' && !(shape === 'rr' && r)) return null;   // the box itself
+    const p = new Path2D();
+    if (shape === 'ell') p.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    else if (p.roundRect) p.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+    else p.rect(x, y, w, h);
+    return p;
   }
   // One pattern layer over the clipped box, offset by (ox, oy) world px.
   // sc: the pattern's size against the usual (a second layer at another
@@ -186,10 +188,7 @@ var BldWater = (() => {     // var: re-evaluable by dev tools
     const T = baked ? 0 : tt;
     const m = Math.min(w, h);
 
-    g.save();
-    if (shape === 'path') g.clip(o.evenodd ? 'evenodd' : 'nonzero');
-    else if (typeof shape === 'object' && shape) g.clip(shape, o.evenodd ? 'evenodd' : 'nonzero');
-    else { shapePath(g, shape, x, y, w, h, o.r); g.clip(); }
+    clipTo(g, shape === 'path' ? false : typeof shape === 'object' && shape ? shape : shapePath(shape, x, y, w, h, o.r), x, y, w, h, o.evenodd ? 'evenodd' : 'nonzero');
 
     // Depth: a darker middle, shade under the sun-side wall, a pale far rim.
     const dep = (o.depth === undefined ? 0.6 : o.depth) * A;
@@ -262,8 +261,9 @@ var BldWater = (() => {     // var: re-evaluable by dev tools
       }
       g.restore();
     }
-    g.restore();
+    unclip(g);
   }
 
-  return { draw, _state: () => ({ caus: !!caus, ripple: !!ripple, pats: !!pats }) };
+  // `ready`: goes up as the patterns come in.
+  return { draw, ready: () => (caus ? 1 : 0) + (ripple ? 1 : 0), _state: () => ({ caus: !!caus, ripple: !!ripple, pats: !!pats }) };
 })();

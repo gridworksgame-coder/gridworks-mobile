@@ -26,6 +26,7 @@ const WaterSystem = (() => {
   function _clearAll() {
     WATER_SET.clear(); WATER_MASK.fill(0); _ver++;
     if (typeof WaterLook !== 'undefined') WaterLook.invalidate();
+    if (typeof GroundTiles !== 'undefined') GroundTiles.clear();
   }
 
   function isWater(c, r) {

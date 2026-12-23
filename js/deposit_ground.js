@@ -619,7 +619,7 @@ const DepositGround = (() => {
     return list;
   }
 
-  const _baked = new Map();   // deposit key -> { cv, ver, x, y, size }: its whole photo ground, baked
+  const _baked = new Map();   // deposit key -> { cv, g, ver, x, y, size }: its whole photo ground, baked
   function draw(tc, e, lod) {
     const s = STYLES[e.type];
     if (!s) return;
@@ -648,7 +648,8 @@ const DepositGround = (() => {
     if (s.photo && typeof PhotoGround !== 'undefined') {
       const ver = PhotoGround.version();
       let b = _baked.get(k.key);
-      if (!b || b.ver !== ver) {
+      if (!b || (b.miss && b.ver !== ver)) {   // (made again only if a picture was missing)
+        const miss = GroundArt.missing;
         const ph = PhotoGround.patch({ key: k.key, cx: f.cx, cy: f.cy, R: f.R, outline: sc => pathFor(f, sc), ...s.photo });
         if (ph) {
           const px = ph.cv.width, sc = px / ph.size;
@@ -661,11 +662,10 @@ const DepositGround = (() => {
           bg.drawImage(ph.cv, 1, 1);
           bg.setTransform(sc, 0, 0, sc, 1 - ph.x * sc, 1 - ph.y * sc);
           const kb = Object.assign({}, k, { tc: bg, photo: true });
-          bg.save();
-          bg.clip(pathFor(f, 1.04));   // the photo's outer fade edge (PhotoGround.featherMask)
+          clipTo(bg, pathFor(f, 1.04), f.cx - f.R * 1.3, f.cy - f.R * 1.3, f.R * 2.6, f.R * 2.6);   // the photo's outer fade edge (PhotoGround.featherMask)
           s.features(kb);
           s.detail(kb);
-          bg.restore();
+          unclip(bg);
           // Fade the stains and rocks out with the photo, so nothing on it
           // ends on a hard line where the ground thins into the grass.
           bg.save();
@@ -674,12 +674,13 @@ const DepositGround = (() => {
           PhotoGround.blit(bg, ph.mask, 1, 1, px, px);
           bg.restore();
           _tufts(kb, s, 1);
-          PhotoGround.forget(k.key);                       // the bake holds it now
-          b = { cv, ver, x: ph.x, size: ph.size, y: ph.y };
+          PhotoGround.forget(k.key);                       // the bake holds it now (a copy, with its clear border)
+          b = { cv, g: bg, ver, x: ph.x, size: ph.size, y: ph.y, miss: GroundArt.missing !== miss };
           _baked.set(k.key, b);
         }
       }
-      if (b && b.ver === ver) {
+      if (b) {
+        if (b.miss) GroundArt.missing++;
         tc.save();
         tc.imageSmoothingEnabled = true;
         PhotoGround.blit(tc, b.cv, b.x, b.y, b.size, b.size);
@@ -697,18 +698,38 @@ const DepositGround = (() => {
     tc.fillStyle = g;
     tc.fill(pathFor(f, 1.0));
 
-    tc.save();
-    tc.clip(pathFor(f, 0.97));
+    clipTo(tc, pathFor(f, 0.97), f.cx - f.R * 1.3, f.cy - f.R * 1.3, f.R * 2.6, f.R * 2.6);
     _blobs(k, 10 + Math.round(k.Rt * 1.2), 1500, 0.08 * k.Rt, 0.16 * k.Rt, s.tones, 0.82);
     s.features(k);
     if (lod > 0) {
       _grain(k, 7, s.grain);
       s.detail(k);
     }
-    tc.restore();
+    unclip(tc);
 
     _tufts(k, s, lod);
   }
+
+  // What the deposits in this world are painted from is fetched, and their
+  // rocks coloured, before the first of them is seen: one coming on screen
+  // without it shows the painted ground first. Looked at again now and then
+  // (Sandbox places new kinds).
+  let _artAt = 0;
+  function _artAhead() {
+    const now = performance.now();
+    if (now < _artAt || typeof EntityRegistry === 'undefined' || typeof PhotoGround === 'undefined') return false;
+    const m0 = GroundArt.missing;
+    const kind = (rim, inner, rocks, filter) => {
+      PhotoGround.img(rim); if (inner) PhotoGround.img(inner);
+      if (rocks) for (const u of [0.1, 0.3, 0.6, 0.9]) _rockImg({ rockFilter: filter }, _spriteRock(rocks, u));
+    };
+    for (const t of TYPES) { const s = STYLES[t]; if (s.photo && EntityRegistry.getByType(t).size) kind(s.photo.rim, s.photo.inner, s.rockSprites, s.rockFilter); }
+    if (EntityRegistry.getByType(T.OILDEPOSIT).size) for (const u of [0.1, 0.3, 0.6, 0.9]) _spriteRock('oil_seep', u);
+    if (EntityRegistry.getByType(T.GEODEPOSIT).size) kind('ground_geo_rim', 'ground_geo_altered', 'rock_geo', 'saturate(0.45) brightness(0.92)');   // (the hot springs' ground, render_core.js)
+    _artAt = now + (GroundArt.missing !== m0 ? 100 : 3000);
+    return false;
+  }
+  if (typeof SpareTime !== 'undefined') SpareTime.add('deposit art', _artAhead);
 
   // Dead grass tufts round the rim (outside the clip)
   function _tufts(k, s, lod) {
@@ -745,15 +766,16 @@ const DepositGround = (() => {
   return {
     // Background-cache key: a hash of every patched deposit's type and
     // position (see GeoField.version for why a count is not enough).
-    version() {
+    places() {
       if (typeof EntityRegistry === 'undefined') return 0;
       let v = 0;
       for (let t = 0; t < TYPES.length; t++)
         for (const e of EntityRegistry.getByType(TYPES[t]))
           v = (v + e.col * 73856093 + e.row * 19349663 + (t + 1) * 83492791) | 0;
-      // ...and rebake as the photo textures and rock sprites arrive.
-      return v + ':' + (typeof PhotoGround !== 'undefined' ? PhotoGround.version() : 0);
+      return v;
     },
+    // ...and rebake as the photo textures and rock sprites arrive.
+    version() { return this.places() + ':' + (typeof PhotoGround !== 'undefined' ? PhotoGround.version() : 0); },
 
     // Every deposit whose patch could touch the given tile rect.
     visible(cStart, cEnd, rStart, rEnd) {
@@ -799,6 +821,6 @@ const DepositGround = (() => {
       return out;
     },
 
-    draw, fieldFor, holeMask,
+    draw, fieldFor, holeMask, types: TYPES,
   };
 })();

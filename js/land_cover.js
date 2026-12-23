@@ -183,6 +183,7 @@ const LandCover = (() => {
       tc.drawImage(im, sx - disp / 2, sy - disp / 2, disp, disp);
       return;
     }
+    GroundArt.missing++;
     const sz = TILE * (big ? 0.3 + H(3) * 0.22 : 0.07 + H(3) * 0.13);
     const pts = [];
     for (let q = 0; q < 7; q++) {
@@ -322,6 +323,8 @@ const LandCover = (() => {
     },
     // Background-cache key (render_main_loop.js).
     version() { _ensure(); return _away() ? 0 : _ver + ':' + _rocksLoaded; },
+    // The same without the art: which shore is where.
+    places() { _ensure(); return _away() ? 0 : _ver; },
     // Shore type of a tile (NONE when it isn't a beach, reed bed or stony shore).
     shoreType(c, r) {
       if (_away() || !_ensure() || c < 0 || r < 0 || c >= COLS || r >= ROWS) return NONE;
@@ -341,7 +344,9 @@ const LandCover = (() => {
     // null while they load; and the image-to-rock size ratio to draw it at.
     rockSprite(u) {
       const im = _rockSprites[Math.min(_rockSprites.length - 1, Math.floor(u * _rockSprites.length))];
-      return im.complete && im.naturalWidth ? im : null;
+      if (im.complete && im.naturalWidth) return im;
+      GroundArt.missing++;
+      return null;
     },
     ROCK_FRAME,
     // Bare ground — no flowers or leaf litter: sand, stony shore, rocky uplands.

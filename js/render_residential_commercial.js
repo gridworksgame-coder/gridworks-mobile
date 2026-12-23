@@ -8812,8 +8812,11 @@ function _indOverImage(key, im, L) {
   let c = _indOverCut.get(key); if (c) return c;
   if (!im.complete || !im.naturalWidth || typeof document === 'undefined') return im;
   const W = im.naturalWidth, H = im.naturalHeight, [x0, x1, v0, v1] = L.rect, TN = Math.tan(Math.PI / 6);
-  c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
   const sx = W / (x1 - x0), sy = H / (v1 - v0), X = x => (x - x0) * sx, Y = (y, z) => (v1 - (y + z * TN)) * sy;
+  // The layer (or a smaller copy of it, ArtMips.derive), then the cuts, in
+  // the whole layer's pixels.
+  const work = (g, src, w, h) => {
+  g.drawImage(src, 0, 0, w, h); g.setTransform(w / W, 0, 0, h / H, 0, 0);
   g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
   const cut = (ax, ay, bx, by, m = 2) => g.fillRect(Math.min(ax, bx) - m, Math.min(ay, by) - m, Math.abs(bx - ax) + 2 * m, Math.abs(by - ay) + 2 * m);
   const sign3 = (p) => { if (!Array.isArray(p) || p.length < 3 || !Array.isArray(p[0])) return; const [a, b, d] = p; cut(X(a[0]), Y(a[1], a[2]), X(b[0]), Y(d[1], d[2]), 3); };
@@ -8822,6 +8825,9 @@ function _indOverImage(key, im, L) {
   for (const k of _IND_OVER_KEEP_WINS) (L[k] || []).forEach(w => { if (Array.isArray(w) && w.length >= 5 && typeof w[4] === 'number') cut(X(w[0]), Y(w[2], w[4]), X(w[1]), Y(w[2], w[3]), 1); });
   (L.clocks || (L.clock ? [L.clock] : [])).forEach(([x, y, z, r]) => cut(X(x - r), Y(y, z + r), X(x + r), Y(y, z - r), 2));
   (L.platSigns || []).forEach(p => { if (p.length >= 5 && typeof p[3] === 'number' && p[3] > p[0]) cut(X(p[0]), Y(p[1], p[4]), X(p[3]), Y(p[1], p[2]), 2); else if (Array.isArray(p) && p.length === 3) { const [x, y, z] = p; cut(X(x), Y(y, z + 0.5), X(x + 1.5), Y(y, z - 0.1), 2); } });
+  };
+  c = typeof ArtMips !== 'undefined' ? ArtMips.derive(im, work) : null;
+  if (!c) { c = document.createElement('canvas'); c.width = W; c.height = H; work(c.getContext('2d'), im, W, H); }
   _indOverCut.set(key, c); return c;
 }
 // ── Goods: the produced items the live layers move about ──────────────
@@ -9435,7 +9441,9 @@ const WinStamp = (() => {
       // stay live and never fill the cache with stamps used once.
       let sm = seen.get(c.canvas);
       if (!sm) { sm = new Map(); seen.set(c.canvas, sm); }
-      const at = ix + ',' + iy + ',' + win;
+      // (On screen in a fast pan the window is where it was on the map, not
+      // on the canvas: Camera.snapped.)
+      const pan = Camera.snapped && c.canvas === canvas, at = (pan ? ix + Math.round(Camera.x * Camera.zoom * RENDER_SCALE) : ix) + ',' + (pan ? iy + Math.round(Camera.y * Camera.zoom * RENDER_SCALE) : iy) + ',' + win;
       if (sm.get(at) !== key) { if (!sm.has(at)) { seenN++; if (sm.size > 4000) { seenN -= sm.size; sm.clear(); } } sm.set(at, key); N.first++; return false; }
       const cw = Math.ceil(qx / Q + dw) + PAD * 2, ch = Math.ceil(qy / Q + dh) + PAD * 2;
       const cv = document.createElement('canvas');

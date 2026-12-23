@@ -219,6 +219,11 @@ const TerrainSystem = (() => {
     if (!H || WaterSystem.getWaterTiles().size !== _waterSig) _build();
   }
 
+  // The field itself, for the ground's painters in threads of their own
+  // (ground_painters.js), and how one takes it on.
+  const fields = () => ({ H, WD, ver: _ver });
+  function adopt(h, wd, ver) { H = h; WD = wd; HB = null; _ver = ver; }
+
   // ── Queries ────────────────────────────────────────────────────────
   function _away() { return typeof ContractSystem !== 'undefined' && !!ContractSystem.isAway?.(); }
   function active() { return !!H && !_away(); }
@@ -423,6 +428,7 @@ const TerrainSystem = (() => {
     }
     sg.putImageData(si, 0, 0);
     tg.putImageData(ti, 0, 0);
+    _shadeCv._rev = _tintCv._rev = _ver;   // (which picture it holds: ground_painter_worker.js)
   }
 
   // Marching squares between tile centres, one path per weight.
@@ -544,7 +550,7 @@ const TerrainSystem = (() => {
   }
 
   return {
-    generate, save, load, syncToWater,
+    generate, save, load, syncToWater, fields, adopt,
     active, version: () => _ver,
     sample, elevAt, waterDist, biome, exposure, windMult, lightningMult, valleyDepth, damHead,
     steepness, buildCostMult, climbFactor, viewFor, viewLabel,

@@ -982,9 +982,37 @@ const PowerNetwork = (() => {
       rest.push(e);
       if (e.type === T.PROTECTOR || e.type === T.PROTECTOR2 || e.type === T.PROTECTOR3 || e.type === T.GEOWELL || e.type === T.HYDROTURBINE) bays.push(e);
     }
-    s = { wires, rest, bays, hasWire: wires.length > 0 };
+    // net, load, cap, stress, cong, pstate, struck: see Quiet grid below.
+    s = { wires, rest, bays, hasWire: wires.length > 0, net: { load: 0 }, load: 0, cap: NaN, stress: 0, cong: 0, pstate: -1, struck: false };
     _splits.set(component, s);
     return s;
+  }
+
+  // ── Quiet grid ─────────────────────────────────────────────────────
+  // A big city has thousands of cable tiles, and on a healthy grid all a tick
+  // did with them was write into each one what it already held: the same
+  // network, powered, not failed, the same rating. Three walks over every
+  // span, ten times a second, were most of this tick, and nearly all of that
+  // was waiting for memory. So once a full pass has been through a settled
+  // grid, the spans are left alone while nothing about them changes: the
+  // networks are the ones of the last tick, no span's `failed` was written
+  // (WireFaults, core.js) and no open span is due to reclose. Their load is
+  // read off their network's record (`load`, core.js), so it stays current.
+  // A network whose power, rating or strain does change has its own spans
+  // written, as before; anything else falls back to the full pass.
+  // { comps, faults, sig, count: what the pass before this one went by;
+  //   open: spans open then; loose: spans on no network; conductors: networks
+  //   with a cable, pole or tower on them }
+  let _quiet = null;
+  // Everything the reset pass visits, cables apart from the rest.
+  let _restTypes = null;
+  const _lineTypes = () => [T.WIRE, T.POLE, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR];
+  function _resetTypes() {
+    if (!_restTypes) {
+      const line = new Set([..._lineTypes(), T.WATER, T.TREE, T.BUSH]);
+      _restTypes = [...new Set(Object.values(T))].filter(t => t !== undefined && !line.has(t));
+    }
+    return _restTypes;
   }
 
   // A Geothermal Well sitting on a 3-tall deposit only takes the top two
@@ -1295,7 +1323,9 @@ const PowerNetwork = (() => {
     return cap * (typeof WeatherEventSystem !== 'undefined' ? WeatherEventSystem.getLineMult() : 1);
   }
 
-  function applyWireLoads() {
+  // comps: this tick's networks, in the order their ids were given out.
+  // quiet: the record the spans were left alone for, or null (see Quiet grid).
+  function applyWireLoads(comps, quiet) {
     // Re-count every protection tier standing on each network.
     // Iterate only the relevant type sets instead of the entire registry —
     // protectors/wires/poles are a small fraction of a city's entities
@@ -1312,10 +1342,10 @@ const PowerNetwork = (() => {
     // error to read. So conductor-less units are excluded from the count and
     // flagged, and the flag is what the info panel and the advisory below
     // report.
-    const _netHasConductor = new Set();
+    const _netHasConductor = quiet ? quiet.conductors : new Set();
     // Spans of one network mostly come one after another: only a new id is added.
     let _lastNet = -1;
-    for (const type of [T.WIRE, T.POLE, T.POWERTOWER]) {
+    if (!quiet) for (const type of [T.WIRE, T.POLE, T.POWERTOWER]) {
       for (const e of EntityRegistry.getByType(type)) {
         const nid = e.networkId;
         if (nid >= 0 && nid !== _lastNet) { _netHasConductor.add(nid); _lastNet = nid; }
@@ -1394,19 +1424,27 @@ const PowerNetwork = (() => {
       const stress = cap > 0 ? (load || 0) / cap : 0;
       if (stress > 0.8 && stress <= 1.0) _yellowNet.add(nid);
     }
-    if (_yellowNet.size) for (const type of [T.WIRE, T.POLE]) for (const e of EntityRegistry.getByType(type)) {
-      if (!(e.networkId >= 0) || !_yellowNet.has(e.networkId) || (e.failed && e._failedAt) || e._weatherFailed || e._prevFailed) continue;
+    const _countYellow = (e) => {
+      if (!(e.networkId >= 0) || !_yellowNet.has(e.networkId) || (e.failed && e._failedAt) || e._weatherFailed || e._prevFailed) return;
       _yellowSpans.set(e.networkId, (_yellowSpans.get(e.networkId) || 0) + 1);
+    };
+    if (_yellowNet.size) {
+      if (quiet) { for (const nid of _yellowNet) for (const e of _pnSplit(comps[nid]).wires) _countYellow(e); }
+      else for (const type of [T.WIRE, T.POLE]) for (const e of EntityRegistry.getByType(type)) _countYellow(e);
     }
     // Read once, not once per span: a global the page doesn't define is a
     // slow lookup, and this loop runs over every cable each tick.
     // The network's load and rating, looked up again only when the span
     // belongs to a different network than the one before it.
-    let _lastNid = NaN, _lastLoad = 0, _lastCap = 0;
+    let _lastNid = NaN, _lastLoad = 0, _lastCap = 0, _lastRec = null;
     const _applyLoad = (e) => {
       const nid = e.networkId;
-      if (nid !== _lastNid) { _lastNid = nid; _lastLoad = networkDemand.get(nid) || 0; _lastCap = _effectiveCap(nid); }
-      e.load = _lastLoad;
+      if (nid !== _lastNid) {
+        _lastNid = nid; _lastLoad = networkDemand.get(nid) || 0; _lastCap = _effectiveCap(nid);
+        _lastRec = nid >= 0 && comps[nid] ? _pnSplit(comps[nid]).net : null;
+        if (_lastRec) _lastRec.load = _lastLoad;
+      }
+      if (_lastRec) e._net = _lastRec; else e.load = _lastLoad;
       const effectiveThreshold = _lastCap;
       // A tripped span stays OPEN until the reset pass recloses it
       // (WIRE_RECLOSE_MS). It used to be re-judged here on the very next
@@ -1497,8 +1535,26 @@ const PowerNetwork = (() => {
       // that is unambiguously the overload the player just watched happen.
       if (stress >= REDLINE_STRESS || nowOverloaded) _everRedlined = true;
     };
-    for (const e of EntityRegistry.getByType(T.WIRE)) _applyLoad(e);
-    for (const e of EntityRegistry.getByType(T.POLE)) _applyLoad(e);
+    if (!quiet) {
+      for (const e of EntityRegistry.getByType(T.WIRE)) _applyLoad(e);
+      for (const e of EntityRegistry.getByType(T.POLE)) _applyLoad(e);
+    }
+    for (let nid = 0; nid < comps.length; nid++) {
+      const s = _pnSplit(comps[nid]);
+      if (!s.hasWire) continue;
+      const load = networkDemand.get(nid) || 0, cap = _effectiveCap(nid), stress = cap > 0 ? load / cap : 0;
+      if (quiet) {
+        // Green then and green now, on the same rating: only the load moved.
+        if (stress <= 0.8 && s.stress <= 0.8 && cap === s.cap && (load > 0) === (s.load > 0)) {
+          s.net.load = load;
+          if (stress > _peakStress) _peakStress = stress;
+        } else for (let i = 0; i < s.wires.length; i++) _applyLoad(s.wires[i]);
+      }
+      s.load = load; s.cap = cap; s.stress = stress;
+      s.cong = Math.max(0, Math.min(1, (stress - 0.8) / 0.2));
+    }
+    if (quiet) for (const e of quiet.loose) _applyLoad(e);
+    return _netHasConductor;
   }
 
   // Step 2: finding each panel's shaders is O(n²) across all solar panels. Only
@@ -2021,7 +2077,12 @@ const PowerNetwork = (() => {
       // here because this pass already reads every entity's .failed.
       let _failSig = 0, _failCount = 0;
       const _nowMs = Date.now();
-      for (const e of EntityRegistry.active()) {
+      // Can the cables be left as the last tick left them? See Quiet grid.
+      const _settled = _loadGrace <= 0 && _topoSettle <= 0;
+      let quiet = _settled && _quiet && _quiet.comps === _compCache && _quiet.faults === WireFaults.n && !window.__gwShowcase
+        && !_quiet.open.some(e => e._failedAt && !e._weatherFailed && (_nowMs - e._failedAt) > WIRE_RECLOSE_MS) ? _quiet : null;
+      const _open = [];
+      const _reset = (e) => {
         // Reclose: a tripped span retries after WIRE_RECLOSE_MS. While open it
         // is judged against the island it cut off — which has none of the main
         // network's Surge Protectors and so only the bare 85 kW cap — so a random
@@ -2038,7 +2099,7 @@ const PowerNetwork = (() => {
         const reclose = failed && e._failedAt && !e._weatherFailed && ((_nowMs - e._failedAt) > WIRE_RECLOSE_MS || _topoChanged);
         if (reclose) { e._failedAt = 0; e._wasOverloaded = false; }
         const wasFailed = (type === T.WIRE || type === T.POLE) && failed && !reclose;
-        if (wasFailed) { _failCount++; _failSig = (_failSig * 31 + (e.row * COLS + e.col)) | 0; }
+        if (wasFailed) { _failCount++; _failSig = (_failSig * 31 + (e.row * COLS + e.col)) | 0; _open.push(e); }
         e._prevFailed = reclose ? false : failed;  // keep on entity for floodFill
         e.powered    = false;
         if (e._constructing) e._sitePowered = false;
@@ -2049,7 +2110,12 @@ const PowerNetwork = (() => {
         // resets to not-failed.
         e.failed     = wasFailed;
         e.networkId  = -1;
-      }
+      };
+      if (quiet) {
+        for (const type of _resetTypes()) for (const e of EntityRegistry.getByType(type)) _reset(e);
+        _failSig = quiet.sig; _failCount = quiet.count;
+      } else for (const e of EntityRegistry.active()) _reset(e);
+      const _faultsNow = WireFaults.n;
       PerfMonitor.record('PN: reset pass', performance.now() - _phT0);
 
       // 1c. Wire loads assigned after component loop — see applyWireLoads() below.
@@ -2123,6 +2189,11 @@ const PowerNetwork = (() => {
       const { sig: _relaySig, n: _relayCount } = _deadRelaySignature();
       const _components = _getComponents(_failSig, _failCount, _relaySig, _relayCount);
       PerfMonitor.record('PN: components', _components.length);
+      // Rebuilt after all (a tower struck or mended): the cables get their reset now.
+      if (quiet && _components !== quiet.comps) {
+        for (const type of _lineTypes()) for (const e of EntityRegistry.getByType(type)) _reset(e);
+        quiet = null;
+      }
       // A crew's portable starter (ContractSystem.starterOn): on a finished
       // crew build it tops up any wired network of the crew's own until that
       // network's plant can carry it alone. Off everywhere else.
@@ -2176,16 +2247,23 @@ const PowerNetwork = (() => {
           // demand, in one pass of its own — they are typically the large
           // majority of a component's members, since a built-up city's wire
           // count usually dwarfs every other entity type combined.
-          for (let _ci = 0; _ci < _wires.length; _ci++) {
-            const e = _wires[_ci];
-            e.networkId = netId;
-            e.charging  = false;
-            // A lightning-struck span is dead weight: no congestion either.
-            if (!e._lightningDamaged) {
-              const cf = e.congestionFactor || 0;
-              if (cf > worstCongestion) worstCongestion = cf;
+          // Left alone, with the congestion the network itself showed, while
+          // the grid is quiet (see Quiet grid).
+          const _still = !!quiet && !_split.struck;
+          if (_still) worstCongestion = _split.cong;
+          else {
+            _split.struck = false;
+            for (let _ci = 0; _ci < _wires.length; _ci++) {
+              const e = _wires[_ci];
+              e.networkId = netId;
+              e.charging  = false;
+              // A lightning-struck span is dead weight: no congestion either.
+              if (!e._lightningDamaged) {
+                const cf = e.congestionFactor || 0;
+                if (cf > worstCongestion) worstCongestion = cf;
+              } else _split.struck = true;
+              e._liveDemand = 0;
             }
-            e._liveDemand = 0;
           }
           for (let _ci = 0; _ci < _rest.length; _ci++) {
             _rest[_ci].networkId = netId;
@@ -2486,8 +2564,8 @@ const PowerNetwork = (() => {
           if (_checkGrid && _gridSrc) {
             const idle = supply > 0.5 && demand < 0.5;
             let w = 0; const gens = [];
-            for (let _ci = 0; _ci < component.length; _ci++) {
-              const ge = component[_ci];
+            for (let _ci = 0; _ci < _rest.length; _ci++) {
+              const ge = _rest[_ci];
               if (!_isGridSource(ge)) continue;
               ge._strandedFor = idle ? (ge._strandedFor || 0) + GRID_CHECK_MS / 1000 : 0;
               if (idle) gens.push(ge);
@@ -2511,9 +2589,13 @@ const PowerNetwork = (() => {
           // .filter(...).length passes (each an O(n) scan plus a throwaway
           // array) immediately afterward for the exact same information.
           let _houseCount = 0;
-          if (!hasPower && supply > 0 && demand > 0) {
+          // Its cables hold this state already? (0 dark, 1 powered, 2 short)
+          const _pstate = !hasPower && supply > 0 && demand > 0 ? 2 : hasPower ? 1 : 0;
+          const _keep = _still && _split.pstate === _pstate;
+          _split.pstate = _pstate;
+          if (_pstate === 2) {
             // Was ANY entity in this component NOT already marked insufficient?
-            const isNewDeficit = component.some(e => !e._insufficient);
+            const isNewDeficit = (_keep ? _rest : component).some(e => !e._insufficient);
             if (isNewDeficit) {
               SFX.burnout(0.6);
               // Stamp the outage start so we can gate the "back online" chime
@@ -2537,7 +2619,7 @@ const PowerNetwork = (() => {
                   '#ff8040', '#180a00', '#804020', 'early-biofuel-hint');
               }
             }
-            component.forEach(e => {
+            (_keep ? _rest : component).forEach(e => {
               if (e._lightningDamaged) { e.powered = false; return; }
               if (e._constructing) e._sitePowered = false;
               e._insufficient = true;  e.powered = false;
@@ -2553,7 +2635,7 @@ const PowerNetwork = (() => {
             // rather than by a pass of its own first.
             const _shedOn = typeof CircuitSwitchSystem !== 'undefined' && CircuitSwitchSystem.anyShed();
             let wasDeficit = false;
-            for (let _ci = 0; _ci < _wires.length; _ci++) {
+            if (!_keep) for (let _ci = 0; _ci < _wires.length; _ci++) {
               const e = _wires[_ci];
               if (e._insufficient) wasDeficit = true;
               if (e._lightningDamaged) { e.powered = false; continue; }
@@ -2601,8 +2683,8 @@ const PowerNetwork = (() => {
           // state, not just this tick's transitions.
           if (_checkGrid) {
             const onGrid = _gridSrc && _hasWire;
-            for (let _ci = 0; _ci < component.length; _ci++) {
-              const e = component[_ci];
+            for (let _ci = 0; _ci < _rest.length; _ci++) {
+              const e = _rest[_ci];
               if (!_tracksGridLink(e)) continue;
               // A building actually receiving power is connected, whatever
               // this component holds — power can arrive through a substation
@@ -2644,15 +2726,27 @@ const PowerNetwork = (() => {
       // Apply wire loads now that all networkIds and demands are known.
       PerfMonitor.record('PN: component loop', performance.now() - _phT1);
       const _phT2 = performance.now();
-      applyWireLoads();
+      const _conductors = applyWireLoads(_components, quiet);
       PerfMonitor.record('PN: applyWireLoads', performance.now() - _phT2);
       networkDemand.clear();
+      // What the next tick may leave alone (see Quiet grid). A span that
+      // tripped just now moved WireFaults past _faultsNow, and one struck,
+      // mended or laid rebuilds the components.
+      if (!quiet) {
+        _quiet = null;
+        if (_settled && !window.__gwShowcase) {
+          const loose = [];
+          for (const type of [T.WIRE, T.POLE]) for (const e of EntityRegistry.getByType(type)) if (!(e.networkId >= 0)) loose.push(e);
+          _quiet = { comps: _components, faults: _faultsNow, sig: _failSig, count: _failCount, open: _open, loose, conductors: _conductors };
+        }
+      }
 
       // Dev-mode power override (DevMode "Power All Buildings" / "Power
       // Selected"). Applied last so the real network result is computed and
       // then overruled, and every system ticking after this reads it as
       // powered. Lightning-wrecked buildings stay dark — they're out of service.
       if (typeof DevMode !== 'undefined' && DevMode.hasPowerOverrides) {
+        _quiet = null;   // the cables no longer hold what their networks gave them
         for (const e of EntityRegistry.all()) {
           if (e.powered || e._lightningDamaged || !DevMode.forcesPower(e)) continue;
           e.powered = true;
@@ -2694,8 +2788,11 @@ const PowerNetwork = (() => {
       // The cheap any-tripped test runs every tick; the full classifying
       // scan only once, when the card is actually due.
       let _anyFailed = false;
-      for (const e of EntityRegistry.getByType(T.WIRE))  { if (e.failed && !e._weatherFailed) { _anyFailed = true; break; } }
-      if (!_anyFailed) for (const e of EntityRegistry.getByType(T.POLE)) { if (e.failed && !e._weatherFailed) { _anyFailed = true; break; } }
+      if (quiet && quiet.faults === WireFaults.n) _anyFailed = quiet.open.some(e => e.failed && !e._weatherFailed);
+      else {
+        for (const e of EntityRegistry.getByType(T.WIRE))  { if (e.failed && !e._weatherFailed) { _anyFailed = true; break; } }
+        if (!_anyFailed) for (const e of EntityRegistry.getByType(T.POLE)) { if (e.failed && !e._weatherFailed) { _anyFailed = true; break; } }
+      }
       if (_anyFailed) {
         if (_overloadSince === null) _overloadSince = Date.now();
         else if (!_overloadAdvised && Date.now() - _overloadSince >= OVERLOAD_ADVISORY_DELAY) {

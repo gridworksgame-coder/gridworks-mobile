@@ -396,6 +396,21 @@ const ZoneSystem = (() => {
     }) || _heldNational().some(r => col >= r.minC - m && col <= r.maxC + m && row >= r.minR - m && row <= r.maxR + m);
   }
 
+  // Every tile getZoneAt or isInGovZone says yes to, as boxes [c0, r0, c1, r1]
+  // (both ends in), for whoever asks about a whole stretch of ground.
+  let _boxes = [], _boxesVer = -1, _boxesHeld = null;
+  function takenBoxes() {
+    const held = _heldNational(), m = DETACHED_BUFFER;
+    if (_boxesVer === _version && _boxesHeld === held) return _boxes;
+    _boxesVer = _version; _boxesHeld = held; _boxes = [];
+    for (const key in zoneRects) zoneRects[key].forEach((r, i) => {
+      const b = key === 'government' && i > 0 ? Math.max(m, PADDING) : PADDING;
+      _boxes.push([r.minC - b, r.minR - b, r.maxC + b, r.maxR + b]);
+    });
+    for (const r of held) _boxes.push([r.minC - m, r.minR - m, r.maxC + m, r.maxR + m]);
+    return _boxes;
+  }
+
   // True if a w×h footprint at (col, row) comes within NATIONAL_DEPOSIT_GAP
   // of the National Government Zone or the land held for it to grow into
   // (_heldNational). Survey finds check this (isOuterZone), so no deposit is
@@ -678,7 +693,7 @@ const ZoneSystem = (() => {
   function getZoneRects(key) { return zoneRects[key] || []; }
 
   return { noteFootprintChanged, zoneFor, PARK_REACH, GOV_RING_MIN, GOV_RING_MAX,
-           ZONE_MIN_GAP, ZONE_GROW_GAP, rectGap, crowdsZones, footprintCrowdsZones, addBuilding, removeBuilding, rebuild, setGovZone, expandGovZone, addGovZone, joinGovZone, planRect, NATIONAL_ZONE_LABEL, expandZoneRect, govZoneCentre, isInGovZone, onNationalLand, distToGovZone, render, getZoneAt, zoneLabel, setZoneName, buildZonePanel, hasZone, zoneCount, getZoneRects, getVersion, serialise, loadState };
+           ZONE_MIN_GAP, ZONE_GROW_GAP, takenBoxes, rectGap, crowdsZones, footprintCrowdsZones, addBuilding, removeBuilding, rebuild, setGovZone, expandGovZone, addGovZone, joinGovZone, planRect, NATIONAL_ZONE_LABEL, expandZoneRect, govZoneCentre, isInGovZone, onNationalLand, distToGovZone, render, getZoneAt, zoneLabel, setZoneName, buildZonePanel, hasZone, zoneCount, getZoneRects, getVersion, serialise, loadState };
 })();
 
 // Message log — stores recent toasts for the player to review

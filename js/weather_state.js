@@ -65,19 +65,8 @@ const CloudState = (() => {
    worked out once, and again only when a zone has changed; as the cover
    moves a step, each chunk is repainted from its field, a cheap threshold,
    so the whole view moves with it. */
-// Seasonal ground washes, cut away from deposit ground (FrostSystem.render).
-let _seasonCv = null, _seasonCtx = null;
-function _seasonLayer(main) {
-  const w = main.canvas.width, h = main.canvas.height;
-  if (!_seasonCv) { _seasonCv = document.createElement('canvas'); _seasonCtx = _seasonCv.getContext('2d'); }
-  if (_seasonCv.width !== w || _seasonCv.height !== h) { _seasonCv.width = w; _seasonCv.height = h; }
-  const g = _seasonCtx;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-  g.clearRect(0, 0, w, h);
-  g.setTransform(main.getTransform());
-  return g;
-}
+// Where deposits lie bare in a stretch of ground (world px): soft-edged masks to
+// cut the season's colours back out with (FrostSystem.skin), or null.
 function _depositHoles(x, y, w, h) {
   if (typeof PhotoGround === 'undefined') return null;
   const pad = 1;   // visible() already allows for the widest patch
@@ -208,126 +197,156 @@ const FrostSystem = (() => {
   // flower a patch is mostly made of (a run of buttercups, a drift of
   // daisies). Each world has its own layout: the fields are offset by a seed
   // from the city's name and where City Hall stands (_flowerSeed), and
-  // nothing is saved, so any world — new or old — gets it as it loads. Drawn
-  // into FL_CHUNK-tile canvases once, then just stamped.
+  // nothing is saved, so any world — new or old — gets it as it loads. Part
+  // of the painted ground (skin, below), a stamp each from a small sheet of
+  // them drawn at the ground's own size.
   const FL_PETALS = ['#ffffff', '#f6e04a', '#f2b8d4', '#b08ae0', '#8ab8f0'];
-  const FL_CHUNK = 16, FL_MAX_CHUNKS = 36, FL_BAKES_PER_FRAME = 3, FL_CHECKS_PER_FRAME = 8;
-  // Zoomed out, chunks are baked at half resolution (the flowers are a pixel
-  // or two there anyway), so a view of 70+ chunks costs a quarter the memory.
-  const FL_LOW_ZOOM = 0.6;
-  const _flChunks = new Map();       // "scale|cx,cy" -> { canvas, mask, ver }, least recently used first
+  const FL_SIZES = 4, FL_R0 = 0.9, FL_R1 = 0.8;   // stamps: petals' reach r = R0 .. R0 + R1, world px
   let _flSeedKey = null, _flOX = 0, _flOY = 0;
   function _flowerSeed() {
     const name = typeof CityInfo !== 'undefined' ? CityInfo.getCityName() : '';
     const hall = typeof ZoneSystem !== 'undefined' && ZoneSystem.govZoneCentre ? ZoneSystem.govZoneCentre() : null;
     const key = name + '|' + (hall ? Math.round(hall.c) + ',' + Math.round(hall.r) : '');
     if (key !== _flSeedKey) {
-      _flSeedKey = key; _flChunks.clear();
+      _flSeedKey = key;
       let h = 2166136261;
       for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619) >>> 0;
       _flOX = (h % 9973) * 97; _flOY = ((h >>> 12) % 9967) * 89;   // where in the noise this world's map sits
     }
+    return key;
   }
-  // Flowers grow on open grass only. This layer is drawn over the zones and
-  // roads (with the frost, under the entities), so without this they lay
-  // across plazas, car parks and the road. Not on a zone (its paving and
-  // lawns are its own), not where anything stands (a road, a building, a
-  // pole), and not on water. One byte per tile of a chunk.
-  // getZoneAt, not the bare rects: a zone's ring road and pavement are drawn
-  // in its padding, a tile outside the rect, and flowers landed on them.
-  function _flMask(cx, cy) {
-    const c0 = cx * FL_CHUNK, r0 = cy * FL_CHUNK;
-    const zs = typeof ZoneSystem !== 'undefined' ? ZoneSystem : null;
-    const water = typeof WaterSystem !== 'undefined' && WaterSystem.isWater;
-    const lc = typeof LandCover !== 'undefined' && LandCover.growth ? LandCover : null;
-    const m = new Uint8Array(FL_CHUNK * FL_CHUNK);
-    for (let j = 0; j < FL_CHUNK; j++) for (let i = 0; i < FL_CHUNK; i++) {
-      const c = c0 + i, r = r0 + j;
-      if (!GridManager.inBounds(c, r) || GridManager.getEntity(c, r)) continue;
-      if (zs && ((zs.getZoneAt && zs.getZoneAt(c, r)) || (zs.isInGovZone && zs.isInGovZone(c, r)))) continue;
-      if (water && WaterSystem.isWater(c, r)) continue;
-      // Thinning out as the uplands turn to stone, none on sand or a stony
-      // bank (LandCover.growth), the same as the meadow clutter.
-      if (lc && lc.growth(c, r) < (((c * 73856093) ^ (r * 19349663)) >>> 0) % 1000 / 1000) continue;
-      m[j * FL_CHUNK + i] = 1;
+  const _flSheets = new Map();       // px to a world px -> { cv, s: a stamp's side in px }
+  function _flSheet(cz) {
+    let sh = _flSheets.get(cz);
+    if (sh) { _flSheets.delete(cz); _flSheets.set(cz, sh); return sh; }
+    // Each flower four times: with its middle in either half of a pixel, across
+    // and down, each turned its own way. Copied pixel for pixel, that keeps the
+    // smallest ones crisp, a quarter of a pixel off at most. Drawn four times
+    // as big and halved twice where a petal is under a pixel: circles that
+    // small come out too faint or too heavy drawn straight.
+    const s = 2 * Math.ceil((FL_R0 + FL_R1) * 1.75 * cz) + 2, W = s * FL_SIZES * 4, H = s * FL_PETALS.length, k = cz < 2 ? 4 : 1;
+    let cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
+    const g = cv.getContext('2d');
+    g.scale(k, k);
+    FL_PETALS.forEach((petal, j) => {
+      for (let i = 0; i < FL_SIZES; i++) for (let q = 0; q < 4; q++) {
+        const r = (FL_R0 + (i + 0.5) / FL_SIZES * FL_R1) * cz, x = (i * 4 + q + 0.5) * s - 0.25 + (q & 1) / 2, y = (j + 0.5) * s - 0.25 + (q >> 1) / 2, a0 = (q + 0.5) / 4 * 1.2566;
+        g.fillStyle = petal;
+        for (let p = 0; p < 5; p++) { const a = p * 1.2566 + a0; g.beginPath(); g.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.75, 0, Math.PI * 2); g.fill(); }
+        g.fillStyle = petal === '#f6e04a' ? '#c8801e' : '#f0c030';
+        g.beginPath(); g.arc(x, y, r * 0.55, 0, Math.PI * 2); g.fill();
+      }
+    });
+    for (let w = k; w > 1; w /= 2) {
+      const c = document.createElement('canvas'); c.width = cv.width / 2; c.height = cv.height / 2;
+      const cg = c.getContext('2d'); cg.imageSmoothingEnabled = true;
+      cg.drawImage(cv, 0, 0, c.width, c.height);
+      cv.width = cv.height = 0; cv = c;
     }
-    return m;
+    if (_flSheets.size > 5) { const [old, o] = _flSheets.entries().next().value; o.cv.width = o.cv.height = 0; _flSheets.delete(old); }
+    cv._rev = 0;                           // (never drawn on again: ground_painter_worker.js)
+    _flSheets.set(cz, sh = { cv, s });
+    return sh;
   }
-  const _flSameMask = (a, b) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return false; return true; };
-  // What the world looked like when a chunk's mask was taken: when either
-  // count moves, the chunks on screen re-check their mask (and rebake only
-  // if it actually changed).
-  const _flWorldVer = () => (typeof ZoneSystem !== 'undefined' && ZoneSystem.getVersion ? ZoneSystem.getVersion() : 0) + '|' +
-                            (typeof EntityRegistry !== 'undefined' && EntityRegistry.getChangeVersion ? EntityRegistry.getChangeVersion() : 0) + '|' +   // trees too: flowers grow where one stood
-                            (typeof LandCover !== 'undefined' ? LandCover.version() : 0);
-  function _bakeFlowers(cx, cy, scale, mask) {
-    const SZ = FL_CHUNK * TILE * scale, c = document.createElement('canvas');
-    c.width = c.height = SZ;
-    const g = c.getContext('2d');
-    g.scale(scale, scale);
-    for (let j = 0; j < FL_CHUNK; j++) for (let i = 0; i < FL_CHUNK; i++) {
-      if (!mask[j * FL_CHUNK + i]) continue;
-      const col = cx * FL_CHUNK + i, row = cy * FL_CHUNK + j;
+  // Flowers grow on open grass only. Not on a zone (its paving and lawns are
+  // its own; its ring road and pavement lie a tile outside its rect, hence
+  // takenBoxes), not where anything stands (a road, a building, a pole), and
+  // not on water; thinning out as the uplands turn to stone, none on sand or
+  // a stony bank (LandCover.growth), the same as the meadow clutter.
+  function _drawWildflowers(g, x0, y0, x1, y1) {
+    const c0 = Math.max(0, Math.floor(x0 / TILE) - 1), c1 = Math.min(COLS - 1, Math.floor(x1 / TILE) + 1);
+    const r0 = Math.max(0, Math.floor(y0 / TILE) - 1), r1 = Math.min(ROWS - 1, Math.floor(y1 / TILE) + 1);
+    const taken = typeof ZoneSystem !== 'undefined' ? ZoneSystem.takenBoxes().filter(b => b[2] >= c0 && b[0] <= c1 && b[3] >= r0 && b[1] <= r1) : [];
+    if (taken.some(b => b[0] <= c0 && b[2] >= c1 && b[1] <= r0 && b[3] >= r1)) return;
+    const water = typeof WaterSystem !== 'undefined' && WaterSystem.isWater, lc = typeof LandCover !== 'undefined' && LandCover.growth ? LandCover : null;
+    _flowerSeed();
+    const at = g.getTransform(), cz = at.a, ex = Math.round(at.e), ey = Math.round(at.f), { cv, s } = _flSheet(cz), half = s / 2;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
       const wx = col * TILE + _flOX, wy = row * TILE + _flOY;
       // How meadowy this spot is: broad patches with a finer ragged edge.
       const m = _noise(wx, wy, TILE * 11) * 0.75 + _noise(wx + 4111, wy + 2777, TILE * 3.5) * 0.25;
       const lam = 0.1 + Math.max(0, m - 0.55) * 11;           // flowers expected on this tile
       const base = Math.floor(lam), n = base + (_hash(col * 3 + 17, row * 5 + 11) < lam - base ? 1 : 0);
-      if (!n) continue;
+      if (!n || GridManager.getEntity(col, row)) continue;
+      let open = !(water && WaterSystem.isWater(col, row));
+      for (let i = 0; open && i < taken.length; i++) { const b = taken[i]; if (col >= b[0] && col <= b[2] && row >= b[1] && row <= b[3]) open = false; }
+      if (!open || (lc && lc.growth(col, row) < (((col * 73856093) ^ (row * 19349663)) >>> 0) % 1000 / 1000)) continue;
       // What the patch is mostly made of; a few strays of anything else.
       const kind = Math.floor(_noise(wx + 9001, wy + 7003, TILE * 8) * FL_PETALS.length * 0.999);
       for (let k = 0; k < n; k++) {
         const h1 = _hash(col * 7 + k * 131, row * 11 + k * 71), h2 = _hash(col * 13 + k * 37, row * 3 + k * 197);
         const h3 = _hash(col * 19 + k * 59, row * 23 + k * 113);
-        const x = (i + h1) * TILE, y = (j + h2) * TILE, r = 0.9 + h3 * 0.8;
-        const petal = h3 < 0.72 ? FL_PETALS[kind] : FL_PETALS[Math.floor(_hash(col + k * 3, row - k * 5) * FL_PETALS.length) % FL_PETALS.length];
-        g.fillStyle = petal;
-        for (let p = 0; p < 5; p++) { const a = p * 1.2566 + h1 * 6; g.beginPath(); g.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.75, 0, Math.PI * 2); g.fill(); }
-        g.fillStyle = petal === '#f6e04a' ? '#c8801e' : '#f0c030';
-        g.beginPath(); g.arc(x, y, r * 0.55, 0, Math.PI * 2); g.fill();
+        const petal = h3 < 0.72 ? kind : Math.floor(_hash(col + k * 3, row - k * 5) * FL_PETALS.length) % FL_PETALS.length;
+        const size = Math.min(FL_SIZES - 1, Math.floor(h3 * FL_SIZES));
+        const px = (col + h1) * TILE * cz + 0.5, py = (row + h2) * TILE * cz + 0.5, X = Math.floor(px), Y = Math.floor(py);   // the pixel its middle is nearest, and which side of that pixel's edge
+        g.drawImage(cv, (size * 4 + (px - X >= 0.5 ? 1 : 0) + (py - Y >= 0.5 ? 2 : 0)) * s, petal * s, s, s, X + ex - half, Y + ey - half, s, s);
       }
     }
-    return { canvas: c, mask, ver: _flWorldVer() };
+    g.setTransform(at);
   }
-  // Stamp the flower chunks over the visible world rect (camera transform on).
-  function _drawWildflowers(ctx, x0, y0, x1, y1) {
-    _flowerSeed();
-    const size = FL_CHUNK * TILE;
-    const scale = Camera.zoom > FL_LOW_ZOOM ? 1 : 0.5, other = scale === 1 ? 0.5 : 1;
-    const cx0 = Math.max(0, Math.floor(x0 / size)), cx1 = Math.min(Math.ceil(COLS / FL_CHUNK) - 1, Math.floor(x1 / size));
-    const cy0 = Math.max(0, Math.floor(y0 / size)), cy1 = Math.min(Math.ceil(ROWS / FL_CHUNK) - 1, Math.floor(y1 / size));
-    // Never evict a chunk that is on screen: when the view held more chunks
-    // than the cache, each frame's bakes pushed out visible ones, and the
-    // flowers flashed in and out at max zoom-out.
-    const cap = Math.max(FL_MAX_CHUNKS, (cx1 - cx0 + 1) * (cy1 - cy0 + 1) + 8);
-    const ver = _flWorldVer();
-    let baked = 0, checked = 0;
-    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
-      const key = scale + '|' + cx + ',' + cy;
-      let ch = _flChunks.get(key);
-      if (ch) {
-        _flChunks.delete(key); _flChunks.set(key, ch);                    // most recently used last
-        // Something was built, cleared or rezoned somewhere: re-check this
-        // chunk's ground, a few chunks a frame, and keep drawing the old
-        // bake until a new one is due.
-        if (ch.ver !== ver && checked < FL_CHECKS_PER_FRAME) {
-          checked++;
-          const mask = _flMask(cx, cy);
-          if (_flSameMask(mask, ch.mask)) ch.ver = ver;
-          else if (baked < FL_BAKES_PER_FRAME) { ch = _bakeFlowers(cx, cy, scale, mask); baked++; _flChunks.set(key, ch); }
-        }
-      } else if (baked < FL_BAKES_PER_FRAME) {
-        ch = _bakeFlowers(cx, cy, scale, _flMask(cx, cy)); baked++;
-        _flChunks.set(key, ch);
-        while (_flChunks.size > cap) _flChunks.delete(_flChunks.keys().next().value);
-      } else {
-        // The rest fill in over the next frames; meanwhile the same chunk at
-        // the other resolution, if it is still cached, stands in for it.
-        ch = _flChunks.get(other + '|' + cx + ',' + cy);
-        if (!ch) continue;
-      }
-      ctx.drawImage(ch.canvas, cx * size, cy * size, size, size);
+
+  // ── The season on the ground ─────────────────────────────────────
+  // Spring's fresh green and wildflowers, late summer's bleached grass,
+  // autumn's gold and fallen leaves, the straw of dormant winter ground.
+  // Painted into the ground with everything else that lies on it
+  // (_bgBandDraw, render_core.js), so what the tiles hold (ground_tiles.js)
+  // is all there is to draw. It used to be laid over the view every frame,
+  // the flowers from patches of their own that a pan threw away and had made
+  // again behind it, and by way of a second full-size bitmap wherever a
+  // deposit was on screen. The strengths go in steps, part of the ground's
+  // version: at most two levels of colour in 255 from one to the next.
+  const _sk = { fresh: 0, dry: 0, flowers: 0, gold: 0, dorm: 0 }, _skN = { fresh: 16, dry: 24, flowers: 32, gold: 48, dorm: 64 };
+  let _skKey = '';
+  function skinStep() {
+    const S = typeof Seasons !== 'undefined' ? Seasons : null, grd = S && S.ground ? S.ground() : null;
+    const now = { fresh: grd ? grd.fresh : 0, dry: grd ? grd.dry : 0, flowers: grd ? grd.flowers : 0, gold: S && S.autumn ? S.autumn() : 0, dorm: S && S.dormancy ? S.dormancy() : 0 };
+    let key = '';
+    for (const k in _skN) { const n = Math.round(Math.max(0, Math.min(1, now[k])) * _skN[k]); _sk[k] = n / _skN[k]; key += n + '.'; }
+    if (_sk.flowers) key += _flowerSeed();
+    return (_skKey = key);
+  }
+  function _skinOn(g, zoom, x, y, w, h) {
+    // Spring: the grass comes up a brighter, fresher green.
+    if (_sk.fresh) { g.fillStyle = `rgba(132,214,72,${(0.12 * _sk.fresh).toFixed(4)})`; g.fillRect(x, y, w, h); }
+    // Late summer: sun-bleached, drier grass.
+    if (_sk.dry) { g.fillStyle = `rgba(206,184,104,${(0.2 * _sk.dry).toFixed(4)})`; g.fillRect(x, y, w, h); }
+    if (_sk.flowers && zoom > 0.3) { g.globalAlpha = _sk.flowers; _drawWildflowers(g, x, y, x + w, y + h); g.globalAlpha = 1; }
+    // Autumn: the grass goes golden, and fallen leaves lie over everything.
+    if (_sk.gold) {
+      g.fillStyle = `rgba(206,140,40,${(0.36 * _sk.gold).toFixed(4)})`; g.fillRect(x, y, w, h);
+      if (zoom > 0.3) { g.globalAlpha = Math.min(1, _sk.gold * 1.15); g.fillStyle = _leafLitter(g); g.fillRect(x, y, w, h); g.globalAlpha = 1; }
     }
+    // Through the cold half of the year the grass (and a zone's lawns) fades
+    // to straw, so what shows between the snow is winter ground, not a
+    // summer meadow.
+    if (_sk.dorm) { g.fillStyle = `rgba(134,122,94,${(0.5 * _sk.dorm).toFixed(4)})`; g.fillRect(x, y, w, h); }
+  }
+  // Lays it on `g` (world transform and clip on) over the world px rect
+  // (x0, y0)-(x1, y1), but not on a deposit's bare ground: its rock and mud
+  // don't green up in spring or grow wildflowers. Pieces with a deposit in
+  // them go by way of a bitmap of their own, a few of them in turn: one that
+  // was drawn from a moment ago has to be copied before it is drawn on again.
+  const _skCvs = []; let _skAt = 0;
+  function skin(g, zoom, x0, y0, x1, y1) {
+    if (!(_sk.fresh || _sk.dry || _sk.flowers || _sk.gold || _sk.dorm)) return;
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(COLS * TILE, x1); y1 = Math.min(ROWS * TILE, y1);
+    if (x1 <= x0 || y1 <= y0) return;
+    const m = g.getTransform(), holes = _depositHoles(x0, y0, x1 - x0, y1 - y0);
+    if (!holes) { _skinOn(g, zoom, x0, y0, x1 - x0, y1 - y0); return; }
+    const X = Math.floor(x0 * m.a + m.e), Y = Math.floor(y0 * m.d + m.f), W = Math.ceil(x1 * m.a + m.e) - X, H = Math.ceil(y1 * m.d + m.f) - Y;
+    _skAt = (_skAt + 1) % 6;
+    const cv = _skCvs[_skAt] || (_skCvs[_skAt] = document.createElement('canvas')), c = cv.getContext('2d');
+    if (cv.width < W || cv.height < H) { cv.width = Math.max(cv.width, W); cv.height = Math.max(cv.height, H); }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.setTransform(m.a, 0, 0, m.d, m.e - X, m.f - Y);
+    _skinOn(c, zoom, x0, y0, x1 - x0, y1 - y0);
+    c.globalCompositeOperation = 'destination-out';
+    for (const h of holes) PhotoGround.blit(c, h.cv, h.x, h.y, h.size, h.size);   // (its 1 px clear border left out)
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
+    g.drawImage(cv, 0, 0, W, H, X, Y, W, H);
+    g.restore();
   }
 
   // Detail follows the zoom. Every chunk is N samples a side whatever its
@@ -665,7 +684,279 @@ const FrostSystem = (() => {
     ch.ctx.putImageData(ch.img, 0, 0);
   }
 
+  // The view's snow (`pic(c)` draws it in world space) laid over the ground.
+  function _lay(ctx, pic) {
+    const zoom = Camera.zoom, worldLeft = Camera.x, worldTop = Camera.y, worldW = window.innerWidth / zoom, worldH = window.innerHeight / zoom;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    // the map's edge: snow stops where the land does
+    ctx.beginPath(); ctx.rect(0, 0, COLS * TILE, ROWS * TILE); ctx.clip();
+    // A cold snap's rime is not a thin sheet of snow over green grass: the
+    // grass itself goes frost-bitten. So first the whole ground is drained
+    // of its colour and silvered, then rimed with fine crystals, and the
+    // patches below only mark where it lies thickest, in the hollows.
+    const frost = rimeOnly * Math.min(1, coverage / 0.35);
+    if (frost > 0.01) {
+      const fx = Math.max(0, worldLeft), fy = Math.max(0, worldTop);
+      const fw = Math.min(COLS * TILE, worldLeft + worldW) - fx, fh = Math.min(ROWS * TILE, worldTop + worldH) - fy;
+      ctx.globalCompositeOperation = 'saturation';                       // the green drains out
+      ctx.globalAlpha = 0.25 * frost; ctx.fillStyle = '#808080'; ctx.fillRect(fx, fy, fw, fh);
+      ctx.globalCompositeOperation = 'screen';                           // and it goes pale and cold
+      ctx.globalAlpha = 0.2 * frost; ctx.fillStyle = '#a8b8c4'; ctx.fillRect(fx, fy, fw, fh);
+      ctx.globalCompositeOperation = 'source-over';
+      if (zoom > 0.35) {
+        // The crystals: fine detail, so they come in with the zoom rather
+        // than turning to a grey haze when seen from far off. A light
+        // scatter everywhere...
+        const zk = Math.min(1, (zoom - 0.35) / 0.3);
+        ctx.globalAlpha = 0.4 * frost * zk; ctx.fillStyle = _rimeCrystals(ctx, 256, 4099); ctx.fillRect(fx, fy, fw, fh);
+        // ...and thick in the hollows: where the field's patches lie, the
+        // crystals are laid on densely instead of a flat sheet of white.
+        // Built at screen resolution (the patches masking a crystal fill)
+        // so the needles stay sharp whatever the field's sample size.
+        const cv = ctx.canvas, m = ctx.getTransform();
+        if (!_rimeMask) { _rimeMask = document.createElement('canvas'); _rimeMaskCtx = _rimeMask.getContext('2d'); }
+        if (_rimeMask.width !== cv.width || _rimeMask.height !== cv.height) { _rimeMask.width = cv.width; _rimeMask.height = cv.height; }
+        const mc = _rimeMaskCtx;
+        mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = 'source-over'; mc.clearRect(0, 0, cv.width, cv.height);
+        mc.setTransform(m.a, m.b, m.c, m.d, m.e, m.f); mc.imageSmoothingEnabled = true;
+        pic(mc);
+        mc.globalCompositeOperation = 'source-in';
+        mc.fillStyle = _rimeCrystals(ctx, 181, 7717); mc.fillRect(fx, fy, fw, fh);
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 0.85 * frost * zk; ctx.drawImage(_rimeMask, 0, 0);
+        ctx.restore();
+      }
+    }
+    // A cold snap's rime alone is a frosting, not a cover: its thick
+    // patches are drawn fainter, over ground that is already frosted.
+    ctx.globalAlpha = 1 - (1 - RIME_ALPHA) * rimeOnly;
+    pic(ctx);
+    ctx.restore();
+  }
+
+  // ── The same snow, worked out by the graphics card (gl_layer.js) ───
+  // What _bakeField and _bake work out a sample at a time, one chunk after
+  // another, for all samples on screen at once: the same field at the same
+  // samples, the same two steps blended, so the same snow, a world's own
+  // pattern included. There is nothing to bake ahead or to keep: a pan never
+  // runs onto ground without its snow, a zoom shows it sharp at once. (By
+  // hand a chunk is 15-20 ms of the page's time, and a pan over a city needs
+  // more of them than are kept: winter ran at 20 fps where spring ran at 55.)
+  // Every number of the field's place in the noise is split into the
+  // lattice cell it is in at the picture's first sample and the way from
+  // there, as the card counts to 7 digits only and a world's pattern starts
+  // up to 200,000 into the noise.
+  const _g = x => Number.isInteger(x) ? x + '.' : String(x);
+  const SNOW_FS = `#version 300 es
+precision highp float; precision highp int; precision highp usampler2D;
+uniform usampler2D uMap;           // a tile each: how much of a zone it is (x 810), its street, its road (_mapSteps)
+uniform ivec2 uFrom, uTiles;       // the first sample; the map's size
+uniform int uRows;
+uniform float uSub;                // samples a tile
+uniform vec2 uReach; uniform vec3 uMix;   // the two steps: how far down the field each comes; what share each is of the picture
+uniform ivec2 uCell[9]; uniform vec2 uIn[9];
+out vec4 o;
+float hash(ivec2 g) {
+  uint h = (uint(g.x) * 1619u + uint(g.y) * 31337u + 7919u) & 0x7fffffffu;
+  uint a = (h >> 16) ^ h;
+  // a * 0x45d9f3b as the page has it (_hash): in a double, which keeps 53
+  // bits of it, then the lowest 32 of that.
+  uint al = a & 0xffffu, ah = a >> 16, bl = 0x9f3bu, bh = 0x45du;
+  uint ll = al * bl, lh = al * bh, hl = ah * bl;
+  uint mid = (ll >> 16) + (lh & 0xffffu) + (hl & 0xffffu);
+  uint lo = (ll & 0xffffu) | (mid << 16), hi = ah * bh + (lh >> 16) + (hl >> 16) + (mid >> 16);
+  if (hi >= 0x200000u) {
+    int e = 1 + int(hi >= 0x400000u) + int(hi >= 0x800000u) + int(hi >= 0x1000000u) + int(hi >= 0x2000000u);
+    uint rest = lo & ((1u << e) - 1u), halfway = 1u << (e - 1);
+    lo -= rest;
+    if (rest > halfway || (rest == halfway && ((lo >> e) & 1u) == 1u)) lo += 1u << e;
+  }
+  int s = int(lo);
+  return float(uint((s >> 16) ^ s) & 0x7fffffffu) / 2147483647.;
+}
+float noise(int i, vec2 d) {       // layer i, d of its cells on from the first sample
+  vec2 t = uIn[i] + d, f0 = floor(t), f = t - f0, s = f * f * (3. - 2. * f);
+  ivec2 c = uCell[i] + ivec2(f0);
+  return mix(mix(hash(c), hash(c + ivec2(1, 0)), s.x), mix(hash(c + ivec2(0, 1)), hash(c + ivec2(1, 1)), s.x), s.y);
+}
+uint tile(ivec2 t) { return t.x < 0 || t.y < 0 || t.x >= uTiles.x || t.y >= uTiles.y ? 0u : texelFetch(uMap, t, 0).r; }
+bool onRoute(uint rt, vec2 f) {    // f: from the tile's middle, in tiles (_onRoute)
+  if (rt == 0u) return false;
+  float hw = float(rt >> 4) / ${_g(TILE)};
+  bool x = abs(f.x) <= hw, y = abs(f.y) <= hw;
+  if (x && y) return true;
+  return (x && ((f.y < 0. && (rt & 1u) != 0u) || (f.y > 0. && (rt & 2u) != 0u))) || (y && ((f.x < 0. && (rt & 4u) != 0u) || (f.x > 0. && (rt & 8u) != 0u)));
+}
+vec4 snow(float over, float rough, float tex, bool path) {   // (_bake)
+  float amt = min(1., (over + (rough - .5) * ${_g(EDGE_ROUGH)}) / ${_g(EDGE_BAND)});
+  if (amt <= 0.) return vec4(0.);
+  float lum = tex * (over >= .02 ? 1. : .82 + .18 * max(0., over / .02));
+  return vec4((vec3(206., 216., 234.) + lum * vec3(49., 39., 21.)) / 255. * (path ? .9 : 1.), 1.) * amt * (path ? ${_g(PATH_ALPHA)} : 1.);
+}
+void main() {
+  ivec2 p = ivec2(int(gl_FragCoord.x), uRows - 1 - int(gl_FragCoord.y));
+  vec2 d = vec2(p) * (${_g(U)} / uSub);
+  vec2 q = d + (vec2(noise(0, d / ${_g(U * 5)}), noise(1, d / ${_g(U * 5)})) - .5) * ${_g(U * 2.4)};
+  vec2 r = vec2(q.x * .8 - q.y * .6, q.x * .6 + q.y * .8);
+  float hold = noise(2, q / ${_g(U * 7)}) * .6 + noise(3, r / ${_g(U * 1.9)}) * .28 + noise(4, vec2(r.y, -r.x) / ${_g(U * 0.8)}) * .12;
+  float rough = noise(7, d * .4);
+  float tex = clamp(.45 * noise(5, r / ${_g(U * 3.2)}) + .2 * noise(8, vec2((q.x + q.y) * .3, q.y - q.x) / ${_g(U * 0.9)}) + .35 * noise(6, d * 1.25), 0., 1.);
+  vec2 t = (vec2(uFrom + p) + .5) / uSub, m = t - .5, m0 = floor(m), mf = m - m0;
+  ivec2 at = ivec2(m0);
+  vec4 z = vec4(tile(at) & 1023u, tile(at + ivec2(1, 0)) & 1023u, tile(at + ivec2(0, 1)) & 1023u, tile(at + ivec2(1, 1)) & 1023u) / 810.;
+  float zone = mix(mix(z.x, z.y, mf.x), mix(z.z, z.w, mf.x), mf.y);
+  uint here = tile(ivec2(floor(t)));
+  vec2 f = fract(t) - .5;
+  bool road = onRoute(here >> 18, f), path = road || onRoute((here >> 10) & 255u, f);
+  float O = hold - zone * ${_g(ZONE_LESS)} - (road ? ${_g(CONNECTOR_LESS)} : path ? ${_g(PATH_LESS)} : 0.);
+  o = snow(O - uReach.x, rough, tex, path) * uMix.x + snow(O - uReach.y, rough, tex, path) * uMix.y;
+}`;
+  if (typeof GlLayer !== 'undefined') GlLayer.add('snow', null, SNOW_FS);
+  // What the zones do to the snow, a number a tile: how much of a zone the
+  // tile's surroundings are, x 810 (the weights of _zoneFrac), its street
+  // (_routeTile) from bit 10, its road between zones (_connectorTile) from
+  // 18. A whole city's took 10-40 ms, at every building that went up in a
+  // zone: once there is a map, a new one is made beside it a piece a frame
+  // (a zone's streets are the longest, about 1 ms) and only what came out
+  // different is sent to the card (_mapDiff).
+  const _map = { on: null, next: null, raw: null, across: null, job: null, ver: -1, rev: 0 };
+  function* _mapSteps() {
+    const M = _map, n = COLS * ROWS;
+    if (!M.next || M.next.a.length !== n) M.next = { a: new Uint32Array(n), rects: [], roads: [] };
+    if (!M.raw || M.raw.length !== n) { M.raw = new Uint8Array(n); M.across = new Uint8Array(n); }
+    const { raw, across } = M, a = M.next.a, rects = M.next.rects = [], roads = M.next.roads = [];
+    a.fill(0); raw.fill(0); across.fill(0);
+    yield;
+    if (typeof ZoneSystem === 'undefined' || !ZoneSystem.getZoneRects) return;
+    const lay = (R, z) => {
+      const c0 = Math.max(0, R.minC), c1 = Math.min(COLS - 1, R.maxC), r0 = Math.max(0, R.minR), r1 = Math.min(ROWS - 1, R.maxR);
+      if (c0 > c1 || r0 > r1) return;
+      for (let r = r0; r <= r1; r++) raw.fill(z, r * COLS + c0, r * COLS + c1 + 1);
+      rects.push([Math.max(0, c0 - 2), Math.max(0, r0 - 2), Math.min(COLS - 1, c1 + 2), Math.min(ROWS - 1, r1 + 2)]);
+    };
+    const gov = _govRects(0, 0, COLS, ROWS), zones = [];
+    for (let q = gov.length - 1; q >= 0; q--) lay(gov[q], gov[q]._i > 0 ? NATIONAL_ZONE * 10 : 10);
+    for (const k of ['residential', 'commercial', 'industrial']) for (const R of (ZoneSystem.getZoneRects(k) || [])) lay(R, 10);
+    if (typeof _zoneGroundPlan === 'function') for (const k in ROUTE_HW) for (const R of (ZoneSystem.getZoneRects(k) || [])) zones.push([k, R]);
+    // Across, then down: the 5 x 5 weights are 1 2 3 2 1 each way.
+    for (const [c0, r0, c1, r1] of rects) for (let r = r0; r <= r1; r++) for (let c = c0, i = r * COLS + c0; c <= c1; c++, i++)
+      across[i] = (c > 1 ? raw[i - 2] : 0) + (c > 0 ? raw[i - 1] : 0) * 2 + raw[i] * 3 + (c < COLS - 1 ? raw[i + 1] : 0) * 2 + (c < COLS - 2 ? raw[i + 2] : 0);
+    yield;
+    for (const [c0, r0, c1, r1] of rects) for (let r = r0; r <= r1; r++) for (let c = c0, i = r * COLS + c0; c <= c1; c++, i++)
+      a[i] = (r > 1 ? across[i - COLS * 2] : 0) + (r > 0 ? across[i - COLS] : 0) * 2 + across[i] * 3 + (r < ROWS - 1 ? across[i + COLS] : 0) * 2 + (r < ROWS - 2 ? across[i + COLS * 2] : 0);
+    for (const [k, R] of zones) {
+      yield;
+      const p = _zoneGroundPlan(k, R), gate = new Set();
+      for (const s of p.portalAt) { const q = s.indexOf(','); gate.add(+s.slice(0, q) + (+s.slice(q + 1)) * COLS); }
+      const on = (c, r) => (c >= p.c0 && c <= p.c1 && r >= p.r0 && r <= p.r1 && p.path[(r - p.r0) * p.w + c - p.c0] === 1) || gate.has(c + r * COLS);
+      for (let r = Math.max(0, p.r0); r <= Math.min(ROWS - 1, p.r1); r++) for (let c = Math.max(0, p.c0), i = r * COLS + c, j = (r - p.r0) * p.w + c - p.c0; c <= Math.min(COLS - 1, p.c1); c++, i++, j++)
+        if (p.path[j] === 1 && !(a[i] >> 10)) a[i] |= ((ROUTE_HW[k] << 4) | (on(c, r - 1) ? 1 : 0) | (on(c, r + 1) ? 2 : 0) | (on(c - 1, r) ? 4 : 0) | (on(c + 1, r) ? 8 : 0)) << 10;
+    }
+    yield;
+    if (_connectorsReady()) for (const s of _connectorTiles.keys()) {
+      const q = s.indexOf(','), c = +s.slice(0, q), r = +s.slice(q + 1);
+      if (c >= 0 && r >= 0 && c < COLS && r < ROWS) { a[r * COLS + c] |= _connectorTile(c, r) << 18; roads.push(r * COLS + c); }
+    }
+  }
+  // The box round the tiles two maps differ in: [c0, r0, c1, r1], or null.
+  function _mapDiff(A, B) {
+    let c0 = COLS, r0 = ROWS, c1 = -1, r1 = -1;
+    const at = (c, r) => { if (c < c0) c0 = c; if (c > c1) c1 = c; if (r < r0) r0 = r; if (r > r1) r1 = r; };
+    for (const M of [A, B]) {
+      for (const [x0, y0, x1, y1] of M.rects) for (let r = y0; r <= y1; r++) for (let c = x0, i = r * COLS + x0; c <= x1; c++, i++) if (A.a[i] !== B.a[i]) at(c, r);
+      for (const i of M.roads) if (A.a[i] !== B.a[i]) at(i % COLS, (i / COLS) | 0);
+    }
+    return c1 < 0 ? null : [c0, r0, c1, r1];
+  }
+  // Before the first snow: the map made a piece a frame, put on the card, and
+  // the program run once over a few pixels. In the frame the snow began it
+  // was 0.1 s in one go.
+  let _aheadDone = false;
+  function _ahead() {
+    if (_aheadDone || typeof GlLayer === 'undefined' || !GlLayer.ready('snow')) return;
+    if (!_map.on) {
+      if (!_map.job) { _map.job = _mapSteps(); _map.jobVer = ZoneSystem.getVersion(); }
+      if (_map.job.next().done) { _map.on = _map.next; _map.next = _map.job = null; _map.ver = _map.jobVer; _map.rev++; }
+      return;
+    }
+    _aheadDone = true;
+    _paintCard(1, 0.5, 0, 1, _map.ver, 0, 0, 8, 8);
+  }
+  // The map for the shader, in texture unit 0; `fresh`: the card has none yet.
+  let _glTex = null;
+  function _mapOnCard(gl, fresh, zoneVer) {
+    const M = _map;
+    if (M.on && M.on.a.length !== COLS * ROWS) { M.on = M.next = M.job = null; }   // (a world of another size)
+    const none = !M.on;
+    if (!M.job && (none || M.ver !== zoneVer)) { M.job = _mapSteps(); M.jobVer = zoneVer; }
+    let box = null;
+    if (M.job) {
+      let end;
+      do end = M.job.next().done; while (none && !end);
+      if (end) {
+        const was = M.on;
+        M.on = M.next; M.next = was; M.job = null; M.ver = M.jobVer;
+        box = was && _mapDiff(was, M.on);
+        if (box || !was) M.rev++;
+      }
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    const whole = none || fresh || !_glTex;
+    if (whole) { if (_glTex && !fresh) gl.deleteTexture(_glTex); _glTex = gl.createTexture(); }
+    gl.bindTexture(gl.TEXTURE_2D, _glTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    if (whole) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, COLS, ROWS, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, M.on.a);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    } else if (box) {
+      const [c0, r0, c1, r1] = box, w = c1 - c0 + 1, h = r1 - r0 + 1, part = new Uint32Array(w * h);
+      for (let r = 0; r < h; r++) { const i = (r0 + r) * COLS + c0; part.set(M.on.a.subarray(i, i + w), r * w); }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, c0, r0, w, h, gl.RED_INTEGER, gl.UNSIGNED_INT, part);
+    }
+  }
+  // The view's snow on GlLayer's canvas, and what draws it there; or null
+  // where it has to be worked out by hand.
+  function _byCard(tier, v, lo, hi, zoneVer) {
+    if (typeof GlLayer === 'undefined' || !GlLayer.ready('snow')) return null;
+    const zoom = Camera.zoom, S = TIER_SUB[tier], px = TILE / S;
+    // (two samples over on every side: the picture is drawn smoothed)
+    const x0 = Math.floor(Camera.x / px) - 2, y0 = Math.floor(Camera.y / px) - 2;
+    const w = Math.ceil((Camera.x + window.innerWidth / zoom) / px) + 2 - x0, h = Math.ceil((Camera.y + window.innerHeight / zoom) / px) + 2 - y0;
+    if (!_paintCard(S, v, lo, hi, zoneVer, x0, y0, w, h)) return null;
+    const top = GlLayer.top(h);
+    return c => c.drawImage(GlLayer.pic, 0, top, w, h, x0 * px, y0 * px, w * px, h * px);
+  }
+  // w x h samples of the field from (x0, y0) on, S to a tile, on GlLayer's canvas.
+  function _paintCard(S, v, lo, hi, zoneVer, x0, y0, w, h) {
+    const what = 'snow ' + [x0, y0, w, h, S, v, patX, patY].join(' ');
+    // Standing still over snow that isn't changing, the picture is there from the frame before.
+    if (GlLayer.owner !== what || _map.job || _map.ver !== zoneVer) {
+      const L = GlLayer.use('snow', w, h); if (!L) return false;
+      const gl = L.gl, at = L.at;
+      _mapOnCard(gl, L.fresh, zoneVer);
+      const nx = (x0 + 0.5) / S * U + patX, ny = (y0 + 0.5) / S * U + patY, rx = nx * 0.8 - ny * 0.6, ry = nx * 0.6 + ny * 0.8;
+      // Each layer of the noise at the first sample, in its own cells (as _bakeField has them).
+      const N9 = [(nx + 5003) / (U * 5), (ny + 17) / (U * 5), (nx + 29) / (U * 5), (ny + 5011) / (U * 5), nx / (U * 7), ny / (U * 7),
+        (rx + 911) / (U * 1.9), (ry + 377) / (U * 1.9), (ry + 57) / (U * 0.8), (613 - rx) / (U * 0.8), (rx + 131) / (U * 3.2), (ry + 71) / (U * 3.2),
+        nx * 1.25 + 71, ny * 1.25 + 19, nx * 0.4 + 433, ny * 0.4 + 271, ((nx + ny) * 0.3 + 3001) / (U * 0.9), ((ny - nx) + 1999) / (U * 0.9)];
+      const cell = N9.map(Math.floor), f = Math.max(0, Math.min(1, v - lo));
+      gl.uniform1i(at('uMap'), 0);
+      gl.uniform2i(at('uFrom'), x0, y0); gl.uniform2i(at('uTiles'), COLS, ROWS);
+      gl.uniform1i(at('uRows'), h); gl.uniform1f(at('uSub'), S);
+      gl.uniform2f(at('uReach'), 1.05 - lo / STEPS * 1.25, 1.05 - hi / STEPS * 1.25);
+      gl.uniform3f(at('uMix'), lo > 0 ? 1 - f : 0, hi > lo ? f : 0, 0);
+      gl.uniform2iv(at('uCell[0]'), new Int32Array(cell)); gl.uniform2fv(at('uIn[0]'), new Float32Array(N9.map((n, i) => n - cell[i])));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      GlLayer.owner = what;
+    }
+    return true;
+  }
+
   return {
+    // (for checks: perf/)
+    _dev: { map: _map, mapSteps: _mapSteps },
     get coverage() { return coverage; },
 
     get snowDepth() { return snow; },
@@ -726,6 +1017,10 @@ const FrostSystem = (() => {
       else if (bare) { bare = false; patX = _rollPattern(); patY = _rollPattern(); _clearChunks(); }
     },
 
+    // The season's colours, wildflowers and leaves, painted into the ground
+    // (above); skinStep is their part of the ground's version, once a frame.
+    skin, skinStep,
+
     // Draws the snow cover over the visible ground. Assumes ctx already has
     // the camera transform applied (same convention as the rest of
     // RenderSystem's world-space drawing).
@@ -734,64 +1029,7 @@ const FrostSystem = (() => {
       const worldLeft = Camera.x, worldTop = Camera.y;
       // CSS px, not backing-store px — see RENDER_SCALE in render_core.js.
       const worldW = window.innerWidth / zoom, worldH = window.innerHeight / zoom;
-      // Dormant ground: through the cold half of the year the grass (and a
-      // zone's lawns) fades to straw, so what shows between the snow is
-      // winter ground, not a summer meadow.
-      const dorm = typeof Seasons !== 'undefined' && Seasons.dormancy ? Seasons.dormancy() : 0;
-      const gold = typeof Seasons !== 'undefined' && Seasons.autumn ? Seasons.autumn() : 0;
-      const grd  = typeof Seasons !== 'undefined' && Seasons.ground ? Seasons.ground() : null;
-      // With a deposit's bare ground on screen, the season's washes go into
-      // a bitmap of their own first, and the deposits are cut back out of
-      // it (DepositGround.holeMask): its rock and mud don't green up in
-      // spring or grow wildflowers.
-      const seasonal = (grd && (grd.fresh > 0.01 || grd.dry > 0.01 || grd.flowers > 0.01)) || gold > 0.01 || dorm > 0.01;
-      const holes = seasonal ? _depositHoles(worldLeft, worldTop, worldW, worldH) : null;
-      const out = ctx;
-      if (holes) ctx = _seasonLayer(out);
-      if (grd && (grd.fresh > 0.01 || grd.dry > 0.01 || grd.flowers > 0.01)) {
-        const gx = Math.max(0, worldLeft), gy = Math.max(0, worldTop);
-        const gw = Math.min(COLS * TILE, worldLeft + worldW) - gx, gh = Math.min(ROWS * TILE, worldTop + worldH) - gy;
-        // Spring: the grass comes up a brighter, fresher green.
-        if (grd.fresh > 0.01) { ctx.fillStyle = `rgba(132,214,72,${(0.12 * grd.fresh).toFixed(3)})`; ctx.fillRect(gx, gy, gw, gh); }
-        // Late summer: sun-bleached, drier grass.
-        if (grd.dry > 0.01) { ctx.fillStyle = `rgba(206,184,104,${(0.2 * grd.dry).toFixed(3)})`; ctx.fillRect(gx, gy, gw, gh); }
-        if (grd.flowers > 0.01 && zoom > 0.3) {
-          ctx.save();
-          ctx.globalAlpha = Math.min(1, grd.flowers);
-          _drawWildflowers(ctx, gx, gy, gx + gw, gy + gh);
-          ctx.restore();
-        }
-      }
-      if (gold > 0.01) {
-        // Autumn: the grass goes golden, and fallen leaves lie over everything.
-        const gx = Math.max(0, worldLeft), gy = Math.max(0, worldTop);
-        const gw = Math.min(COLS * TILE, worldLeft + worldW) - gx, gh = Math.min(ROWS * TILE, worldTop + worldH) - gy;
-        ctx.fillStyle = `rgba(206,140,40,${(0.36 * gold).toFixed(3)})`;
-        ctx.fillRect(gx, gy, gw, gh);
-        if (zoom > 0.3) {
-          ctx.save();
-          ctx.globalAlpha = Math.min(1, gold * 1.15);
-          ctx.fillStyle = _leafLitter(ctx);
-          ctx.fillRect(gx, gy, gw, gh);
-          ctx.restore();
-        }
-      }
-      if (dorm > 0.01) {
-        ctx.fillStyle = `rgba(134,122,94,${(0.5 * dorm).toFixed(3)})`;
-        ctx.fillRect(Math.max(0, worldLeft), Math.max(0, worldTop), Math.min(COLS * TILE, worldLeft + worldW) - Math.max(0, worldLeft), Math.min(ROWS * TILE, worldTop + worldH) - Math.max(0, worldTop));
-      }
-      if (holes) {
-        ctx.globalCompositeOperation = 'destination-out';
-        for (const h of holes) PhotoGround.blit(ctx, h.cv, h.x, h.y, h.size, h.size);
-        ctx.globalCompositeOperation = 'source-over';
-        ctx = out;
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.drawImage(_seasonCv, 0, 0);
-        ctx.restore();
-      }
-      if (coverage < 0.002) { if (_chunks.size || _stand.size) _clearChunks(); return; }   // low, so the first patches fade in rather than pop
+      if (coverage < 0.002) { if (_chunks.size || _stand.size) _clearChunks(); _ahead(); return; }   // low, so the first patches fade in rather than pop
       const tier = _tier = _tierFor(zoom);
       const S = TIER_SUB[tier], CT = TIER_TILES[tier], size = CT * TILE;
       const cx0 = Math.max(0, Math.floor(worldLeft / size)), cx1 = Math.min(Math.ceil(COLS / CT) - 1, Math.floor((worldLeft + worldW) / size));
@@ -804,6 +1042,8 @@ const FrostSystem = (() => {
       const v  = coverage * STEPS;
       const lo = Math.min(STEPS, Math.floor(v)), hi = Math.min(STEPS, lo + 1);
       const zoneVer = typeof ZoneSystem !== 'undefined' && ZoneSystem.getVersion ? ZoneSystem.getVersion() : 0;
+      const card = _byCard(tier, v, lo, hi, zoneVer);
+      if (card) { if (_chunks.size || _stand.size) _clearChunks(); _lay(ctx, card); return; }
       // Never evict a chunk that is on screen, nor the other tiers' chunks
       // that are standing in for ones still to bake.
       const cap = Math.max(MAX_CHUNKS, (cx1 - cx0 + 3) * (cy1 - cy0 + 3) * 2 + 24);
@@ -980,52 +1220,7 @@ const FrostSystem = (() => {
         }
         if (best) update(chunk(tier, best[0], best[1]), tier, best[0], best[1], RING_BUDGET_MS);
       }
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      // the map's edge: snow stops where the land does
-      ctx.beginPath(); ctx.rect(0, 0, COLS * TILE, ROWS * TILE); ctx.clip();
-      // A cold snap's rime is not a thin sheet of snow over green grass: the
-      // grass itself goes frost-bitten. So first the whole ground is drained
-      // of its colour and silvered, then rimed with fine crystals, and the
-      // patches below only mark where it lies thickest, in the hollows.
-      const frost = rimeOnly * Math.min(1, coverage / 0.35);
-      if (frost > 0.01) {
-        const fx = Math.max(0, worldLeft), fy = Math.max(0, worldTop);
-        const fw = Math.min(COLS * TILE, worldLeft + worldW) - fx, fh = Math.min(ROWS * TILE, worldTop + worldH) - fy;
-        ctx.globalCompositeOperation = 'saturation';                       // the green drains out
-        ctx.globalAlpha = 0.25 * frost; ctx.fillStyle = '#808080'; ctx.fillRect(fx, fy, fw, fh);
-        ctx.globalCompositeOperation = 'screen';                           // and it goes pale and cold
-        ctx.globalAlpha = 0.2 * frost; ctx.fillStyle = '#a8b8c4'; ctx.fillRect(fx, fy, fw, fh);
-        ctx.globalCompositeOperation = 'source-over';
-        if (zoom > 0.35) {
-          // The crystals: fine detail, so they come in with the zoom rather
-          // than turning to a grey haze when seen from far off. A light
-          // scatter everywhere...
-          const zk = Math.min(1, (zoom - 0.35) / 0.3);
-          ctx.globalAlpha = 0.4 * frost * zk; ctx.fillStyle = _rimeCrystals(ctx, 256, 4099); ctx.fillRect(fx, fy, fw, fh);
-          // ...and thick in the hollows: where the field's patches lie, the
-          // crystals are laid on densely instead of a flat sheet of white.
-          // Built at screen resolution (the patches masking a crystal fill)
-          // so the needles stay sharp whatever the field's sample size.
-          const cv = ctx.canvas, m = ctx.getTransform();
-          if (!_rimeMask) { _rimeMask = document.createElement('canvas'); _rimeMaskCtx = _rimeMask.getContext('2d'); }
-          if (_rimeMask.width !== cv.width || _rimeMask.height !== cv.height) { _rimeMask.width = cv.width; _rimeMask.height = cv.height; }
-          const mc = _rimeMaskCtx;
-          mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = 'source-over'; mc.clearRect(0, 0, cv.width, cv.height);
-          mc.setTransform(m); mc.imageSmoothingEnabled = true;
-          mc.drawImage(_comp, 0, 0, vw, vh, cx0 * size, cy0 * size, vw * TILE / S, vh * TILE / S);
-          mc.globalCompositeOperation = 'source-in';
-          mc.fillStyle = _rimeCrystals(ctx, 181, 7717); mc.fillRect(fx, fy, fw, fh);
-          ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.globalAlpha = 0.85 * frost * zk; ctx.drawImage(_rimeMask, 0, 0);
-          ctx.restore();
-        }
-      }
-      // A cold snap's rime alone is a frosting, not a cover: its thick
-      // patches are drawn fainter, over ground that is already frosted.
-      ctx.globalAlpha = 1 - (1 - RIME_ALPHA) * rimeOnly;
-      ctx.drawImage(_comp, 0, 0, vw, vh, cx0 * size, cy0 * size, vw * TILE / S, vh * TILE / S);
-      ctx.restore();
+      _lay(ctx, c => c.drawImage(_comp, 0, 0, vw, vh, cx0 * size, cy0 * size, vw * TILE / S, vh * TILE / S));
     },
 
     // How frozen open water is, 0..1: ice forms once the cover is deep
@@ -2179,7 +2374,9 @@ const SmokeSystem = (() => {
        for a moment, and a bolt leaping off each tripped wire.
    The curtains are a single gradient per band, stretched to each column's
    height by the transform rather than rebuilt per column. Eased in and out
-   like the other weather visuals. */
+   like the other weather visuals.
+   Where there is a graphics card to do it (GlLayer), the curtains' columns are
+   drawn by it in one go: _byCard below. */
 const AuroraSystem = (() => {
   let intensity = 0, target = 0;
   let surgeK = 0, lastT = null;
@@ -2204,8 +2401,418 @@ const AuroraSystem = (() => {
     const s = 0.5 + 0.5 * Math.sin(t * 0.045) * Math.sin(t * 0.019 + 1.3);
     return Math.min(1, 0.45 + 0.55 * Math.pow(s, 1.5) + surgeK * 0.5);
   };
+
+  // ── The curtains on the graphics card (2026-12-23) ──────────────────
+  // The curtains are a column every 3 px of every curtain on screen, ~5,800
+  // gradient fills a frame: the page spent ~5 ms a frame on them and the
+  // graphics process ~20-35 ms replaying them, and a pan in a storm ran at
+  // ~22 fps. They are sums of sines of place and time, all added on
+  // ('lighter'), so the card draws them in one go: a column an instance, its
+  // sums (as the columns' below) in the vertex shader, its curtain's gradient
+  // in the fragment shader, added up on GlLayer's canvas and laid on with
+  // 'lighter' as the columns are. The parts of the sines that grow with the
+  // world and the clock (u * 0.08 is ~7,000 at the far side of a big map,
+  // t * 3.5 ~300,000 after a day) are worked out on the page in full
+  // precision and brought back into one turn; the card adds the column's
+  // own part. Where there is no card, the columns are drawn as they were.
+  const BELOW = 0.3;           // how far under its edge a curtain fades out, in curtain heights
+  const CARD_BANDS = 32;       // curtains a draw (more go in another)
+  const TAU = Math.PI * 2;
+  const _turn = v => { v %= TAU; return v < 0 ? v + TAU : v; };
+  const _f = v => (Number.isInteger(v) ? v + '.' : String(v));
+  const _rgb = c => 'vec3(' + c.split(',').map(n => _f(+n / 255)).join(', ') + ')';
+  const _at = y => (BELOW - y) / (BELOW + 1);   // unit y -> gradient stop
+  const CURTAIN_VS = `#version 300 es
+precision highp float;
+uniform vec4 uG0, uG1, uG2, uG3;
+uniform vec4 uBa[${CARD_BANDS}], uBb[${CARD_BANDS}], uBc[${CARD_BANDS}];
+uniform int uNC;
+out float vY;
+flat out float vA;
+flat out int vB;
+void main() {
+  int b = gl_InstanceID / uNC, n = gl_InstanceID - b * uNC;
+  vec4 A = uBa[b], B = uBb[b];
+  float ph = A.x, nu = float(n) * uG2.x, st = uG2.y;
+  float ray = .5 + .5 * sin(uG0.y + nu * .02 + ph + sin(uG0.x + nu * .012) * 2.);
+  float swell = .6 + .4 * sin(uG0.z + nu * .0048 + ph);
+  float flick = 1. + .25 * uG2.w * max(0., sin(uG0.w + nu * .018 + ph * 5.));
+  float a = uG2.z * (.14 + .2 * ray * swell) * flick;
+  if (a < .004) { gl_Position = vec4(2., 2., 2., 1.); vY = 0.; vA = 0.; vB = 0; return; }
+  float w = nu + sin(uG1.x + nu * .0007 + ph * 1.3) * 520. + sin(uG1.y + nu * .0016 - ph) * 180.;
+  float y0 = B.x + (sin(A.y + w * .0034 * B.w) * B.y + sin(A.z + w * .0088 * B.w) * B.y * .35) * uG3.x;
+  float hc = B.z * uG3.x * (.6 + .4 * sin(A.w + w * uBc[b].x)) * (.92 + .16 * (.5 + .5 * sin(uG1.z + nu * .08 + ph) * sin(uG1.w + nu * .031 - ph)));
+  float uy = (gl_VertexID & 2) == 0 ? -1. : ${_f(BELOW)};
+  float X = float(n - 1) * st + ((gl_VertexID & 1) == 0 ? -st : st), Y = y0 + hc * uy;
+  gl_Position = vec4(X / uG3.y * 2. - 1., 1. - Y / uG3.z * 2., 0., 1.);
+  vY = uy; vA = min(1., a * .55); vB = int(uBc[b].y);
+}`;
+  const _stops = [_at(0.12), _at(0), _at(-0.12), _at(-0.4), _at(-0.68), _at(-0.88)].map(_f);
+  const CURTAIN_FS = `#version 300 es
+precision highp float;
+in float vY;
+flat in float vA;
+flat in int vB;
+uniform vec4 uTop;
+uniform vec2 uHi;
+out vec4 o;
+const vec3 FR[${BANDS.length}] = vec3[${BANDS.length}](${BANDS.map(b => _rgb(b.fringe)).join(', ')});
+const vec3 BO[${BANDS.length}] = vec3[${BANDS.length}](${BANDS.map(b => _rgb(b.body)).join(', ')});
+const vec3 TP[${BANDS.length}] = vec3[${BANDS.length}](${BANDS.map(b => _rgb(b.top)).join(', ')});
+const vec3 RED = ${_rgb('255,60,110')};
+void main() {
+  // The band's gradient (renderSky), its colours mixed before alpha as the
+  // canvas mixes them.
+  float p = clamp((${_f(BELOW)} - vY) / ${_f(BELOW + 1)}, 0., 1.);
+  vec3 F = FR[vB], D = BO[vB], T = uTop.w > .5 ? uTop.rgb : TP[vB];
+  float s1 = ${_stops[0]}, s2 = ${_stops[1]}, s3 = ${_stops[2]}, s4 = ${_stops[3]}, s5 = ${_stops[4]}, s6 = ${_stops[5]};
+  vec4 c;
+  if (p < s1) c = vec4(F, mix(0., .12, p / s1));
+  else if (p < s2) c = mix(vec4(F, .12), vec4(D, .38), (p - s1) / (s2 - s1));
+  else if (p < s3) c = vec4(D, mix(.38, .6, (p - s2) / (s3 - s2)));
+  else if (p < s4) c = vec4(D, mix(.6, .4, (p - s3) / (s4 - s3)));
+  else if (p < s5) c = mix(vec4(D, .4), vec4(T, uHi.x), (p - s4) / (s5 - s4));
+  else if (p < s6) c = mix(vec4(T, uHi.x), vec4(RED, uHi.y), (p - s5) / (s6 - s5));
+  else c = vec4(RED, mix(uHi.y, 0., (p - s6) / (1. - s6)));
+  float al = c.a * vA;
+  o = vec4(c.rgb * al, al);
+}`;
+  if (typeof GlLayer !== 'undefined') GlLayer.add('aurora', CURTAIN_VS, CURTAIN_FS);
+  // Each curtain's numbers for the card, a band to a row of 3 x vec4.
+  let _bA = new Float32Array(CARD_BANDS * 4), _bB = new Float32Array(CARD_BANDS * 4), _bC = new Float32Array(CARD_BANDS * 4);
+  const _g0 = new Float32Array(4), _g1 = new Float32Array(4), _g2 = new Float32Array(4), _g3 = new Float32Array(4), _top = new Float32Array(4);
+  function _band(i, j, t, u0, ph, sp, fs, by, amp, HT) {
+    if (_bA.length < (i + 1) * 4) { const g = a => { const b = new Float32Array(a.length * 2); b.set(a); return b; }; _bA = g(_bA); _bB = g(_bB); _bC = g(_bC); }
+    const K9 = 0.0136 * (0.4 + 0.3 * _hash(j, 8.3)), o = i * 4;
+    _bA[o] = ph; _bA[o + 1] = _turn(u0 * 0.0034 * fs + t * sp + ph); _bA[o + 2] = _turn(u0 * 0.0088 * fs - t * sp * 1.7 + ph * 2); _bA[o + 3] = _turn(u0 * K9 + t * 0.5 + ph * 3);
+    _bB[o] = by; _bB[o + 1] = amp; _bB[o + 2] = HT; _bB[o + 3] = fs;
+    _bC[o] = K9; _bC[o + 1] = ((j % BANDS.length) + BANDS.length) % BANDS.length; _bC[o + 2] = 0; _bC[o + 3] = 0;
+  }
+  // The corona's rays on the card too: a ray an instance, the quad round it
+  // a pixel and a half wider on every side; the fragment shader works out how
+  // much of a pixel-sized square (lined up with the ray) the ray covers, to the
+  // point and the far end too, and the radial gradient (colours mixed before
+  // alpha, as the canvas does). Within one of the page's fills the rays only
+  // meet at the point they spring from, so adding them up is the canvas's union
+  // of them.
+  const CORONA_RAYS = 96;      // rays a draw
+  const CORONA_VS = `#version 300 es
+precision highp float;
+uniform vec4 uRa[${CORONA_RAYS}], uRb[${CORONA_RAYS}];
+uniform vec2 uWH;
+out vec2 vP;
+flat out vec4 vR;
+void main() {
+  vec4 A = uRa[gl_InstanceID], B = uRb[gl_InstanceID];
+  vec2 b = vec2(cos(B.x), sin(B.x)), n = vec2(-b.y, b.x);
+  float far = B.z * cos(B.y), side = B.z * sin(B.y);
+  bool farEnd = (gl_VertexID & 1) == 1;
+  float al = farEnd ? far + 1.5 : -1.5, ac = ((gl_VertexID & 2) == 0 ? -1. : 1.) * (farEnd ? side + 1.5 : 1.5);
+  vec2 P = A.xy + b * al + n * ac;
+  gl_Position = vec4(P.x / uWH.x * 2. - 1., 1. - P.y / uWH.y * 2., 0., 1.);
+  vP = vec2(al, ac);
+  vR = vec4(A.z, A.w, tan(B.y), far);
+}`;
+  const CORONA_STOPS = [[0, '255,230,255', 0.7], [0.08, '220,130,255', 0.45], [0.3, '90,255,180', 0.25], [0.7, '60,220,200', 0.06], [1, '60,220,200', 0]];
+  const CORONA_FS = `#version 300 es
+precision highp float;
+in vec2 vP;
+flat in vec4 vR;
+out vec4 o;
+// The ray's width across at c, a = A..B along it: the integral of
+// clamp(c, -a tan, a tan) da.
+float G(float c, float A, float B, float tn) {
+  float ac = abs(c), m = clamp(ac / tn, A, B);
+  return sign(c) * (tn * (m * m - A * A) * .5 + ac * (B - m));
+}
+void main() {
+  float A = max(vP.x - .5, 0.), B = min(vP.x + .5, vR.w);
+  if (B <= A) discard;
+  float cov = G(vP.y + .5, A, B, vR.z) - G(vP.y - .5, A, B, vR.z);
+  if (cov <= 0.) discard;
+  float r = length(vP) / vR.x;
+  vec4 c = vec4(${_rgb(CORONA_STOPS[4][1])}, 0.);
+${CORONA_STOPS.slice(0, 4).map(([p, col, a], i) => { const [q, col2, a2] = CORONA_STOPS[i + 1]; return `  ${i ? 'else ' : ''}if (r < ${_f(q)}) c = mix(vec4(${_rgb(col)}, ${_f(a)}), vec4(${_rgb(col2)}, ${_f(a2)}), (r - ${_f(p)}) / ${_f(q - p)});`; }).join('\n')}
+  float a = c.a * vR.y * cov;
+  o = vec4(c.rgb * a, a);
+}`;
+  if (typeof GlLayer !== 'undefined') GlLayer.add('corona', CORONA_VS, CORONA_FS);
+  let _rA = new Float32Array(CORONA_RAYS * 4), _rB = new Float32Array(CORONA_RAYS * 4);
+  function _ray(i, zx, zy, R, alpha, a0, wd, len) {
+    if (_rA.length < (i + 1) * 4) { const g = a => { const b = new Float32Array(a.length * 2); b.set(a); return b; }; _rA = g(_rA); _rB = g(_rB); }
+    const o = i * 4;
+    _rA[o] = zx; _rA[o + 1] = zy; _rA[o + 2] = R; _rA[o + 3] = alpha;
+    _rB[o] = _turn(a0); _rB[o + 1] = wd; _rB[o + 2] = len; _rB[o + 3] = 0;
+  }
+
+  // The nb curtains noted by _band, NC columns each `step` apart from x = -step,
+  // the first column at u0, and the nr corona rays noted by _ray, on the card,
+  // then laid on `ctx` ('lighter'). False if the card couldn't.
+  let _cardUsed = false;
+  function _byCard(ctx, nb, NC, W, H, t, u0, du, step, kan, act, S, sub, dark, nr) {
+    const L = GlLayer.use('aurora', W, H, true); if (!L) return false;
+    const gl = L.gl, at = L.at;
+    _cardUsed = true;
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(L.x, 0, W, H);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
+    if (nb) {
+      gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
+      _g0[0] = _turn(u0 * 0.012 + t * 0.3); _g0[1] = _turn(u0 * 0.02 + t * 1.2); _g0[2] = _turn(u0 * 0.0048 - t * 0.6); _g0[3] = _turn(u0 * 0.018 - t * 3.5);
+      _g1[0] = _turn(u0 * 0.0007); _g1[1] = _turn(u0 * 0.0016); _g1[2] = _turn(u0 * 0.08); _g1[3] = _turn(u0 * 0.031);
+      _g2[0] = du; _g2[1] = step; _g2[2] = kan; _g2[3] = act;
+      _g3[0] = S; _g3[1] = W; _g3[2] = H; _g3[3] = 0;
+      gl.uniform4fv(at('uG0'), _g0); gl.uniform4fv(at('uG1'), _g1); gl.uniform4fv(at('uG2'), _g2); gl.uniform4fv(at('uG3'), _g3);
+      gl.uniform1i(at('uNC'), NC);
+      // The colour up top and the alphas there, as the gradient below has them.
+      if (sub > 0.05) { _top[0] = Math.round(150 + 105 * sub) / 255; _top[1] = Math.round(90 - 40 * sub) / 255; _top[2] = Math.round(255 - 110 * sub) / 255; _top[3] = 1; }
+      else _top[3] = 0;
+      gl.uniform4fv(at('uTop'), _top);
+      gl.uniform2f(at('uHi'), +(0.25 + 0.2 * sub).toFixed(3), +(0.12 * dark + 0.15 * sub).toFixed(3));
+      for (let b0 = 0; b0 < nb; b0 += CARD_BANDS) {
+        const m = Math.min(CARD_BANDS, nb - b0);
+        gl.uniform4fv(at('uBa[0]'), _bA, b0 * 4, m * 4); gl.uniform4fv(at('uBb[0]'), _bB, b0 * 4, m * 4); gl.uniform4fv(at('uBc[0]'), _bC, b0 * 4, m * 4);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m * NC);
+      }
+      gl.disable(gl.BLEND);
+    }
+    if (nr) {
+      const C = GlLayer.use('corona', W, H, true); if (!C) return false;
+      gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
+      gl.uniform2f(C.at('uWH'), W, H);
+      for (let r0 = 0; r0 < nr; r0 += CORONA_RAYS) {
+        const m = Math.min(CORONA_RAYS, nr - r0);
+        gl.uniform4fv(C.at('uRa[0]'), _rA, r0 * 4, m * 4); gl.uniform4fv(C.at('uRb[0]'), _rB, r0 * 4, m * 4);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m);
+      }
+      gl.disable(gl.BLEND);
+    }
+    if (nb || nr) ctx.drawImage(GlLayer.pic, L.x, GlLayer.top(H), W, H, 0, 0, W, H);
+    return true;
+  }
+  // The power lines' halo and packets of current on the graphics card
+  // (2026-12-23). On the page they are big stroked paths (the halo six widths
+  // of one path holding every run of wire in view, the current twelve dashed
+  // strokes of the same runs), which Skia builds on the graphics process's own
+  // thread: a third of a storm pan's frame. Every stroke wider than a pixel is
+  // done here instead, in one pass: the page sorts the runs into SPARK_TS-pixel
+  // tiles of the screen, and each pixel takes, from the runs near its tile,
+  // its distance to the nearest of them (the halo, and the core if it is
+  // wide) and, for each layer of current and each way it flows, to the nearest
+  // dash (dashes start again at each run, as the canvas has them); a stroke
+  // covers a pixel by its half width + 0.5 - that distance, which is the
+  // canvas's join of the stroke's pieces; a stroke under 4 px wide (the bright
+  // core and sparks, zoomed in) takes instead how much of the pixel each piece
+  // covers, its round ends too, as the distance overstates a thin one's ends,
+  // and the most any piece does. Where a level run and an upright one cross
+  // (junctions, and any halo edges that cross), the pixel is covered by
+  // either: the straight parts' covers a and b give a + b - ab, exact for
+  // straight edges (the round ends there lie inside the other run's cover,
+  // so the most of the two stands). What a stroke adds at full cover is
+  // worked out as the canvas does it (its colour's alpha kept to 8 bits, each
+  // stroke rounded on its own), the sum rounded once (the canvas's 8x
+  // multisampled edges are a level or two either side of it). Strokes of a
+  // pixel or less are hairlines on the page, cheap, and stay there.
+  const SPARK_TS = 32, SPARK_HALO = [1.6, 1.25, 0.95, 0.7, 0.48, 0.3];   // the halo's widths, tiles
+  const SPARK_VS = `#version 300 es
+precision highp float; precision highp int;
+uniform highp isampler2D uTiles;
+uniform ivec2 uTN;
+uniform vec2 uWH;
+flat out int vOff, vCnt;
+void main() {
+  int tx = gl_InstanceID % uTN.x, ty = gl_InstanceID / uTN.x;
+  ivec2 oc = texelFetch(uTiles, ivec2(tx, ty), 0).rg;
+  vOff = oc.x; vCnt = oc.y;
+  vec2 P = (vec2(float(tx), float(ty)) + vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1))) * ${SPARK_TS}.;
+  if (oc.y == 0) P = vec2(-10.);
+  gl_Position = vec4(P.x / uWH.x * 2. - 1., 1. - P.y / uWH.y * 2., 0., 1.);
+}`;
+  const SPARK_FS = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D uRuns;
+uniform highp isampler2D uList;
+uniform vec2 uWH;
+uniform float uX, uReach, uCo, uHw[6];
+uniform vec4 uHr, uCr, uLd[6], uLr[6];
+uniform int uNL, uThin;
+flat in int vOff, vCnt;
+out vec4 o;
+// How much of the pixel centred (x, q) (x out from a piece's end, q off its
+// line) lies in the half disc of radius r there: the pixel's overlap with the
+// disc's height, summed along by four-point Gauss-Legendre.
+float cap(float x, float q, float r) {
+  float x0 = max(x - .5, 0.), x1 = min(x + .5, r);
+  if (x1 <= x0) return 0.;
+  float m = (x0 + x1) * .5, h = (x1 - x0) * .5, a = 0.;
+  for (int i = 0; i < 4; i++) {
+    float u = m + h * (i == 0 ? -.8611363 : i == 1 ? -.3399810 : i == 2 ? .3399810 : .8611363), hy = sqrt(max(r * r - u * u, 0.));
+    a += (i == 0 || i == 3 ? .3478548 : .6521452) * clamp(min(q + .5, hy) - max(q - .5, -hy), 0., 1.);
+  }
+  return a * h;
+}
+// How much of the pixel centred (s, q) the straight part a0..a1 along, r
+// either side, of a piece covers; piece(): with its round ends.
+float band(float s, float q, float a0, float a1, float r) {
+  return clamp(min(q + .5, r) - max(q - .5, -r), 0., 1.) * clamp(min(s + .5, a1) - max(s - .5, a0), 0., 1.);
+}
+float piece(float s, float q, float a0, float a1, float r) {
+  return band(s, q, a0, a1, r) + cap(s - a1, q, r) + cap(a0 - s, q, r);
+}
+// How much of the pixel the dashes of a run (on, period, phase, half width
+// in L) cover, from s along it and q off it, the run len long: (all of
+// them, their straight parts).
+vec2 dash(vec4 L, float s, float q, float len, bool thin) {
+  if (q > L.w + 1.) return vec2(0.);
+  float k = floor((s - L.z) / L.y), best = 1e6, c = 0., b = 0.;
+  for (int m = -1; m <= 1; m++) {
+    float a0 = L.z + (k + float(m)) * L.y, a1 = min(a0 + L.x, len);
+    a0 = max(a0, 0.);
+    if (a1 <= a0) continue;
+    b = max(b, band(s, q, a0, a1, L.w));
+    if (thin) c += piece(s, q, a0, a1, L.w);
+    else best = min(best, max(max(a0 - s, s - a1), 0.));
+  }
+  return vec2(thin ? min(c, 1.) : clamp(L.w + .5 - length(vec2(best, q)), 0., 1.), b);
+}
+// A stroke's cover from (any piece's, level runs' straight parts', upright ones').
+float join(vec3 c) { return max(c.x, c.y + c.z - c.y * c.z); }
+void main() {
+  vec2 p = vec2(gl_FragCoord.x - uX, uWH.y - gl_FragCoord.y);
+  float dB = 1e6, qH = 1e6, qV = 1e6;
+  vec3 cK = vec3(0.)${[0, 1, 2, 3, 4, 5].map(l => `, f${l} = vec3(0.), k${l} = vec3(0.)`).join('')};
+  for (int i = 0; i < vCnt; i++) {
+    int j = vOff + i;
+    int r = texelFetch(uList, ivec2(j & 1023, j >> 10), 0).r;
+    vec4 R = texelFetch(uRuns, ivec2(r & 255, r >> 8), 0);
+    int code = int(R.w + .5), dir = code & 3, st = code >> 2;
+    vec2 v = p - R.xy;
+    float s = dir == 0 ? v.x : dir == 1 ? v.y : dir == 2 ? -v.x : -v.y, q = abs((dir & 1) == 0 ? v.y : v.x);
+    if (q > uReach || s < -uReach || s > R.z + uReach) continue;
+    dB = min(dB, length(vec2(max(max(-s, s - R.z), 0.), q)));
+    if (st > 1) { if (uCo > 0. && q < uCo + 1.) cK.x = max(cK.x, piece(s, q, 0., R.z, uCo)); continue; }
+    bool hz = (dir & 1) == 0;
+    if (s >= .5 && s <= R.z - .5) { if (hz) qH = min(qH, q); else qV = min(qV, q); }
+    if (uCo > 0. && q < uCo + 1.) { float b = band(s, q, 0., R.z, uCo); cK = max(cK, vec3(piece(s, q, 0., R.z, uCo), hz ? b : 0., hz ? 0. : b)); }
+${[0, 1, 2, 3, 4, 5].map(l => `    if (uNL > ${l}) { vec2 c = dash(uLd[${l}], s, q, R.z, (uThin & ${1 << l}) != 0); vec3 v = vec3(c.x, hz ? c.y : 0., hz ? 0. : c.y); if (st == 0) f${l} = max(f${l}, v); else k${l} = max(k${l}, v); }`).join('\n')}
+  }
+  float cH = 0.;
+${[0, 1, 2, 3, 4, 5].map(i => `  cH += join(clamp(uHw[${i}] + .5 - vec3(dB, qH, qV), 0., 1.));`).join('\n')}
+  vec4 acc = uHr * cH;
+  acc += uCr * join(cK);
+${[0, 1, 2, 3, 4, 5].map(l => `  if (uNL > ${l}) acc += uLr[${l}] * (join(f${l}) + join(k${l}));`).join('\n')}
+  o = min(floor(acc + .5), 255.) / 255.;
+}`;
+  if (typeof GlLayer !== 'undefined') GlLayer.add('sparks', SPARK_VS, SPARK_FS);
+  let _spTex = null, _spTW = 0, _spTH = 0, _spRunRows = 0, _spListRows = 0;
+  let _spRuns = new Float32Array(2048), _spBox = new Int32Array(2048), _spCnt = new Int32Array(0), _spTile = new Int32Array(0), _spList = new Int32Array(4096);
+  const _spLd = new Float32Array(24), _spLr = new Float32Array(24), _spHw = new Float32Array(6), _spH = new Float32Array(4), _spK = new Float32Array(4);
+  // What one stroke in `col` adds at full cover, in levels: the canvas keeps
+  // its alpha to 8 bits and rounds each stroke's colour on its own.
+  function _inc(col, out, o) {
+    const m = /rgba\((\d+),(\d+),(\d+),([\d.]+)\)/.exec(col), A = Math.round(+m[4] * 255);
+    out[o] = Math.round(m[1] * A / 255); out[o + 1] = Math.round(m[2] * A / 255); out[o + 2] = Math.round(m[3] * A / 255); out[o + 3] = A;
+  }
+  function _nearest(gl) {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  // runs: [from x, y, to x, y, hash] in the current's direction (world);
+  // lones: lone wires' centres, x, y, ...; M: ctx's transform. Draws the
+  // strokes wider than a pixel and lays them on ctx; false if the card can't.
+  function _sparksByCard(ctx, M, runs, lones, haloCol, coreCol, flows, t) {
+    if (!_dev.sparks || typeof GlLayer === 'undefined' || !GlLayer.ready('sparks')) return false;
+    const Z = M.a;
+    if (M.b !== 0 || M.c !== 0 || M.d !== Z || !(Z > 0)) return false;
+    const W = ctx.canvas.width, H = ctx.canvas.height, e = M.e, f = M.f;
+    let nl = 0, thin = 0;
+    for (const [on, off, speed, col, lw, lead = 0] of flows) {
+      if (lw * Z <= 1 || nl >= 6) continue;
+      const per = on + off, ph = ((t * TILE * speed + lead) % per + per) % per;
+      _spLd[nl * 4] = on * Z; _spLd[nl * 4 + 1] = per * Z; _spLd[nl * 4 + 2] = ph * Z; _spLd[nl * 4 + 3] = lw * Z / 2;
+      if (lw * Z < 4) thin |= 1 << nl;
+      _inc(col, _spLr, nl * 4); nl++;
+    }
+    // (the halo's widest is wider than any layer of current)
+    const reach = TILE * SPARK_HALO[0] * Z / 2 + 1.5;
+    if (_dev.keep) _dev.last = { runs, lones, haloCol, coreCol, Z, e, f, W, H, ld: _spLd.slice(0, nl * 4), lr: _spLr.slice(0, nl * 4) };   // (for checks: perf/pan/sparks_exact.js)
+    const TS = SPARK_TS, TX = Math.ceil(W / TS), TY = Math.ceil(H / TS), NT = TX * TY;
+    const n = runs.length + lones.length / 2;
+    if (_spRuns.length < n * 4) { _spRuns = new Float32Array(Math.ceil(n / 256) * 2048); _spBox = new Int32Array(_spRuns.length); }
+    if (_spCnt.length !== NT) { _spCnt = new Int32Array(NT); _spTile = new Int32Array(NT * 2); } else _spCnt.fill(0);
+    const RU = _spRuns, BX = _spBox, CN = _spCnt;
+    let m = 0, total = 0;
+    const put = (sx, sy, ex, ey, code) => {
+      const tx0 = Math.max(0, Math.floor((Math.min(sx, ex) - reach) / TS)), tx1 = Math.min(TX - 1, Math.floor((Math.max(sx, ex) + reach) / TS));
+      const ty0 = Math.max(0, Math.floor((Math.min(sy, ey) - reach) / TS)), ty1 = Math.min(TY - 1, Math.floor((Math.max(sy, ey) + reach) / TS));
+      if (tx0 > tx1 || ty0 > ty1) return;
+      const o = m * 4;
+      RU[o] = sx; RU[o + 1] = sy; RU[o + 2] = Math.abs(ex - sx) + Math.abs(ey - sy); RU[o + 3] = code;
+      BX[o] = tx0; BX[o + 1] = tx1; BX[o + 2] = ty0; BX[o + 3] = ty1;
+      for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) CN[ty * TX + tx]++;
+      total += (tx1 - tx0 + 1) * (ty1 - ty0 + 1);
+      m++;
+    };
+    for (const [x0, y0, x1, y1, h] of runs) {
+      const sx = x0 * Z + e, sy = y0 * Z + f, ex = x1 * Z + e, ey = y1 * Z + f;
+      put(sx, sy, ex, ey, (ex > sx ? 0 : ey > sy ? 1 : ex < sx ? 2 : 3) + (h < 0.5 ? 0 : 4));
+    }
+    for (let i = 0; i < lones.length; i += 2) {
+      const sx = (lones[i] - 1) * Z + e, sy = lones[i + 1] * Z + f;
+      put(sx, sy, sx + 2 * Z, sy, 8);
+    }
+    if (!m) return true;
+    const TL = _spTile;
+    for (let i = 0, at = 0; i < NT; i++) { TL[i * 2] = at; TL[i * 2 + 1] = CN[i]; CN[i] = at; at += TL[i * 2 + 1]; }
+    if (_spList.length < total) _spList = new Int32Array(Math.ceil(total / 1024) * 2048);
+    const LS = _spList;
+    for (let r = 0; r < m; r++) {
+      const o = r * 4;
+      for (let ty = BX[o + 2]; ty <= BX[o + 3]; ty++) for (let tx = BX[o]; tx <= BX[o + 1]; tx++) LS[CN[ty * TX + tx]++] = r;
+    }
+    const L = GlLayer.use('sparks', W, H, true); if (!L) return false;
+    const gl = L.gl, at = L.at;
+    if (_dev.last) _dev.last.x = L.x;
+    if (L.fresh || !_spTex) {
+      _spTex = [gl.createTexture(), gl.createTexture(), gl.createTexture()]; _spTW = _spTH = _spRunRows = _spListRows = 0;
+      gl.uniform1i(at('uTiles'), 1); gl.uniform1i(at('uRuns'), 2); gl.uniform1i(at('uList'), 3);
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, _spTex[0]);
+    if (_spTW !== TX || _spTH !== TY) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32I, TX, TY, 0, gl.RG_INTEGER, gl.INT, TL); _nearest(gl); _spTW = TX; _spTH = TY; }
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TX, TY, gl.RG_INTEGER, gl.INT, TL);
+    const rr = Math.ceil(m / 256), lr = Math.ceil(total / 1024);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, _spTex[1]);
+    if (rr > _spRunRows) { _spRunRows = Math.max(rr, _spRunRows * 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, _spRunRows, 0, gl.RGBA, gl.FLOAT, null); _nearest(gl); }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, rr, gl.RGBA, gl.FLOAT, RU, 0);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, _spTex[2]);
+    if (lr > _spListRows) { _spListRows = Math.max(lr, _spListRows * 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, 1024, _spListRows, 0, gl.RED_INTEGER, gl.INT, null); _nearest(gl); }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, lr, gl.RED_INTEGER, gl.INT, LS, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    for (let i = 0; i < 6; i++) _spHw[i] = TILE * SPARK_HALO[i] * Z / 2;
+    _inc(haloCol, _spH, 0); _inc(coreCol, _spK, 0);
+    gl.uniform2i(at('uTN'), TX, TY); gl.uniform2f(at('uWH'), W, H); gl.uniform1f(at('uX'), L.x); gl.uniform1f(at('uReach'), reach);
+    gl.uniform1fv(at('uHw[0]'), _spHw); gl.uniform4fv(at('uHr'), _spH);
+    gl.uniform1f(at('uCo'), Z > 1 ? Z / 2 : 0); gl.uniform4fv(at('uCr'), _spK);
+    gl.uniform1i(at('uNL'), nl); gl.uniform1i(at('uThin'), thin); gl.uniform4fv(at('uLd[0]'), _spLd); gl.uniform4fv(at('uLr[0]'), _spLr);
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(L.x, 0, W, H);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, NT);
+    _cardUsed = true;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(GlLayer.pic, L.x, GlLayer.top(H), W, H, 0, 0, W, H);
+    ctx.restore();
+    return true;
+  }
+  const _dev = { card: true, rays: true, sparks: true };
   return {
     get intensity() { return intensity; },
+    // (for checks: perf/; _dev.card = false draws the curtains' columns and the
+    // corona's rays on the page, _dev.rays = false the rays alone, _dev.sparks
+    // = false the power lines' wide strokes; _dev.keep = true keeps what the
+    // card was given for those strokes in _dev.last)
+    _dev,
     // How hard the storm is blowing now, 0.45..1 (GeomagAudio follows it).
     get activity() { return _activity(lastT ?? 0); },
     // 0..1 through a substorm, the magenta flare in the sky (weather_events.js
@@ -2235,7 +2842,7 @@ const AuroraSystem = (() => {
       lastT = t;
       surgeK = Math.max(0, surgeK - dt * 0.6);
       for (let i = bursts.length - 1; i >= 0; i--) if ((bursts[i].age += dt) > 1.6) bursts.splice(i, 1);
-      if (intensity < 0.01) return;
+      if (intensity < 0.01) { if (_cardUsed) { _cardUsed = false; GlLayer.drop(); } return; }
       const dark = typeof DayNight !== 'undefined' ? DayNight.darkness() : 1;
       const k = intensity * (0.18 + 0.82 * dark);
       if (k < 0.01) return;
@@ -2299,6 +2906,10 @@ const AuroraSystem = (() => {
       // The corona: from points fixed in the sky, rays fanning out every
       // way, as an aurora looks straight overhead. Faint whenever it is
       // dark, blazing in a substorm.
+      // The corona's rays and the curtains' columns on the graphics card
+      // (_byCard), or here.
+      const card = _dev.card && typeof GlLayer !== 'undefined' && GlLayer.ready('aurora'), rays = card && _dev.rays && GlLayer.ready('corona');
+      let nr = 0;
       const ck = k * (0.25 * dark + 0.75 * sub);
       if (ck > 0.02) {
         const R = 1500 * S;
@@ -2308,6 +2919,14 @@ const AuroraSystem = (() => {
         for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) {
           const zx = toX((ci + 0.25 + 0.5 * _hash(ci, cj)) * CORONA_GAP), zy = toY((cj + 0.25 + 0.5 * _hash(cj, ci)) * CORONA_GAP);
           if (zx < -R || zx > W + R || zy < -R || zy > H + R) continue;
+          const spin = t * 0.02 + _hash(ci, cj) * 6.28;
+          if (rays) {
+            for (let g = 0; g < 3; g++) for (const spread of [2.4, 1]) {
+              const ga = Math.min(1, 0.5 * ck * (0.07 + 0.11 * (0.5 + 0.5 * Math.sin(t * (0.9 + g * 0.4) + g * 2))));
+              for (let i = g; i < N; i += 3)
+                _ray(nr++, zx, zy, R, ga, spin + (i / N) * Math.PI * 2 + Math.sin(t * 0.13 + i) * 0.03, (0.012 + 0.02 * _hash(i, ci + cj * 7)) * spread, R * (0.55 + 0.45 * _hash(i, cj - ci)));
+            }
+          } else {
           const cg = ctx.createRadialGradient(zx, zy, 0, zx, zy, R);
           cg.addColorStop(0,    'rgba(255,230,255,0.7)');
           cg.addColorStop(0.08, 'rgba(220,130,255,0.45)');
@@ -2315,7 +2934,6 @@ const AuroraSystem = (() => {
           cg.addColorStop(0.7,  'rgba(60,220,200,0.06)');
           cg.addColorStop(1,    'rgba(60,220,200,0)');
           ctx.fillStyle = cg;
-          const spin = t * 0.02 + _hash(ci, cj) * 6.28;
           // Each ray twice, wide and faint then narrow, so its sides feather
           // off instead of ending in a hard edge.
           for (let g = 0; g < 3; g++) for (const spread of [2.4, 1]) {
@@ -2332,6 +2950,7 @@ const AuroraSystem = (() => {
             ctx.globalAlpha = Math.min(1, 0.5 * ck * (0.07 + 0.11 * (0.5 + 0.5 * Math.sin(t * (0.9 + g * 0.4) + g * 2))));
             ctx.fill();
           }
+          }
           // The bright knot the rays spring from.
           ctx.globalAlpha = Math.min(1, ck * (0.6 + 0.4 * Math.sin(t * 2.3)));
           const kg = ctx.createRadialGradient(zx, zy, 0, zx, zy, 160 * S);
@@ -2345,7 +2964,8 @@ const AuroraSystem = (() => {
       // line of rays rising off a bright lower edge.
       const step = lv >= 2 ? 3 : lv >= 1 ? 4 : 6;
       const HTmax = 700 * (0.85 + 0.35 * act), AMPmax = 130;
-      const BELOW = 0.3;   // how far under its edge a curtain fades out, in curtain heights
+      const u0 = toU(-step);
+      let nb = 0;
       const j0 = Math.floor((wcy - (H / 2) / S - AMPmax - BELOW * HTmax) / BAND_GAP);
       const j1 = Math.ceil((wcy + (H / 2) / S + HTmax + AMPmax) / BAND_GAP);
       for (let j = j0; j <= j1; j++) {
@@ -2372,6 +2992,8 @@ const AuroraSystem = (() => {
         // above it, so a curtain has no line along its bottom and melts into
         // the one beneath it.
         const top = sub > 0.05 ? `${Math.round(150 + 105 * sub)},${Math.round(90 - 40 * sub)},${Math.round(255 - 110 * sub)}` : B.top;
+        if (card) _band(nb++, j, t, u0, ph, sp, fs, by, amp, HT);
+        else {
         const g = ctx.createLinearGradient(0, BELOW, 0, -1);
         const at = y => (BELOW - y) / (BELOW + 1);   // unit y → gradient stop
         g.addColorStop(0,         `rgba(${B.fringe},0)`);
@@ -2406,6 +3028,7 @@ const AuroraSystem = (() => {
         }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
+        }
 
         // The veil: a soft sheet of light the rays hang in, so the curtain
         // glows as a whole and not only in rays. One gradient over the full
@@ -2444,6 +3067,11 @@ const AuroraSystem = (() => {
           ctx.fillStyle = lg; ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
           ctx.restore();
         }
+      }
+      if (card) {
+        let NC = 0;
+        for (let x = -step; x < W + step; x += step) NC++;
+        _byCard(ctx, nb, NC, W, H, t, u0, step / S, step, k * act * night, act, S, sub, dark, nr);
       }
 
       // The surge: the whole sky flashing violet-white.
@@ -2522,7 +3150,7 @@ const AuroraSystem = (() => {
         const base = new Path2D(), fwd = new Path2D(), back = new Path2D();
         const isWire = n => n && (n.type === T.WIRE || n._underWire) && !n.failed;
         const at = (c, r) => isWire(GridManager.getEntity(c, r));
-        const seenH = new Set(), seenV = new Set();
+        const seenH = new Set(), seenV = new Set(), lones = [];
         let any = false;
         const crackles = [];
         // One run from (c0,r0) to (c1,r1), tile centres; the hash of its
@@ -2555,7 +3183,7 @@ const AuroraSystem = (() => {
           }
           if (seenH.has(key) || seenV.has(key)) lone = false;
           const cx = (w.col + 0.5) * TILE, cy = (w.row + 0.5) * TILE;
-          if (lone) { base.moveTo(cx - 1, cy); base.lineTo(cx + 1, cy); }
+          if (lone) { base.moveTo(cx - 1, cy); base.lineTo(cx + 1, cy); lones.push(cx, cy); }
           any = true;
           // Now and then a crackle of induced current jumping off the line.
           const bucket = Math.floor(t * 6 + w.col * 0.37), seed = w.col * 0.731 + w.row * 0.377;
@@ -2567,11 +3195,7 @@ const AuroraSystem = (() => {
           const hue = 0.5 + 0.5 * Math.sin(t * 0.35);
           const breathe = 0.75 + 0.25 * Math.sin(t * 1.3);
           const rgb = `${Math.round(80 + 100 * hue)},${Math.round(255 - 120 * hue)},${Math.round(190 + 65 * hue)}`;
-          // Many faint widths, so the edge is a gradual falloff, not a tube.
-          ctx.strokeStyle = `rgba(${rgb},${(0.035 * wk * breathe).toFixed(3)})`;
-          for (const lw of [TILE * 1.6, TILE * 1.25, TILE * 0.95, TILE * 0.7, TILE * 0.48, TILE * 0.3]) { ctx.lineWidth = lw; ctx.stroke(base); }
-          ctx.strokeStyle = `rgba(200,255,235,${(0.22 * wk).toFixed(3)})`;
-          ctx.lineWidth = 1; ctx.stroke(base);
+          const haloCol = `rgba(${rgb},${(0.035 * wk * breathe).toFixed(3)})`, coreCol = `rgba(200,255,235,${(0.22 * wk).toFixed(3)})`;
           // Packets of current: a glow built of layers each shorter and
           // narrower than the last (centred on one another, so it swells
           // softly to the middle), and a gentle core; then the faster sparks.
@@ -2580,7 +3204,17 @@ const AuroraSystem = (() => {
                            [TILE * on, P - TILE * on, 3.2, pc, TILE * w, TILE * (1.3 - on) / 2]);
           flows.push([TILE * 0.5, P - TILE * 0.5, 3.2, `rgba(225,255,240,${(0.4 * wk).toFixed(3)})`, 1.3, TILE * 0.4]);
           if (lv >= 1) flows.push([TILE * 0.12, TILE * 1.3, 7.5, `rgba(225,215,255,${(0.45 * wk).toFixed(3)})`, 1]);
+          // Every stroke wider than a pixel on the graphics card if it can
+          // (_sparksByCard); those of a pixel or less (hairlines) here.
+          const M = ctx.getTransform(), Z = M.a, card = _sparksByCard(ctx, M, runs, lones, haloCol, coreCol, flows, t);
+          // Many faint widths, so the edge is a gradual falloff, not a tube.
+          if (!card) {
+            ctx.strokeStyle = haloCol;
+            for (const lw of [TILE * 1.6, TILE * 1.25, TILE * 0.95, TILE * 0.7, TILE * 0.48, TILE * 0.3]) { ctx.lineWidth = lw; ctx.stroke(base); }
+          }
+          if (!card || Z <= 1) { ctx.strokeStyle = coreCol; ctx.lineWidth = 1; ctx.stroke(base); }
           for (const [on, off, speed, col, lw, lead = 0] of flows) {
+            if (card && lw * Z > 1) continue;
             ctx.setLineDash([on, off]);
             ctx.lineDashOffset = -t * TILE * speed - lead;
             ctx.strokeStyle = col; ctx.lineWidth = lw;

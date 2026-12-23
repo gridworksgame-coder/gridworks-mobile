@@ -1,3 +1,9 @@
+// How often something on the ground was drawn without a picture that is still
+// on its way (a painted stand-in, or nothing). ground_tiles.js compares it
+// before and after each piece it paints: when pictures come in, only the
+// pieces that went without one are painted again.
+const GroundArt = { missing: 0 };
+
 const PerfMonitor = (() => {
   const WINDOW_MS = 5000;
   const samples = {}; // label -> array of [timestamp, ms]
@@ -162,8 +168,9 @@ const EntityRegistry = (() => {
     });
     if (entity.type === T.SOLAR || entity.type === T.SOLAR2) _solarVersion++;
     _changeVersion++;
-    if (!_isVeg(entity.type)) _topologyVersion++;
+    if (!_isVeg(entity.type)) { _topologyVersion++; _ground(entity); }
     _bumpDrive(entity);
+    if (entity._lightningDamaged || entity._wireOnFire) Struck.note(entity);
     if (NUMBERED_ENTITY_TYPES.has(entity.type) && entity._num === undefined) {
       entity._num = _lowestFreeNum(entity.type);
     }
@@ -187,9 +194,11 @@ const EntityRegistry = (() => {
     });
     if (entity.type === T.SOLAR || entity.type === T.SOLAR2) _solarVersion++;
     _changeVersion++;
-    if (!_isVeg(entity.type)) _topologyVersion++;
+    if (!_isVeg(entity.type)) { _topologyVersion++; _ground(entity); }
     _bumpDrive(entity);
   }
+  // The ground round a building goes with it (verges, tracks, stones).
+  function _ground(e) { if (typeof GroundTiles !== 'undefined') GroundTiles.touch(e); }
 
   return {
     add, remove,
@@ -604,9 +613,14 @@ const GridManager = (() => {
    One placed object on a specific tile.
    Carries runtime state: powered, load, overloaded etc.
    ═══════════════════════════════════════════════════════════════════ */
+const _SCENERY_TYPES = new Set([T.WATER, T.TREE, T.BUSH]);
+// The one copy of each type's name: a save's own is a different string with
+// the same letters, which every `e.type === T.X` then compares letter by letter.
+const _TYPE_NAMES = new Map(Object.values(T).map(t => [t, t]));
 class Entity {
   constructor(type, col, row) {
-    this.type     = type;
+    if (new.target === Entity && !_SCENERY_TYPES.has(type)) return new LiveEntity(type, col, row);
+    this.type     = _TYPE_NAMES.get(type) || type;
     this.col      = col;
     this.row      = row;
     this.def      = EntityDefs[type];
@@ -638,4 +652,109 @@ class Entity {
     this.wear              = 0;     // 0-1; solar panels degrade over time
   }
 }
+
+// Everything but the scenery: an Entity with the fields the simulation hangs
+// on wires, pipes, belts and buildings there from the start (undefined = not
+// set yet, as if absent). They used to be added one by one, each kind and each
+// history in its own order, so the browser kept ~360 separate layouts for one
+// city (90 for pipes alone, some belts as slow look-up tables) and every loop
+// over the map paid ~10x for each field it read. A field the simulation puts
+// on every wire, pipe or belt belongs in this list. Order: used together,
+// kept together.
+class LiveEntity extends Entity {
+  constructor(type, col, row) {
+    super(type, col, row);
+    // grid
+    this._prevFailed = this._insufficient = this._liveDemand = this.congestionFactor = this._effectiveThreshold =
+      this._healthyCap = this._wasOverloaded = this._failedAt = this._weatherFailed = this._lightningDamaged =
+      this._wireOnFire = this._constructing = this._sitePowered = this._wireServiced = undefined;
+    // stacked tiles, links, bookkeeping
+    this._underPipe = this._underWire = this._underConveyor = this._underWater = this._links = this._placedAt =
+      this._paid = this._num = this._rotation = this._bridge = this._clientOwned = this._udgAxis = this._udgNeg =
+      this._udgPos = this._udgBelt = undefined;
+    // pipes
+    this._flowRate = this._flowDC = this._flowDR = this._coolNet = this._waterTankSrc = this._waterFlow =
+      this._waterNet = this._oilActive = this._fuelOilActive = this._lpgActive = this._acidActive =
+      this._hydrogenActive = this._nitrogenActive = this._ammoniaActive = this._deuteriumActive =
+      this._tritiumActive = this._heliumActive = this._liquidHeActive = this._he3Active = this._coolActive =
+      this._cryoCoolActive = this._steamActive = this._highBetaActive = this._highBetaFlow = this._chainDC =
+      this._chainDR = this._oilFlowDC = this._oilFlowDR = this._waterFlowActive = undefined;
+    // belts
+    this._isUraniumConveyor = this._isSulfurConveyor = this._isLithiumConveyor = this._isCokeConveyor =
+      this._isGraphiteConveyor = this._isRodConveyor = this._isRareEarthConveyor = this._isOxideConveyor =
+      this._isTapeConveyor = this._isLithiumCompoundConveyor = this._isPlasmaFuelConveyor =
+      this._isHe3PelletConveyor = this._isSpentFuelConveyor = this._isPlutoniumConveyor = this._isRecoveredConveyor =
+      this._isMoxConveyor = this._uraniumConveyorSource = this._sulfurConveyorSource = this._lithiumConveyorSource =
+      this._cokeConveyorSource = this._graphiteConveyorSource = this._rodConveyorSource =
+      this._rareEarthConveyorSource = this._oxideConveyorSource = this._tapeConveyorSource =
+      this._spentFuelConveyorSource = this._plutoniumConveyorSource = this._recoveredConveyorSource =
+      this._moxConveyorSource = this._rodConveyorDist = this._rodFlowDC = this._rodFlowDR =
+      this._plutoniumConveyorDist = this._plutoniumFlowDC = this._plutoniumFlowDR = this._spentFuelConveyorDist =
+      this._spentFuelFlowDC = this._spentFuelFlowDR = this._recoveredConveyorDist = this._recoveredFlowDC =
+      this._recoveredFlowDR = this._moxConveyorDist = this._moxFlowDC = this._moxFlowDR = this._splitter =
+      this._placedSplitter = this._splitMode = this._splitSide = this._splitRatio = this._autoSplit =
+      this._preSplitLinks = this._splitMeter = undefined;
+    // buildings
+    this._demandNoise = this._idleFull = this._gridLinked = this._everGridLinked = this._darkFor = this._everPowered =
+      this._wasPowered = this.fromRequest = this.upfrontPaid = this._movedIn = this._graceElapsed = this._population =
+      this.familyName = this.demandScale = this.houseWealthTier = this.peakDraw = this.minDraw =
+      this._activePowerInput = this._amenityRequested = this._amenityDelay = this._pollutionLocal =
+      this._pollutionExposure = this._blackoutIncidents = this._satCauses = this._outageTimer = this._outageWarned =
+      this._genOut = this._genWired = this._strandedFor = this._generating = this._currentOutput = this._running = undefined;
+  }
+}
+
+// What lightning has struck, and cables on fire: rare, and the fire and drone
+// systems each went over the whole city every tick to look for them. Kept by
+// the two fields themselves (below) and by EntityRegistry.add, so a building
+// that was off the map for a while (moved, or packed up for a contract trip)
+// is known again when it comes back.
+const Struck = (() => {
+  const set = new Set(), NONE = [];
+  let found = null, topo = -1;
+  return {
+    note(e) { if (e._lightningDamaged || e._wireOnFire) set.add(e); else set.delete(e); found = null; },
+    // Those on the map, in the order EntityRegistry.active() has them.
+    list() {
+      if (!set.size) return NONE;
+      const v = EntityRegistry.getTopologyVersion();
+      if (!found || topo !== v) {
+        found = []; topo = v;
+        for (const e of EntityRegistry.active()) if (set.has(e)) found.push(e);
+        if (found.length < set.size) { set.clear(); for (const e of found) set.add(e); }
+      }
+      return found;
+    },
+  };
+})();
+
+// Two fields of a cable that the power network would otherwise write into, or
+// read back from, every span of a city on every tick:
+//   load    each span of a network carries the network's load, so it points at
+//           the network's own record (_net, given out by applyWireLoads) and
+//           reads it there. Setting it directly takes it off that record.
+//   failed  every change is counted, so PowerNetwork knows when there was none.
+const WireFaults = { n: 0 };
+Object.defineProperties(LiveEntity.prototype, {
+  load: {
+    get() { const n = this._net; return n ? n.load : this._load; },
+    set(v) { this._net = null; this._load = v; },
+    configurable: true,
+  },
+  failed: {
+    get() { return this._failed; },
+    set(v) { if (v !== this._failed) { this._failed = v; WireFaults.n++; } },
+    configurable: true,
+  },
+  _lightningDamaged: {
+    get() { return this._ld; },
+    set(v) { const was = this._ld; this._ld = v; if (!v !== !was) Struck.note(this); },
+    configurable: true,
+  },
+  _wireOnFire: {
+    get() { return this._wf; },
+    set(v) { const was = this._wf; this._wf = v; if (!v !== !was) Struck.note(this); },
+    configurable: true,
+  },
+});
 
