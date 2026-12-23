@@ -2448,6 +2448,12 @@ const SFX = (() => {
   const SAME_MS = 120;
   const _startedAt = new Map();   // key + rate -> performance.now() of the last start
   // `rate` above 1 plays the sample higher and shorter (pitch not preserved).
+  const _fade = new Map();   // key -> { t, n }
+  function repeatFade(key) {
+    const now = performance.now(), f = _fade.get(key) || { t: -1e9, n: 0 };
+    f.n = Math.max(0, f.n - (now - f.t) / 1500) + 1; f.t = now; _fade.set(key, f);
+    return 0.4 + 0.6 * Math.exp(-(f.n - 1) / 3);
+  }
   function play(src, volume = 1.0, rate = 1) {
     const key = _srcKey(src);
     const now = performance.now(), sk = key + '@' + rate;
@@ -2645,7 +2651,13 @@ const SFX = (() => {
     amenityRequest: () => play('audio/sfx/notification_request.mp3', 0.35),
     houseIn:        () => play('audio/sfx/house-in.mp3', 0.4),
     bush:        () => play('audio/sfx/bush.mp3', 0.4),
-    treecut:     () => play('audio/sfx/treecut.mp3', 0.2),
+    // Felled trees (2026-12-23, Pierce: "a bit much. gets annoying after lots
+    // of trees felled"): quieter, a different pitch each time, and softer
+    // still while trees keep coming down (see repeatFade).
+    treecut:     () => play('audio/sfx/treecut.mp3', 0.13 * repeatFade('treecut'), 0.86 + Math.random() * 0.26),
+    // Level for a sound that repeats: 1 the first time, down toward 0.4 as
+    // it keeps coming within a few seconds, back to 1 after a quiet spell.
+    repeatFade,
     // The page's one AudioContext, created on first use. Shared so the
     // synthesized chime below and FireAudio's looping bed don't each stand
     // up their own — browsers cap how many a page may open. Returns null

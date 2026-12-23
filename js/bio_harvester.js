@@ -331,7 +331,7 @@ const BioHarvester = (() => {
   let _lastLoud = 0;
   function _loudOk() {
     const now = performance.now();
-    if (now - _lastLoud < 250) return false;
+    if (now - _lastLoud < 400) return false;
     _lastLoud = now; return true;
   }
   // quiet: no crash sound (a hand chop plays its own).
@@ -1086,7 +1086,10 @@ const BioHarvester = (() => {
       if (kind === 'knock' || kind === 'crash') {
         const src = ctx.createBufferSource(); src.buffer = _woodSound(ctx, kind);
         src.playbackRate.value = 0.9 + Math.random() * 0.2;
-        g.gain.value = v * (kind === 'crash' ? 0.575 : 0.7);   // crash halved (2026-12-12, Pierce: "make it half volume")
+        // crash halved (2026-12-12, Pierce: "make it half volume"), then
+        // softer while many come down in a row (2026-12-23, SFX.repeatFade)
+        const fade = SFX.repeatFade ? SFX.repeatFade('woodcrash') : 1;
+        g.gain.value = v * (kind === 'crash' ? 0.45 : 0.7) * fade;
         src.connect(g); src.start(now);
       } else if (kind === 'knock') {
         // A log landing: a hollow wooden knock.
