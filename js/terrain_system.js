@@ -62,13 +62,38 @@ const TerrainSystem = (() => {
     for (let i = 0; i < g.length; i++) g[i] = rnd();
     const salt = (_seed ^ Math.imul(cell, 0x9e3779b1)) | 0;
     const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h) ? g[y * w + x] : _hash01(x, y, salt);
-    return (c, r) => {
+    const f = (c, r) => {
       const x = c / cell, y = r / cell, x0 = Math.floor(x), y0 = Math.floor(y);
       const fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
       const a = at(x0, y0), b = at(x0 + 1, y0), c2 = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
       const top = a + (b - a) * sx;
       return top + ((c2 + (d - c2) * sx) - top) * sy;
     };
+    // A whole row at once (_build), the same sums as f: each column's x0
+    // and sx worked out once for the map instead of once a tile, and the
+    // lattice read straight from g where both corners are on it.
+    // `cs` = the first column (c - ox), `n` columns, into out[o..o+n).
+    let colX0 = null, colSX = null, colIn = null, colFrom = NaN;
+    f.row = (cs, n, r, out, o) => {
+      if (!colX0 || colFrom !== cs || colX0.length !== n) {
+        colX0 = new Int32Array(n); colSX = new Float64Array(n); colIn = new Uint8Array(n); colFrom = cs;
+        for (let i = 0; i < n; i++) {
+          const x = (cs + i) / cell, x0 = Math.floor(x), fx = x - x0;
+          colX0[i] = x0; colSX[i] = fx * fx * (3 - 2 * fx); colIn[i] = x0 >= 0 && x0 + 1 < w ? 1 : 0;
+        }
+      }
+      const y = r / cell, y0 = Math.floor(y), fy = y - y0, sy = fy * fy * (3 - 2 * fy);
+      if (!(y0 >= 0 && y0 + 1 < h)) { for (let i = 0; i < n; i++) out[o + i] = f(cs + i, r); return; }
+      const r0 = y0 * w, r1 = r0 + w;
+      for (let i = 0; i < n; i++) {
+        if (!colIn[i]) { out[o + i] = f(cs + i, r); continue; }
+        const x0 = colX0[i], sx = colSX[i];
+        const a = g[r0 + x0], b = g[r0 + x0 + 1], c2 = g[r1 + x0], d = g[r1 + x0 + 1];
+        const top = a + (b - a) * sx;
+        out[o + i] = top + ((c2 + (d - c2) * sx) - top) * sy;
+      }
+    };
+    return f;
   }
   const _smooth = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 
@@ -78,7 +103,10 @@ const TerrainSystem = (() => {
   function _waterDistance() {
     const CAP = (VALLEY_R + 4) * 3;
     const d = new Uint16Array(N).fill(CAP);
-    for (let r = 0; r < ROWS; r++)
+    // The water mask itself (isWater reads it, tile by tile, for in-grid tiles)
+    const m = WaterSystem.mask ? WaterSystem.mask() : null;
+    if (m && m.length === N) { for (let i = 0; i < N; i++) if (m[i] === 1) d[i] = 0; }
+    else for (let r = 0; r < ROWS; r++)
       for (let c = 0; c < COLS; c++)
         if (WaterSystem.isWater(c, r)) d[r * COLS + c] = 0;
     for (let r = 0; r < ROWS; r++) {
@@ -126,15 +154,18 @@ const TerrainSystem = (() => {
         if (sub >= 0)   { s -= src[o + sub]; n--; }
       }
     }
-    for (let c = 0; c < COLS; c++) {
-      let s = 0, n = 0;
-      for (let r = 0; r <= Math.min(R, ROWS - 1); r++) { s += tmp[r * COLS + c]; n++; }
-      for (let r = 0; r < ROWS; r++) {
-        out[r * COLS + c] = s / n;
-        const add = r + R + 1, sub = r - R;
-        if (add < ROWS) { s += tmp[add * COLS + c]; n++; }
-        if (sub >= 0)   { s -= tmp[sub * COLS + c]; n--; }
-      }
+    // Down the columns, all of them a row at a time (a running sum each, in
+    // the same order as one column at a time: the same result, without
+    // striding the whole map per column, which was most of the blur's time)
+    const S = new Float64Array(COLS);
+    let n = 0;
+    for (let r = 0; r <= Math.min(R, ROWS - 1); r++) { const o = r * COLS; for (let c = 0; c < COLS; c++) S[c] += tmp[o + c]; n++; }
+    for (let r = 0; r < ROWS; r++) {
+      const o = r * COLS;
+      for (let c = 0; c < COLS; c++) out[o + c] = S[c] / n;
+      const add = r + R + 1, sub = r - R;
+      if (add < ROWS) { const oa = add * COLS; for (let c = 0; c < COLS; c++) S[c] += tmp[oa + c]; n++; }
+      if (sub >= 0)   { const os = sub * COLS; for (let c = 0; c < COLS; c++) S[c] -= tmp[os + c]; n--; }
     }
     return out;
   }
@@ -150,14 +181,20 @@ const TerrainSystem = (() => {
     // terrain comes out as it always did.
     const ox = Math.floor(COLS / 2) - Math.floor(_oc / 2), oy = Math.floor(ROWS / 2) - Math.floor(_or / 2);
     let lo = Infinity, hi = -Infinity;
+    // Each noise a row at a time (_noise's f.row: the same values as
+    // nCont(sc, sr) and the rest, ~3x quicker over a big map)
+    const rc = new Float64Array(COLS), rh = new Float64Array(COLS), rr = new Float64Array(COLS), rd = new Float64Array(COLS);
     for (let r = 0; r < ROWS; r++) {
+      const sr = r - oy;
+      nCont.row(-ox, COLS, sr, rc, 0); nHill.row(-ox, COLS, sr, rh, 0);
+      nRidge.row(-ox, COLS, sr, rr, 0); nDet.row(-ox, COLS, sr, rd, 0);
       for (let c = 0; c < COLS; c++) {
-        const sc = c - ox, sr = r - oy;
-        const cont = nCont(sc, sr), hill = nHill(sc, sr);
-        const rg = 1 - Math.abs(2 * nRidge(sc, sr) - 1);         // sharp crest lines
+        const sc = c - ox;
+        const cont = rc[c], hill = rh[c];
+        const rg = 1 - Math.abs(2 * rr[c] - 1);         // sharp crest lines
         // Ridges only rise where the land is already high, so they run
         // along uplands instead of criss-crossing the plains.
-        const v = 0.42 * cont + 0.28 * hill + 0.24 * rg * rg * _smooth(0.3, 0.75, cont * 0.6 + hill * 0.4) + 0.06 * nDet(sc, sr);
+        const v = 0.42 * cont + 0.28 * hill + 0.24 * rg * rg * _smooth(0.3, 0.75, cont * 0.6 + hill * 0.4) + 0.06 * rd[c];
         h[r * COLS + c] = v;
         if (sc < 0 || sr < 0 || sc >= _oc || sr >= _or) continue;
         if (v < lo) lo = v;
@@ -176,8 +213,12 @@ const TerrainSystem = (() => {
         // blurs below would then smear along whole rows and columns.
         let v = Math.pow(Math.max(0, Math.min(1, (h[i] - lo) / span)), 1.25);   // more lowland than peak
         // Gentle ground round City Hall — the start shouldn't open on a cliff.
-        const dc = Math.hypot(c - cx, r - cy);
-        if (dc < 95) { const w = Math.pow(1 - dc / 95, 2) * 0.6; v += (0.33 - v) * w; }
+        // (The hypot only near it: well outside 95 tiles it can't be under.)
+        const ddc = c - cx, ddr = r - cy;
+        if (ddc * ddc + ddr * ddr < 9100) {
+          const dc = Math.hypot(ddc, ddr);
+          if (dc < 95) { const w = Math.pow(1 - dc / 95, 2) * 0.6; v += (0.33 - v) * w; }
+        }
         // Water sits in valleys: land rises out of it over VALLEY_R tiles.
         const floor = v * 0.2;
         v = floor + (v - floor) * _smooth(0, VALLEY_R, dist[i] / 3);
