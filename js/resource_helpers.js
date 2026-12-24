@@ -860,6 +860,11 @@ const PanelOnScreenGuard = (() => {
     for (const p of placed) {
       if (!p.isConnected || (!p.style.left && !p.style.top)) { placed.delete(p); continue; }
       if (p.dataset.offscreenOk !== undefined || p.id === 'canvas' || p.tagName === 'CANVAS') continue;
+      // Pinned by both opposite edges (inset: 0, left + right...): a full-screen
+      // overlay or a stretched bar, not a floating panel. Sliding it only
+      // stretched it; the world map's overlay bounced 10 px every sweep.
+      const s = p.style, set = (v) => v !== '' && v !== 'auto';
+      if ((set(s.left) && set(s.right)) || (set(s.top) && set(s.bottom))) continue;
       const r = p.getBoundingClientRect();
       if (r.width < 80 || r.height < 40) continue;
       const cs = getComputedStyle(p);

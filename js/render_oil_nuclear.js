@@ -6118,12 +6118,47 @@ const CoolingTowerPlume = (() => {
     }
     return false;
   }
-  function lineFade(e, t, anyLit) {
+  // Building, moving or deleting where steam hides the spot: the same fade
+  // for the plumes whose steam lies over the ghost's footprint (and a tile
+  // round it), so only the tower or towers right by the placement thin out.
+  // placeRect is the footprint in world px, or null with nothing in hand.
+  function placeRect() {
+    const s = typeof InputManager !== 'undefined' ? InputManager.state : null;
+    if (!s || !(s.hoverCol >= 0) || !(s.hoverRow >= 0)) return null;
+    let c, r, w, h;
+    if (s.dragEntity) {
+      const d = s.dragEntity;
+      c = s.hoverCol - (s.dragOffsetC || 0); r = s.hoverRow - (s.dragOffsetR || 0); w = d.width; h = d.height;
+    } else if (s.selectedTool && s.selectedTool !== T.PATHTOOL) {
+      const ga = s.ghostAnchor && s.ghostAnchor.tool === s.selectedTool ? s.ghostAnchor : null;
+      const def = s.selectedTool === 'delete' ? null : EntityDefs[s.selectedTool];
+      c = ga ? ga.col : s.hoverCol; r = ga ? ga.row : s.hoverRow;
+      w = (ga && ga.w) || (def && def.width); h = (ga && ga.h) || (def && def.height);
+    } else return null;
+    w = w || 1; h = h || 1;
+    return { x0: (c - 1) * TILE, y0: (r - 1) * TILE, x1: (c + w + 1) * TILE, y1: (r + h + 1) * TILE };
+  }
+  // Does this plume's steam (the circles lineUnder walks) touch the rect?
+  function steamOver(e, R) {
+    const { cx, topY, topHW, H } = throat(e);
+    const { wx, wy, rise } = column(e, H);
+    const reach = Math.min(0.8, e._plumeReach ?? 1);
+    for (let ph = 0; ph <= reach; ph += 0.1) {
+      const drift = Math.pow(ph, 1.6);
+      const x = cx + wx * drift, y = topY - Math.pow(ph, 0.8) * rise + wy * drift;
+      const rad = topHW * (0.42 + 0.95 * Math.pow(ph, 0.7) + 0.3 * ph);
+      const dx = Math.max(R.x0, Math.min(R.x1, x)) - x, dy = Math.max(R.y0, Math.min(R.y1, y)) - y;
+      if (dx * dx + dy * dy <= rad * rad) return true;
+    }
+    return false;
+  }
+  function lineFade(e, t, anyLit, place) {
     if (!anyLit) e._plumeOverLine = false;
     else if (t - (e._plumeLineAt ?? -Infinity) >= LINE_CHECK) { e._plumeLineAt = t; e._plumeOverLine = lineUnder(e, _wireHighlightNetId); }
     const dt = Math.max(0, Math.min(0.5, t - (e._plumeFadeT ?? t)));
     e._plumeFadeT = t;
-    const to = e._plumeOverLine ? LINE_FADE_ALPHA : 1, cur = e._plumeFade ?? 1, step = dt / LINE_FADE_TIME;
+    const over = e._plumeOverLine || (!!place && steamOver(e, place));
+    const to = over ? LINE_FADE_ALPHA : 1, cur = e._plumeFade ?? 1, step = dt / LINE_FADE_TIME;
     return (e._plumeFade = cur < to ? Math.min(to, cur + step) : Math.max(to, cur - step));
   }
 
@@ -6135,12 +6170,13 @@ const CoolingTowerPlume = (() => {
     const zoom = typeof Camera !== 'undefined' ? Camera.zoom : 1;
     const detail = zoom < 0.25 ? 0.35 : zoom < 0.5 ? 0.65 : 1;
     const anyLit = _wireHighlightNetId >= 0 || _prevPipeHighlighted.length > 0 || _prevConveyorHighlighted.length > 0;
+    const place = placeRect();
     const prevA = ctx.globalAlpha;
     for (const e of [...mk1, ...cryo]) {
       const w = e.width || 1, h = e.height || 1;
       if (e.col + w + h < cStart || e.col - h > cEnd) { if (e._plumeLvl !== undefined) level(e, t); continue; }
       if (e.row + h < rStart || e.row - h * 2 > rEnd) { if (e._plumeLvl !== undefined) level(e, t); continue; }
-      ctx.globalAlpha = prevA * lineFade(e, t, anyLit);
+      ctx.globalAlpha = prevA * lineFade(e, t, anyLit, place);
       drawOne(ctx, e, t, detail);
     }
     ctx.globalAlpha = prevA;
