@@ -434,7 +434,33 @@ const MenuSystem = (() => {
     // The arcs wait for the wordmark's cue (MenuTheme lifts .title-hold)
     if (menu) new MutationObserver(() => call('setHold', held())).observe(menu, { attributes: true, attributeFilter: ['class'] });
     // Orbitron may still be loading on first show — re-measure once it lands
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(sizeArc);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitLogo(); sizeArc(); });
+    // Short windows: shrink the logo (--gw-logo-k, index.html) just enough
+    // that the whole stack clears the top edge and the status strip. The
+    // buttons are fixed px and the logo scales by vh, so with the
+    // last-session card and every row showing it used to run up to the
+    // top (Pierce's ROG). Logo parts don't all scale (eyebrow, tagline),
+    // so a few passes close in on it.
+    const content = menu && menu.querySelector('.menu-content'), logoEl = menu && menu.querySelector('.menu-logo');
+    function fitLogo() {
+      if (!content || !logoEl || !content.offsetHeight) return;
+      const was = menu.style.getPropertyValue('--gw-logo-k');
+      menu.style.setProperty('--gw-logo-k', '1');
+      let k = 1;
+      for (let i = 0; i < 4; i++) {
+        const H = menu.clientHeight, top = content.offsetTop, bot = top + content.offsetHeight;
+        const d = 2 * Math.max(Math.max(24, H * 0.05) - top, bot - (H - 44));   // 34 px status strip + a gap
+        if (d <= 1) break;
+        const lh = logoEl.offsetHeight;
+        k = Math.max(0.45, k * Math.max(0.1, (lh - d) / lh));
+        menu.style.setProperty('--gw-logo-k', k.toFixed(3));
+        if (k <= 0.45) break;
+      }
+      if (k === 1) menu.style.removeProperty('--gw-logo-k');
+      if (menu.style.getPropertyValue('--gw-logo-k') !== was) sizeArc();
+    }
+    if (content && typeof ResizeObserver !== 'undefined') new ResizeObserver(fitLogo).observe(content);
+    window.addEventListener('resize', fitLogo);
     return {
       resize() { call('resize', window.innerWidth, window.innerHeight); sizeArc(); },
       start() { running = true; call('start'); },

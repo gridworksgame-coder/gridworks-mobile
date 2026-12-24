@@ -688,6 +688,17 @@
      their own look. */
   #main-menu .menu-content { counter-reset: gwmb; margin-top: -5vh; }
   #main-menu .menu-eyebrow { white-space: nowrap; }
+  /* Short windows: the buttons below are a fixed pixel height, so with the
+     last-session card and every row showing the stack ran up to the top
+     edge (Pierce's ROG). menu_system.js (fitLogo) sets --gw-logo-k below 1
+     just far enough that the stack keeps a margin top and bottom. */
+  #main-menu .gw-emblem {
+    width: calc(clamp(74px, 11vh, 108px) * var(--gw-logo-k, 1));
+    height: calc(clamp(74px, 11vh, 108px) * var(--gw-logo-k, 1));
+    margin-bottom: calc(clamp(6px, 1.4vh, 14px) * var(--gw-logo-k, 1));
+  }
+  #main-menu .menu-logo-title { font-size: calc(clamp(54px, min(10.5vw, 15vh), 132px) * var(--gw-logo-k, 1)); }
+  #main-menu .menu-logo { margin-bottom: calc(clamp(22px, 4.5vh, 44px) * var(--gw-logo-k, 1)); }
 
   /* Last-session card above the buttons */
   #main-menu .menu-save-info {
@@ -890,7 +901,7 @@
   /* Narrow or portrait: no hints, readout or key hints */
   @media (max-width: 900px), (max-aspect-ratio: 1/1) {
     #main-menu .menu-eyebrow { letter-spacing: 4px; font-size: 10px; }
-    #main-menu .menu-logo-title { font-size: clamp(32px, min(11vw, 13vh), 104px); }
+    #main-menu .menu-logo-title { font-size: calc(clamp(32px, min(11vw, 13vh), 104px) * var(--gw-logo-k, 1)); }
     #main-menu .menu-buttons { width: 320px; }
     #main-menu .menu-btn .mb-hint { display: none; }
     #main-menu .menu-bottom { justify-content: center; padding: 0 16px; }
