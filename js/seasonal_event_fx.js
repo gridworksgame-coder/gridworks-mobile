@@ -131,7 +131,6 @@ const SeasonalEventFx = (() => {
   };
   // Events dressed their own way instead of with flags.
   const NO_BUNTING = new Set(['spookynight', 'eclipse', 'longestnight', 'telethon']);
-  const GLOW = ['255,200,150', '255,220,120', '255,170,80', '255,230,170'];   // a pledge-kept warm glow per season
   const TWINKLE = ['255,60,60', '60,220,90', '255,200,60', '80,150,255', '255,255,255'];
   const BEAMS = ['255,80,220', '80,220,255', '255,230,90', '140,110,255'];
   const STAGE_SUBS = ['venue', 'stadium', 'nightclub', 'disco', 'superclub', 'supperclub', 'holoarena', 'skycasino', 'bowling', 'amusementpark', 'waterpark'];
@@ -260,19 +259,8 @@ const SeasonalEventFx = (() => {
     if (ev.id === 'musicfest') stageBeams(ctx, dark, t, c0, c1, r0, r1);
     const own = NIGHT_FX[ev.id];
     if (own) { own(ctx, t, dark, view(c0, c1, r0, r1)); ctx.globalAlpha = 1; }
-    // Pledge kept so far: a warm glow on each pledged building that is lit,
-    // after dark. The Festival of Lights is already lit up on its own.
-    if (dark > 0.08 && ev.id !== 'lights') {
-      const spr = glow(GLOW[ev.season] || GLOW[1]);
-      ctx.globalAlpha = Math.min(0.16, dark * 0.2);    // a hint: it sits on top of the porch and window lights
-      for (const e of pledged) {
-        if (!e.powered || !onScreen(e, c0, c1, r0, r1)) continue;
-        const w = (e.width || 1) * TILE, h = (e.height || 1) * TILE;
-        const r = Math.max(w, h) * 0.85;
-        ctx.drawImage(spr, e.col * TILE + w / 2 - r, e.row * TILE + h / 2 - r, r * 2, r * 2);
-      }
-      ctx.globalAlpha = 1;
-    }
+    // (A warm round glow sat on each pledged building after dark: gone with
+    // the winter lights' glows, Pierce 2026-12-24.)
     ctx.restore();
 
     // Pledged but dark: a pulsing red outline, day or night.
@@ -833,8 +821,9 @@ const SeasonalEventFx = (() => {
     // of the town at once in the middle of the night.
     const day = Seasons.dayOfSeasonStd();
     const share = festival ? 1 : Math.max(0.35, Math.min(0.85, 0.35 + (day - DECO_FROM) * 0.125));
-    // Close in, every bulb; further out, one glow per building. Cross-faded
-    // over a band of zoom rather than swapped at one.
+    // Close in, every bulb; they fade out over a band of zoom. (Further
+    // out each building used to get one big round glow in its colour, sat
+    // in the middle of the building: Pierce, 2026-12-24, get rid of them.)
     const nz = Math.max(0, Math.min(1, (Camera.zoom - 0.62) / 0.16)), nearT = nz * nz * (3 - 2 * nz);
     const near = nearT > 0;
     if (!_lspr) _lspr = LC.map(glow);
@@ -848,14 +837,7 @@ const SeasonalEventFx = (() => {
       const L = layout(e);
       if (L.keen > share) continue;
       const x = e.col * TILE, y = e.row * TILE;
-      const all = near && budget > 0;
-      if (!all || nearT < 1) {
-        // Further out: one glow per building, in the colour it went for.
-        const w = (e.width || 1) * TILE, hh = (e.height || 1) * TILE, r = Math.max(w, hh) * 0.7;
-        ctx.globalAlpha = (0.38 + 0.14 * Math.sin(t * 1.4 + L.off)) * k * (all ? 1 - nearT : 1);
-        ctx.drawImage(_lspr[L.tint], x + w / 2 - r, y + hh / 2 - r, r * 2, r * 2);
-        if (!all) continue;
-      }
+      if (!near || budget <= 0) continue;
       budget -= L.b.length / STRIDE;
       bulbs(ctx, L.b, x, y, t + L.off, k * nearT);
     }
