@@ -2474,7 +2474,23 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
   const blotchLight = new Path2D(), blotchDark = new Path2D();
   const wear = new Path2D(), wearArc = new Path2D(), drip = new Path2D();
   const white = new Path2D(), whiteArc = new Path2D(), yellow = new Path2D(), yellowArc = new Path2D();
-  const stains = [], manholes = [], posts = [], lamps = [];
+  // The divided-road look (2026-12-24, Pierce: "enhance how roads between
+  // zones look ... like a highway"): hard shoulders with rumble strips, a
+  // lane each way (the traffic's, CONN_LANE in zone_life.js), yellow lines
+  // either side of a concrete median barrier, guardrails in the verges,
+  // lamps on the barrier. Across the tile, px: gravel 0-4 (rail at 1.6),
+  // shoulder 4-8, edge line 8, lane 9-16, yellow 16.3, barrier 18.4-21.6,
+  // yellow 22.6, lane 24-31, edge line 31, shoulder 32-36, gravel 36-40.
+  const shoulder = new Path2D(), shoulderArc = new Path2D(), rumble = new Path2D(), rumbleArc = new Path2D();
+  const bar = new Path2D(), barTop = new Path2D(), barShadow = new Path2D(), barJoint = new Path2D();
+  const barArc = new Path2D(), cushionY = new Path2D(), cushionK = new Path2D();
+  const rail = new Path2D(), railArc = new Path2D(), railPost = new Path2D();
+  const stains = [], manholes = [], posts = [], lamps = [], hwLamps = [];
+  // How many arms the connector tile at (c, r) has (0: no road there).
+  const armsAt = (c2, r2) => {
+    if (!_connectorTiles.has(c2 + ',' + r2)) return 0;
+    const q = _connectorNeighbours(c2, r2); return q.N + q.S + q.W + q.E;
+  };
   let any = false;
 
   for (let r = rStart; r < rEnd; r++) for (let c = cStart; c < cEnd; c++) {
@@ -2507,12 +2523,32 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
       const horiz = W && E;
       const add = (p, o, w, a = 0, len = T) => horiz ? p.rect(x + a, y + o, len, w) : p.rect(x + o, y + a, w, len);
       add(asphalt, SH, T - SH*2);
-      add(wear, 9, 3); add(wear, 28, 3);
-      add(drip, 13.5, 1.5); add(drip, 25, 1.5);
-      add(white, SH + 1.5, 1.2); add(white, T - SH - 2.7, 1.2);
+      add(shoulder, SH, 4); add(shoulder, T - SH - 4, 4);
+      add(wear, 10.2, 1.6); add(wear, 13.6, 1.6); add(wear, 25.8, 1.6); add(wear, 29.2, 1.6);
+      add(drip, 12.2, 1); add(drip, 27.4, 1);
+      add(white, 8, 1.1); add(white, T - 9.1, 1.1);
       const startJoin = join & (horiz ? 4 : 1), endJoin = join & (horiz ? 8 : 2);
-      if (!startJoin && !endJoin) { add(yellow, T/2 - 0.8, 1.6, 2, 12); add(yellow, T/2 - 0.8, 1.6, 22, 12); }
-      else add(yellow, T/2 - 0.8, 1.6, startJoin ? 14 : 6, 20);
+      // The median: barrier and its yellow lines stop short where the road
+      // opens into a zone, and end in crash cushions at a junction or dead end.
+      const nA = horiz ? armsAt(c - 1, r) : armsAt(c, r - 1), nB = horiz ? armsAt(c + 1, r) : armsAt(c, r + 1);
+      const capA = !!startJoin || nA >= 3 || nA === 1, capB = !!endJoin || nB >= 3 || nB === 1;
+      const m0 = startJoin ? 12 : capA ? 3 : 0, m1 = endJoin ? T - 12 : capB ? T - 3 : T;
+      add(yellow, 16.3, 1.1, m0, m1 - m0); add(yellow, 22.6, 1.1, m0, m1 - m0);
+      add(barShadow, 19.6, 3.2, m0 + 0.8, m1 - m0);
+      add(bar, 18.4, 3.2, m0, m1 - m0);
+      add(barTop, 19.4, 1.2, m0, m1 - m0);
+      for (let a = 10; a < T; a += 10) if (a > m0 + 1 && a < m1 - 1) add(barJoint, 18.4, 3.2, a, 0.5);
+      for (const [cap, a, dir] of [[capA, m0, -1], [capB, m1, 1]]) {
+        if (!cap) continue;
+        for (let k = 0; k < 3; k++) add(k % 2 ? cushionK : cushionY, 17.6, 4.8, dir > 0 ? a + k * 1.4 : a - (k + 1) * 1.4, 1.4);
+      }
+      // Guardrails in the verges (cut back where the road meets a zone)
+      const g0 = startJoin ? 6 : 0, g1 = endJoin ? T - 6 : T;
+      add(rail, 1.1, 1.1, g0, g1 - g0); add(rail, T - 2.2, 1.1, g0, g1 - g0);
+      if (lod > 0) {
+        for (let a = 1.5; a < T; a += 3) { add(rumble, 5.4, 1.8, a, 1); add(rumble, T - 7.2, 1.8, a, 1); }
+        for (let a = 4; a < T; a += 8) if (a > g0 && a < g1) { add(railPost, 0.8, 1.6, a, 1.6); add(railPost, T - 2.4, 1.6, a, 1.6); }
+      }
       // Give-way line where the road opens into a zone
       for (const [on, a] of [[startJoin, 2.5], [endJoin, T - 4.5]]) {
         if (!on) continue;
@@ -2521,16 +2557,9 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
       if (h1 < 0.16) add(patches, h2 < 0.5 ? SH + 3 : T/2 + 1, T/2 - SH - 4, 4 + h2*14, 10 + h3*10);
       if (h2 < 0.3) crack(x + 7, y + 7, x + T - 7, y + T - 7, 960);
       if (h3 < 0.18) stains.push([horiz ? x + 8 + h1*24 : x + (h2 < 0.5 ? 13.5 : 26.5), horiz ? y + (h2 < 0.5 ? 13.5 : 26.5) : y + 8 + h1*24, horiz]);
-      if (h3 > 0.94) manholes.push([horiz ? x + 12 + h1*16 : x + 20, horiz ? y + 20 : y + 12 + h1*16]);
       const along = horiz ? c : r;
-      if (lod > 0 && along % 3 === 0) {
-        posts.push(horiz ? [cx, y + 1.8] : [x + 1.8, cy]);
-        posts.push(horiz ? [cx, y + T - 1.8] : [x + T - 1.8, cy]);
-      }
-      if (along % 8 === 4) {
-        const far = along % 16 === 4;
-        lamps.push(horiz ? [x + 10, far ? y + 2 : y + T - 2] : [far ? x + 2 : x + T - 2, y + 10]);
-      }
+      // A lamp on the barrier every few tiles, an arm out over each lane
+      if (along % 5 === 2 && m0 < 12 && m1 > T - 12) hwLamps.push([cx, cy, horiz]);
       if (lod > 0) {
         for (const side of [0, 1]) {
           if (_nbHash(c, r, 970 + side) > 0.45) continue;
@@ -2551,13 +2580,14 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
       asphalt.arc(px, py, T - SH, a0, a1);
       asphalt.arc(px, py, SH, a1, a0, true);
       asphalt.closePath();
-      ring(wearArc, 10.5); ring(wearArc, 29.5);
-      ring(whiteArc, SH + 2.1); ring(whiteArc, T - SH - 2.1);
-      ring(yellowArc, T/2);
+      ring(shoulderArc, SH + 2); ring(shoulderArc, T - SH - 2);
+      ring(wearArc, 11); ring(wearArc, 14.4); ring(wearArc, 25.6); ring(wearArc, 29);
+      ring(whiteArc, 8.55); ring(whiteArc, T - 8.55);
+      ring(yellowArc, 16.85); ring(yellowArc, 23.15);
+      ring(barArc, T/2);
+      ring(railArc, 1.65); ring(railArc, T - 1.65);
+      if (lod > 0) { ring(rumbleArc, 6.3); ring(rumbleArc, T - 6.3); }
       lamps.push([px === x ? x + T - 4 : x + 4, py === y ? y + T - 4 : y + 4]);
-      if (lod > 0) for (const [ox, oy] of [[0.72, 0.9], [0.9, 0.72]]) {
-        posts.push([px + (px === x ? 1 : -1) * ox * T, py + (py === y ? 1 : -1) * oy * T]);
-      }
     } else if (arms >= 3) {
       // Junction: open box, stop line on the minor arm(s)
       const l = W ? 0 : SH, t = N ? 0 : SH, rr = E ? 0 : SH, b = S ? 0 : SH;
@@ -2593,6 +2623,8 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
   // Carriageway, with weathering clipped to the asphalt
   g.fillStyle = col(50, 51, 54); g.fill(asphalt);
   clipTo(g, asphalt, cStart*T, rStart*T, (cEnd - cStart)*T, (rEnd - rStart)*T);
+  g.fillStyle = col(64, 64, 66, 0.55); g.fill(shoulder);
+  g.strokeStyle = col(64, 64, 66, 0.55); g.lineWidth = 4; g.stroke(shoulderArc);
   g.fillStyle = col(62, 62, 64, 0.35); g.fill(blotchLight);
   g.fillStyle = col(36, 36, 38, 0.35); g.fill(blotchDark);
   g.fillStyle = col(104, 102, 98, 0.55); g.fill(speck);
@@ -2609,14 +2641,52 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
     g.fillStyle = 'rgba(8,8,10,0.2)';
     g.beginPath(); g.ellipse(sx + 2, sy + 1, 2, 1.5, 0, 0, Math.PI*2); g.fill();
   }
+  // Milled rumble strips on the shoulders
+  g.fillStyle = 'rgba(0,0,0,0.34)'; g.fill(rumble);
+  g.strokeStyle = 'rgba(0,0,0,0.34)'; g.lineWidth = 1.8; g.setLineDash([1, 2]); g.stroke(rumbleArc); g.setLineDash([]);
   unclip(g);
 
   // Markings
-  g.fillStyle = col(226, 224, 214, 0.85); g.fill(white);
-  g.strokeStyle = col(226, 224, 214, 0.85); g.lineWidth = 1.2; g.stroke(whiteArc);
-  g.fillStyle = col(230, 186, 56, 0.9); g.fill(yellow);
-  g.strokeStyle = col(230, 186, 56, 0.9); g.lineWidth = 1.6;
-  g.setLineDash([10, 8]); g.stroke(yellowArc); g.setLineDash([]);
+  g.fillStyle = col(226, 224, 214, 0.88); g.fill(white);
+  g.strokeStyle = col(226, 224, 214, 0.88); g.lineWidth = 1.1; g.stroke(whiteArc);
+  g.fillStyle = col(230, 186, 56, 0.92); g.fill(yellow);
+  g.strokeStyle = col(230, 186, 56, 0.92); g.lineWidth = 1.1; g.stroke(yellowArc);
+
+  // Median barrier: shadow, sloped faces, flat top, joints, cushions
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fill(barShadow);
+  g.fillStyle = col(150, 148, 138); g.fill(bar);
+  g.strokeStyle = col(150, 148, 138); g.lineWidth = 3.2; g.stroke(barArc);
+  g.fillStyle = col(196, 194, 182); g.fill(barTop);
+  g.strokeStyle = col(196, 194, 182); g.lineWidth = 1.2; g.stroke(barArc);
+  g.fillStyle = col(70, 70, 66, 0.6); g.fill(barJoint);
+  g.fillStyle = col(240, 192, 32); g.fill(cushionY);
+  g.fillStyle = col(30, 30, 28); g.fill(cushionK);
+
+  // Guardrails: posts, then the rail with its shine
+  g.fillStyle = col(58, 60, 64); g.fill(railPost);
+  g.fillStyle = col(172, 178, 184); g.fill(rail);
+  g.strokeStyle = col(172, 178, 184); g.lineWidth = 1.1; g.stroke(railArc);
+
+  // Lamps on the barrier: post, an arm over each lane, light on both lanes
+  for (const [lx, ly, horiz] of hwLamps) {
+    const ax = horiz ? 0 : 1, ay = horiz ? 1 : 0;   // across the road
+    if (dark > 0.2) for (const d of [-1, 1]) {
+      const qx = lx + ax * d * 9, qy = ly + ay * d * 9;
+      const rg = g.createRadialGradient(qx, qy, 0, qx, qy, 26);
+      rg.addColorStop(0, `rgba(255,210,150,${(0.42 * dark).toFixed(3)})`); rg.addColorStop(1, 'rgba(255,210,150,0)');
+      g.fillStyle = rg; g.fillRect(qx - 26, qy - 26, 52, 52);
+    }
+    g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(lx - ax * 10 + 1.5, ly - ay * 10 + 1.5); g.lineTo(lx + ax * 10 + 1.5, ly + ay * 10 + 1.5); g.stroke();
+    g.strokeStyle = col(84, 90, 96); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(lx - ax * 10, ly - ay * 10); g.lineTo(lx + ax * 10, ly + ay * 10); g.stroke();
+    g.fillStyle = col(60, 64, 68); g.beginPath(); g.arc(lx, ly, 1.9, 0, Math.PI*2); g.fill();
+    for (const d of [-1, 1]) {
+      const hx = lx + ax * d * 10, hy = ly + ay * d * 10;
+      g.fillStyle = col(96, 102, 108); g.fillRect(hx - 2.2, hy - 2.2, 4.4, 4.4);
+      g.fillStyle = dark > 0.2 ? 'rgb(255,226,170)' : col(210, 208, 196); g.fillRect(hx - 1.4, hy - 1.4, 2.8, 2.8);
+    }
+  }
 
   // Manhole covers
   for (const [mx, my] of manholes) {
