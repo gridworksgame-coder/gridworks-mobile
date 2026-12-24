@@ -3238,6 +3238,10 @@ RenderSystem.render = function (t, inputState) {
       // A crew at work on a contract site (contract_system.js CrewSite).
       const _crewOn = typeof ContractSystem !== 'undefined' && ContractSystem.crewBegin && ContractSystem.isAtSite();
       if (_crewOn) { ContractSystem.crewBegin(ctx, t); ContractSystem.crewDrawUpTo(ctx, rStart - 1); }
+      // Belt cargo with its row, so a building further down the screen
+      // covers what rides the belts behind it (belt_cargo_system.js).
+      const _cargoRows = typeof BeltCargo !== 'undefined' && !!BeltCargo.drawUpTo;
+      if (_cargoRows) { BeltCargo.prepare(t); BeltCargo.drawUpTo(rStart - 1); }
       for (let r = rStart; r < rEnd; r++) {
         for (let c = cStart; c < cEnd; c++) {
           const e = GridManager.getEntity(c, r);
@@ -3322,6 +3326,7 @@ RenderSystem.render = function (t, inputState) {
         if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, r);
         if (_zmOver) ZoneMoments.drawUpTo(ctx, r);
         if (_crewOn) ContractSystem.crewDrawUpTo(ctx, r);
+        if (_cargoRows) BeltCargo.drawUpTo(r);
       }
       if (_hvOn) {
         for (const _f of _fallAfter) BioHarvester.renderFall(ctx, _f, t);
@@ -3332,6 +3337,7 @@ RenderSystem.render = function (t, inputState) {
       if (_zlHeld) ZoneLife.drawHeldUpTo(ctx, Infinity);
       if (_zmOver) ZoneMoments.drawUpTo(ctx, Infinity);
       if (_crewOn) ContractSystem.crewDrawUpTo(ctx, Infinity);
+      if (_cargoRows) BeltCargo.drawUpTo(Infinity);
       if (_bpRows !== null) _bpRows.end();
       BuildingSpriteCache.endFrame(_frameNow, _eligibleSeen, _liveBuildingMs, _gfxLv);
       if (_fadeOn) OcclusionFade.renderHidden(_worldM);
@@ -3397,8 +3403,8 @@ RenderSystem.render = function (t, inputState) {
       // painted above: they hang high (renderHVLines, render_grid_electric.js).
       if (typeof renderHVLines === 'function') renderHVLines(t, cStart, cEnd, rStart, rEnd);
       _renderWireTerminals();
-      // Everything riding the belts — after every belt tile, so none paints
-      // over an item crossing onto it (see belt_cargo_system.js).
+      // Everything riding the belts is drawn with its row in the entity pass
+      // above; this only draws it if that pass didn't run.
       BeltCargo.render(t);
       // Pipes crossing over belts, on top of the cargo passing under them.
       if (typeof renderPipesOverBelts === 'function') renderPipesOverBelts(t);

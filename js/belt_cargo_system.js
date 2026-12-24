@@ -1361,7 +1361,65 @@ const BeltCargo = (() => {
   // ── Drawing ─────────────────────────────────────────────────────
   // After the entity pass (render_main_loop), so no belt tile drawn later
   // in row order paints over an item crossing onto it.
+  // Each item is drawn with its row of the entity pass (drawUpTo, called by
+  // render_main_loop.js after every row), not all at once after it: drawn
+  // last, cargo going by north of a tall building painted over the parts of
+  // its sprite that lean over the belt (Pierce: the spent fuel going into a
+  // Spent Fuel Pool ran over its cooling hall). prepare() moves and places
+  // the items once a frame and buckets the ones on screen by row.
+  const _rows = new Map();   // row -> items to draw this frame (arrays kept and reused)
+  let _rowMin = Infinity, _rowMax = -Infinity, _drawT = 0, _drawLod = 2, _prepared = false;
+  // How far below its tile's centre an item has to be before it counts as
+  // the next row's: there it reaches over that row's belt tile, which is
+  // drawn later and would cover it. Only onto a belt: an item going into a
+  // building's IN port below stays with its own row, so the building covers
+  // it as it goes in.
+  const NEXT_ROW_DY = 0.3;
+  function _beltBelow(c, r) {
+    const e = GridManager.getEntity(c, r);
+    return !!e && (e.type === T.CONVEYOR || (e.type === T.PIPE && !!e._underConveyor));
+  }
+  function _bucket(it, row) {
+    let a = _rows.get(row);
+    if (!a) _rows.set(row, a = []);
+    a.push(it);
+    if (row < _rowMin) _rowMin = row;
+    if (row > _rowMax) _rowMax = row;
+  }
+  function drawUpTo(row) {
+    // Nothing bucketed (_rowMin Infinity, _rowMax -Infinity): return, or
+    // drawUpTo(Infinity) set _rowMin to -Infinity and the next call's loop
+    // never ended (r++ on -Infinity), freezing every save with belts.
+    if (_rowMin > row || _rowMin > _rowMax) return;
+    const hi = Math.min(row, _rowMax);
+    for (let r = _rowMin; r <= hi; r++) {
+      const a = _rows.get(r);
+      if (!a || !a.length) continue;
+      for (const it of a) {
+        const x = it._lx, y = it._ly, ang = it._la, f = it._lfade;
+        if (f < 1) {
+          ctx.save(); ctx.globalAlpha *= f; ctx.translate(x, y); const s = 0.55 + 0.45 * f; ctx.scale(s, s); ctx.translate(-x, -y);
+          drawCargo(it.kind, x, y, ang, _drawT, _drawLod, it.seed);
+          ctx.restore();
+        } else drawCargo(it.kind, x, y, ang, _drawT, _drawLod, it.seed);
+      }
+      a.length = 0;
+    }
+    _rowMin = hi + 1;
+    if (_rowMin > _rowMax) { _rowMin = Infinity; _rowMax = -Infinity; }
+  }
+  // Whatever prepare() left undrawn; prepares first if this frame's entity
+  // pass never ran it.
   function render(t) {
+    if (!_prepared) prepare(t);
+    drawUpTo(Infinity);
+    _prepared = false;
+  }
+  function prepare(t) {
+    // Anything a skipped frame left in the buckets is dropped, not drawn late.
+    for (const a of _rows.values()) a.length = 0;
+    _rowMin = Infinity; _rowMax = -Infinity;
+    _prepared = true;
     const now = performance.now();
     const realDt = _lastFrame ? Math.min(0.1, (now - _lastFrame) / 1000) : 0;
     _lastFrame = now;
@@ -1431,6 +1489,7 @@ const BeltCargo = (() => {
     // there. (It used to start at 0.25, which is below the furthest the camera
     // zooms out, so every item was drawn in full at any distance.)
     const lod = z > 0.5 ? 2 : z > 0.4 ? 1 : 0;
+    _drawT = t; _drawLod = lod;
     for (const [k, arr] of _tiles) {
       if (!arr.length) continue;
       const c = arr[0].c, r = arr[0].r;
@@ -1473,11 +1532,8 @@ const BeltCargo = (() => {
         let f = 1;
         if (it.pos < 0.45 && it.c === it.sc && it.r === it.sr) { const q = it.pos / 0.45; f = q * q * (3 - 2 * q); }
         else if (it.pos > 0.55 && k === it.pk) { const q = (1 - it.pos) / 0.45; f = Math.max(0, q * q * (3 - 2 * q)); }
-        if (f < 1) {
-          ctx.save(); ctx.globalAlpha *= f; ctx.translate(x, y); const s = 0.55 + 0.45 * f; ctx.scale(s, s); ctx.translate(-x, -y);
-          drawCargo(it.kind, x, y, ang, t, lod, it.seed);
-          ctx.restore();
-        } else drawCargo(it.kind, x, y, ang, t, lod, it.seed);
+        it._lfade = f;
+        _bucket(it, y - cy > NEXT_ROW_DY * TILE && _beltBelow(c, r + 1) ? r + 1 : r);
       }
     }
   }
@@ -1557,7 +1613,7 @@ const BeltCargo = (() => {
     return { kind: s.kind, ago: _simTime - s.t };
   }
 
-  return { KIND, SPEED, rate, route, moved, produced, reach, movedFromBins, snapshot, update, render, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir,
+  return { KIND, SPEED, rate, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir,
            srcPorts: _srcPorts, dstPorts: _dstPorts, srcKinds: _srcKinds,   // a building's OUT / IN stubs and what it ships (the belt's info panel)
            _debug: { tiles: _tiles, lanes: _lanes, srcPorts: _srcPorts, dstPorts: _dstPorts, faceDir: _faceDir, inRate: _inRate, taking: _taking, prime: _prime } };
 })();
