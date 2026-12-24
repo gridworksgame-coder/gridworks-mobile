@@ -5269,7 +5269,7 @@ function renderBridge(e, px, py, t, layer) {
   }
 
 // ── Road ─────────────────────────────────────────────────────────────────
-// A 6×6 piece of two-lane road, drawn in a 240-unit square with the lanes
+// A 6×6 piece of highway (see "Highway look" below), drawn in a 240-unit square with the lanes
 // running top to bottom; a horizontal piece is the same drawing turned a
 // quarter (as the bridge is). Pieces are laid freely, so each one works out
 // what it touches, tile by tile along its four edges, and draws itself to
@@ -5286,22 +5286,6 @@ function renderBridge(e, px, py, t, layer) {
 //    own lane (traffic keeps right).
 // Under the paint: textured asphalt, lighter shoulders outside the edge
 // lines, tyre wear down each lane and the odd manhole.
-let _roadTex = null;
-function _roadTexture() {
-  if (_roadTex) return _roadTex;
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d');
-  g.fillStyle = '#2a2b2e'; g.fillRect(0, 0, 64, 64);
-  let s = 7;
-  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let k = 0; k < 520; k++) {
-    const v = rnd();
-    g.fillStyle = v < 0.5 ? 'rgba(0,0,0,0.20)' : v < 0.9 ? 'rgba(255,255,255,0.055)' : 'rgba(190,180,150,0.10)';
-    g.fillRect(rnd() * 64, rnd() * 64, 1 + (rnd() < 0.2 ? 1 : 0), 1);
-  }
-  _roadTex = ctx.createPattern(c, 'repeat');
-  return _roadTex;
-}
 
 // Which road covers each tile. Rebuilt when the number of roads changes and
 // every half second besides (a road dragged to a new spot).
@@ -5346,122 +5330,358 @@ function _roadInfo(e, t) {
   return e._ri;
 }
 
+// ── Highway look (2026-12-24) ────────────────────────────────────────
+// Pierce: "give them way more detail ... like a highway". Same piece, now a
+// dual carriageway in its 240 units (lanes still run top to bottom):
+//   0-6 verge (a steel guardrail where nothing is beside the road),
+//   6-28 hard shoulder with a milled rumble strip, 28 solid white edge
+//   line, two lanes each way split by a dashed white line (70 / 170),
+//   112 and 128 solid yellow lines, and between them a concrete median
+//   barrier with a lamp post every piece (both arms over the lanes, light
+//   pools after dark).
+// The ambient traffic (ZoneLife.renderRoads) drives the outer lanes and
+// U-turns inside the road at each end of a run, so the barrier stops short
+// (CUT units) of every end that is not carried on by the next piece of
+// the same run, with crash cushions; it is also cut across a junction.
+// Everything still is baked once per look (the neighbours decide the look,
+// so most pieces share a bitmap) at a power-of-two scale near the view's,
+// and drawn with one drawImage: a highway is a few hundred canvas calls,
+// and roads are drawn every frame. Only the light pools are drawn live.
+const ROAD_CUT = 84;     // barrier kept this far from an end the traffic turns at
+const RoadArt = (() => {
+  const cache = new Map();   // look|scale -> { cv, used }
+  let pixels = 0, frameT = -1, bakes = 0, sweptAt = 0;
+  const BAKES_PER_FRAME = 4, MAX_PIXELS = 16e6;
+  let tex = null, shTex = null, glowCv = null;
+  function asphalt(seed, base, n) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+    let s = seed;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    // broad blotches (bitumen), then aggregate
+    for (let k = 0; k < 40; k++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.025)';
+      g.beginPath(); g.arc(rnd() * 128, rnd() * 128, 4 + rnd() * 14, 0, Math.PI * 2); g.fill();
+    }
+    for (let k = 0; k < n; k++) {
+      const v = rnd();
+      g.fillStyle = v < 0.45 ? 'rgba(0,0,0,0.22)' : v < 0.85 ? 'rgba(255,255,255,0.06)' : v < 0.95 ? 'rgba(200,190,160,0.12)' : 'rgba(255,255,255,0.16)';
+      g.fillRect(rnd() * 128, rnd() * 128, 0.6 + rnd() * 1.1, 0.6 + rnd() * 0.9);
+    }
+    return c;
+  }
+  function glow() {
+    if (glowCv) return glowCv;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,214,150,0.55)'); gr.addColorStop(0.45, 'rgba(255,200,130,0.22)'); gr.addColorStop(1, 'rgba(255,200,130,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return (glowCv = c);
+  }
+  function sweep(now) {
+    sweptAt = now;
+    for (const [k, v] of cache) if (now - v.used > 20000) { pixels -= v.cv.width * v.cv.height; v.cv.width = v.cv.height = 0; cache.delete(k); }
+    if (pixels > MAX_PIXELS) {
+      const all = [...cache].sort((p, q) => p[1].used - q[1].used);
+      for (const [k, v] of all) { if (pixels <= MAX_PIXELS * 0.7) break; pixels -= v.cv.width * v.cv.height; v.cv.width = v.cv.height = 0; cache.delete(k); }
+    }
+  }
+  // The bitmap for look `L` (from _roadLook) at about `want` device px a unit.
+  function get(L, want, t) {
+    let sc = 0.125;
+    while (sc < want && sc < 2) sc *= 2;
+    const now = performance.now();
+    if (now - sweptAt > 3000) sweep(now);
+    if (t !== frameT) { frameT = t; bakes = 0; }
+    let hit = cache.get(L.key + '|' + sc);
+    if (!hit && bakes >= BAKES_PER_FRAME) {
+      // Over this frame's bake budget: any scale of the same look will do
+      // for now (it is sharpened next frame), else a cheap small one.
+      for (const s2 of [sc / 2, sc * 2, sc / 4, sc * 4, sc / 8]) { hit = cache.get(L.key + '|' + s2); if (hit) break; }
+      if (!hit) sc = Math.min(sc, 0.25);
+      hit = hit || cache.get(L.key + '|' + sc);
+    }
+    if (!hit) {
+      bakes++;
+      const N = Math.max(8, Math.ceil(240 * sc));
+      const cv = document.createElement('canvas'); cv.width = cv.height = N;
+      const g = cv.getContext('2d');
+      g.scale(N / 240, N / 240);
+      if (!tex) { tex = asphalt(7, '#2b2c2f', 2600); shTex = asphalt(11, '#36373a', 2200); }
+      paint(g, L, sc, g.createPattern(tex, 'repeat'), g.createPattern(shTex, 'repeat'));
+      hit = { cv };
+      cache.set(L.key + '|' + sc, hit);
+      pixels += N * N;
+    }
+    hit.used = now;
+    return hit.cv;
+  }
+
+  // ── The drawing, in the piece's own frame (0-240, lanes top to bottom) ──
+  function paint(g, L, sc, tex, shTex) {
+    const I = L.I, CB = 6, fine = sc >= 0.5;
+    const WHITE = 'rgba(232,232,220,0.9)', YELLOW = '#e2c034', KERB = '#5f5f58', KERB_HI = '#8e8c80';
+    const line = (x1, y1, x2, y2, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+    g.lineCap = 'butt';
+    let s = L.seed || 1;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+
+    if (I.corner) {
+      const cx = I.corner.right ? 240 : 0, cy = I.corner.start ? 0 : 240;
+      const a0 = cx ? (cy ? Math.PI : Math.PI / 2) : (cy ? Math.PI * 1.5 : 0);
+      const arc = (r, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(cx, cy, r, a0, a0 + Math.PI / 2); g.stroke(); };
+      const sector = r => { g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r, a0, a0 + Math.PI / 2); g.closePath(); };
+      g.fillStyle = KERB; sector(240); g.fill();
+      g.fillStyle = tex; sector(240 - CB); g.fill();
+      g.save(); sector(240 - CB); g.clip();
+      // shoulders, wear in each lane
+      g.fillStyle = shTex; sector(28); g.fill();
+      arc(223, shTex, 34);
+      arc(120, 'rgba(255,255,255,0.03)', 16);   // the median's paving
+      for (const r of [39, 59, 81, 101, 139, 159, 181, 201]) arc(r, 'rgba(0,0,0,0.09)', 6);
+      g.restore();
+      // rumble strips
+      if (fine) { g.setLineDash([1.4, 2.6]); arc(24, 'rgba(0,0,0,0.38)', 3.5); arc(216, 'rgba(0,0,0,0.38)', 3.5); g.setLineDash([]); }
+      arc(28, WHITE, 2); arc(212, WHITE, 2);
+      g.setLineDash([18, 12]); g.lineDashOffset = 6; arc(70, WHITE, 1.6); arc(170, WHITE, 1.6); g.setLineDash([]); g.lineDashOffset = 0;
+      arc(112, YELLOW, 1.8); arc(128, YELLOW, 1.8);
+      // barrier: short of both ends, where the straight pieces either side
+      // cut theirs for the traffic turning round (ZoneLife leaves bends out
+      // of its runs), with crash cushions
+      const d = 14 / 120, b0 = a0 + d, b1 = a0 + Math.PI / 2 - d;
+      const arcA = (r, c, w, s0, s1) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(cx, cy, r, s0, s1); g.stroke(); };
+      arcA(121.6, 'rgba(0,0,0,0.32)', 8, b0, b1);
+      arcA(120, '#8f8d84', 7, b0, b1); arcA(120, '#bdbbb0', 2.2, b0, b1);
+      const st = 3.5 / 120;
+      for (let k = 0; k < 4; k++) {
+        const c = k % 2 ? '#1d1d1b' : '#f0c020';
+        arcA(120, c, 11, b0 - (k + 1) * st, b0 - k * st);
+        arcA(120, c, 11, b1 + k * st, b1 + (k + 1) * st);
+      }
+      // guardrail round the outside of the bend
+      arc(238, 'rgba(0,0,0,0.3)', 2.4);
+      g.setLineDash([1.6, 18.4]); arc(236.6, '#3b3d40', 2.6); g.setLineDash([]);
+      arc(236.4, '#aeb3b8', 1.8); arc(235.9, 'rgba(240,242,244,0.8)', 0.6);
+      return;
+    }
+
+    // ── Verge, then asphalt run out to every edge another road is on ──
+    g.fillStyle = KERB; g.fillRect(0, 0, 240, 240);
+    g.fillStyle = tex;
+    g.beginPath();
+    g.rect(CB, CB, 240 - 2 * CB, 240 - 2 * CB);
+    for (let k = 0; k < 6; k++) {
+      const a = Math.max(CB, k * 40), b = Math.min(240 - CB, k * 40 + 40);
+      if (I.S[k]) g.rect(a, 0, b - a, CB);
+      if (I.E[k]) g.rect(a, 240 - CB, b - a, CB);
+      if (I.L[k]) g.rect(0, a, CB, b - a);
+      if (I.R[k]) g.rect(240 - CB, a, CB, b - a);
+    }
+    if (I.S[0] && I.L[0]) g.rect(0, 0, CB, CB);
+    if (I.S[5] && I.R[0]) g.rect(240 - CB, 0, CB, CB);
+    if (I.E[0] && I.L[5]) g.rect(0, 240 - CB, CB, CB);
+    if (I.E[5] && I.R[5]) g.rect(240 - CB, 240 - CB, CB, CB);
+    g.fill();
+
+    const runs = (ok) => { const out = []; for (let i = 0; i < 6; i++) { if (!ok(i)) continue; const last = out[out.length - 1]; if (last && last[1] === i) last[1] = i + 1; else out.push([i, i + 1]); } return out; };
+    const plain = runs(i => !I.LX[i] && !I.RX[i]);
+    const y0of = (a) => a > 0 ? a * 40 : (L.stopS ? 14 : 0), y1of = (b) => b < 6 ? b * 40 : (L.stopE ? 226 : 240);
+
+    // ── Shoulders, wear, patches: where the road runs straight ─────────
+    for (const [a, b] of plain) {
+      const y = a * 40, h = (b - a) * 40;
+      g.fillStyle = shTex;
+      g.fillRect(CB, y, 28 - CB, h); g.fillRect(212, y, 28 - CB, h);
+      g.fillStyle = 'rgba(255,255,255,0.03)'; g.fillRect(112, y, 16, h);           // median paving
+      g.fillStyle = 'rgba(0,0,0,0.085)';
+      for (const x of [36, 56, 78, 98, 136, 156, 178, 198]) g.fillRect(x, y, 6, h); // tyre tracks
+      g.fillStyle = 'rgba(0,0,0,0.05)';
+      for (const x of [47, 89, 147, 189]) g.fillRect(x, y, 4, h);                   // drips down the lane
+    }
+    if (fine && L.plainAll) {
+      // a few patches and sealed cracks, different on each variant
+      const nP = 1 + Math.floor(rnd() * 3);
+      for (let k = 0; k < nP; k++) {
+        const lane = [28, 70, 128, 170][Math.floor(rnd() * 4)], py = rnd() * 190, ph = 18 + rnd() * 40;
+        g.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.035)';
+        g.fillRect(lane + 2, py, 38, ph);
+        g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 0.6; g.strokeRect(lane + 2, py, 38, ph);
+      }
+      g.strokeStyle = 'rgba(8,8,10,0.55)'; g.lineWidth = 0.9; g.lineJoin = 'round';
+      const nC = 2 + Math.floor(rnd() * 3);
+      for (let k = 0; k < nC; k++) {
+        let x = 30 + rnd() * 180, y = rnd() * 240;
+        if (x > 108 && x < 132) x += 30;
+        g.beginPath(); g.moveTo(x, y);
+        for (let j = 0; j < 5; j++) { x += (rnd() - 0.5) * 14; y += 4 + rnd() * 10; g.lineTo(x, y); }
+        g.stroke();
+      }
+      if (L.variant === 2) line(28, 150, 212, 150, 'rgba(0,0,0,0.35)', 1.2);       // expansion joint
+      if (L.variant === 3) {                                                         // skid marks
+        g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 2.2;
+        const sx = 150 + rnd() * 30, sy = 40 + rnd() * 100;
+        for (const o of [0, 12]) { g.beginPath(); g.moveTo(sx + o, sy); g.quadraticCurveTo(sx + o + 6, sy + 25, sx + o + 2, sy + 52); g.stroke(); }
+      }
+    }
+
+    // ── Rumble strips on the shoulders ────────────────────────────────
+    if (fine) for (const [a, b] of plain) {
+      g.fillStyle = 'rgba(0,0,0,0.38)';
+      for (let y = y0of(a) + 1; y < y1of(b) - 2; y += 4) { g.fillRect(22.5, y, 3.5, 1.4); g.fillRect(214, y, 3.5, 1.4); }
+    }
+
+    // ── Stop bars where this road runs into the side of another ──────
+    if (L.stopS) line(128, 9, 212, 9, WHITE, 5);
+    if (L.stopE) line(28, 231, 112, 231, WHITE, 5);
+
+    // ── Edge lines: broken where a side road joins, curving into it ──
+    for (const [M, ex, out] of [[I.LX, 28, 0], [I.RX, 212, 240]]) {
+      for (const [a, b] of runs(i => !M[i])) line(ex, a * 40, ex, b * 40, WHITE, 2);
+      for (const [a, b] of runs(i => !!M[i])) {
+        if (b - a < 2) continue;
+        g.strokeStyle = WHITE; g.lineWidth = 2;
+        g.beginPath(); g.arc(out, a * 40, 28, out ? Math.PI / 2 : 0, (out ? Math.PI / 2 : 0) + Math.PI / 2); g.stroke();
+        g.beginPath(); g.arc(out, b * 40, 28, out ? Math.PI : Math.PI * 1.5, (out ? Math.PI : Math.PI * 1.5) + Math.PI / 2); g.stroke();
+      }
+    }
+
+    // ── Lane lines and the yellow lines either side of the median ────
+    for (const [a, b] of plain) {
+      const y0 = y0of(a), y1 = y1of(b);
+      if (y1 <= y0) continue;
+      g.setLineDash([18, 12]); g.lineDashOffset = ((y0 - 6) % 30 + 30) % 30;
+      line(70, y0, 70, y1, WHITE, 1.6); line(170, y0, 170, y1, WHITE, 1.6);
+      g.setLineDash([]); g.lineDashOffset = 0;
+      line(112, y0, 112, y1, YELLOW, 1.8); line(128, y0, 128, y1, YELLOW, 1.8);
+      if (fine) {
+        // road studs: white on the lane lines, amber by the median
+        for (let y = y0 + 21; y < y1; y += 30) {
+          g.fillStyle = 'rgba(245,245,235,0.85)'; g.fillRect(69.2, y, 1.6, 1.6); g.fillRect(169.2, y, 1.6, 1.6);
+          g.fillStyle = 'rgba(255,190,60,0.9)'; g.fillRect(109.5, y, 1.5, 1.5); g.fillRect(129, y, 1.5, 1.5);
+        }
+      }
+    }
+
+    // ── Median barrier, cut where the traffic turns and at junctions ──
+    for (const [a, b] of plain) {
+      const y0 = a > 0 ? a * 40 + 6 : (L.contS ? 0 : ROAD_CUT), y1 = b < 6 ? b * 40 - 6 : (L.contE ? 240 : 240 - ROAD_CUT);
+      if (y1 - y0 < 10) continue;
+      g.fillStyle = 'rgba(0,0,0,0.32)'; g.fillRect(117.5, y0 + 1.5, 8, y1 - y0);   // shadow
+      g.fillStyle = '#8f8d84'; g.fillRect(116.5, y0, 7, y1 - y0);                  // sloped faces
+      g.fillStyle = '#a9a79c'; g.fillRect(116.5, y0, 2.4, y1 - y0);
+      g.fillStyle = '#c3c1b6'; g.fillRect(119, y0, 2, y1 - y0);                    // flat top
+      if (fine) { g.fillStyle = 'rgba(40,40,36,0.5)'; for (let y = Math.ceil(y0 / 20) * 20; y < y1; y += 20) g.fillRect(116.5, y, 7, 0.7); }
+      // crash cushions where it stops short
+      const cushion = (y, dir) => {
+        g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(115.5, dir > 0 ? y : y - 14, 11, 14);
+        for (let k = 0; k < 4; k++) {
+          const yy = dir > 0 ? y + k * 3.5 : y - (k + 1) * 3.5;
+          g.fillStyle = k % 2 ? '#1d1d1b' : '#f0c020'; g.fillRect(114.5, yy, 11, 3.5);
+        }
+      };
+      if (!(a === 0 && L.contS)) cushion(y0, -1);
+      if (!(b === 6 && L.contE)) cushion(y1, 1);
+    }
+
+    // ── Lamp posts on the barrier ─────────────────────────────────────
+    for (const [x, y] of L.lamps) {
+      g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(x - 24 + 5, y + 6); g.lineTo(x + 24 + 5, y + 6); g.stroke();   // the arms' shadow
+      g.fillStyle = '#4a4e52'; g.beginPath(); g.arc(x, y, 3.4, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#5c6268'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(x - 24, y); g.lineTo(x + 24, y); g.stroke();
+      for (const d of [-1, 1]) {
+        g.fillStyle = '#6c7278'; g.fillRect(x + d * 24 - 4, y - 2.2, 8, 4.4);
+        g.fillStyle = '#d8d6c8'; g.fillRect(x + d * 24 - 3, y - 1.2, 6, 2.4);
+      }
+      g.fillStyle = '#7a8086'; g.beginPath(); g.arc(x, y, 1.8, 0, Math.PI * 2); g.fill();
+    }
+
+    // ── Guardrail along the sides with nothing beside them ────────────
+    for (const [M, x, sh] of [[I.L, 3.4, 1], [I.R, 236.6, -1]]) {
+      for (const [a, b] of runs(i => !M[i])) {
+        const y0 = a * 40 + (a > 0 ? 8 : 0), y1 = b * 40 - (b < 6 ? 8 : 0);
+        g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + 1.2 * sh - 0.9 + (sh < 0 ? 0 : 0.6), y0 + 1.5, 2, y1 - y0);
+        g.fillStyle = '#3b3d40'; for (let y = Math.ceil(y0 / 20) * 20 + 10; y < y1; y += 20) g.fillRect(x - 1.3, y - 1, 2.6, 2.6);  // posts
+        g.fillStyle = '#aeb3b8'; g.fillRect(x - 0.9, y0, 1.8, y1 - y0);
+        g.fillStyle = 'rgba(240,242,244,0.8)'; g.fillRect(x - 0.9, y0, 0.6, y1 - y0);
+        // the rail bends away from the traffic at a free end
+        const flare = (y, d) => { g.strokeStyle = '#aeb3b8'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x, y + d * 6, x - sh * 3, y + d * 8); g.stroke(); };
+        if (a > 0) flare(y0, -1);
+        if (b < 6) flare(y1, 1);
+      }
+    }
+  }
+  return { get, glow };
+})();
+
+// What decides a piece's look (beyond its turn): cached with _roadInfo.
+function _roadLook(e, I, t) {
+  if (e._rl && e._rlFor === I) return e._rl;
+  const bits = a => a.reduce((n, x, i) => n | (x ? 1 << i : 0), 0);
+  let L;
+  if (I.corner) {
+    L = { I, key: 'c' + (I.corner.right ? 1 : 0) + (I.corner.start ? 1 : 0), lamps: [] };
+  } else {
+    const meetsSide = (nb) => {
+      if (!nb || (((nb._rotation || 0) % 2) === 0) === I.vert) return false;
+      return nb._bridge || !_roadInfo(nb, t).corner;
+    };
+    const stopS = I.startOn && meetsSide(I.startNb), stopE = I.endOn && meetsSide(I.endNb);
+    // Does the next piece carry this run on (as ZoneLife joins runs), with
+    // its barrier reaching the shared edge? Then no cut at that end.
+    const w = e.width || 6, h = e.height || 6;
+    const cont = (nb, start) => {
+      if (!nb || nb._bridge || nb._irreparable || (((nb._rotation || 0) % 2) === 0) !== I.vert) return false;
+      if (I.vert ? (nb.col !== e.col || (nb.width || 6) !== w) : (nb.row !== e.row || (nb.height || 6) !== h)) return false;
+      const J = _roadInfo(nb, t);
+      if (J.corner) return false;
+      const k = start ? 5 : 0;   // the tile of nb that touches this piece
+      return !J.LX[k] && !J.RX[k];
+    };
+    const contS = cont(I.startNb, true), contE = cont(I.endNb, false);
+    const plainAll = I.LX.every(x => !x) && I.RX.every(x => !x);
+    const hsh = Math.sin(e.col * 12.9898 + e.row * 78.233) * 43758.5453, f = hsh - Math.floor(hsh);
+    const variant = plainAll ? Math.floor(f * 4) : 0;
+    // A lamp mid-piece where the barrier runs through it.
+    const lamps = [];
+    if (!I.LX[2] && !I.RX[2] && !I.LX[3] && !I.RX[3]) {
+      const yb0 = I.LX[1] || I.RX[1] ? 86 : (contS ? 0 : ROAD_CUT), yb1 = I.LX[4] || I.RX[4] ? 154 : (contE ? 240 : 240 - ROAD_CUT);
+      if (yb0 < 110 && yb1 > 130) lamps.push([120, 120]);
+    }
+    L = { I, stopS, stopE, contS, contE, plainAll, variant, lamps, seed: 1 + variant * 7919,
+          key: ['s', bits(I.S), bits(I.E), bits(I.L), bits(I.R), bits(I.LX), bits(I.RX), +stopS, +stopE, +contS, +contE, variant].join('.') };
+  }
+  e._rl = L; e._rlFor = I;
+  return L;
+}
+
 function renderRoad(e, px, py, t) {
     if (e._irreparable) { LightningDamageSystem.renderRoadWreck(ctx, e, px, py); return; }
     if (e._bridge) { renderBridge(e, px, py, t, 'deck'); return; }   // overhead steel: render_main_loop, after trucks
-    const S = 6 * TILE, u = TILE / 40, CB = 5;   // CB: kerb width, in units
+    const S = 6 * TILE, u = TILE / 40;
     const I = _roadInfo(e, t);
-    const detail = Camera.zoom > 0.45;
-    const X = v => px + v * u, Y = v => py + v * u;
-    const KERB = '#5c5c54', KERB_HI = '#8c8a7e';
-    const WHITE = 'rgba(228,228,214,0.82)', YELLOW = '#e8c832';
+    const L = _roadLook(e, I, t);
+    const m = ctx.getTransform();
+    const cv = RoadArt.get(L, Math.hypot(m.a, m.b) * u, t);
 
     ctx.save();
-    ctx.lineCap = 'butt';
     if (!I.vert) { ctx.translate(px + S / 2, py + S / 2); ctx.rotate(-Math.PI / 2); ctx.translate(-(px + S / 2), -(py + S / 2)); }
-    const tex = _roadTexture();
-    const line = (x1, y1, x2, y2, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w * u; ctx.beginPath(); ctx.moveTo(X(x1), Y(y1)); ctx.lineTo(X(x2), Y(y2)); ctx.stroke(); };
-    const arc = (cx, cy, r, a0, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w * u; ctx.beginPath(); ctx.arc(X(cx), Y(cy), r * u, a0, a0 + Math.PI / 2); ctx.stroke(); };
-    // Dashes land on the same marks in every piece (8 to a piece), so a run
-    // of them reads as one line.
-    const dashed = (on) => { if (on) { ctx.setLineDash([18 * u, 12 * u]); } else ctx.setLineDash([]); };
-
-    if (I.corner) {
-      // ── A turn: everything swept round the inside corner ─────────────
-      const cx = I.corner.right ? 240 : 0, cy = I.corner.start ? 0 : 240;
-      const a0 = cx ? (cy ? Math.PI : Math.PI / 2) : (cy ? Math.PI * 1.5 : 0);
-      const sector = r => { ctx.beginPath(); ctx.moveTo(X(cx), Y(cy)); ctx.arc(X(cx), Y(cy), r * u, a0, a0 + Math.PI / 2); ctx.closePath(); };
-      ctx.fillStyle = KERB; sector(240); ctx.fill();
-      ctx.fillStyle = tex;  sector(240 - CB); ctx.fill();
-      arc(cx, cy, 240 - 0.6, a0, KERB_HI, 1.2);
-      // shoulders either side of the carriageway, tyre wear down each lane
-      ctx.save(); sector(240 - CB); ctx.clip();
-      arc(cx, cy, 20, a0, 'rgba(255,255,255,0.035)', 40);
-      arc(cx, cy, 217.5, a0, 'rgba(255,255,255,0.035)', 35);
-      for (const r of [62, 98, 142, 178]) arc(cx, cy, r, a0, 'rgba(0,0,0,0.10)', 9);
-      ctx.restore();
-      arc(cx, cy, 40, a0, WHITE, 1.6);
-      arc(cx, cy, 200, a0, WHITE, 1.6);
-      dashed(true); ctx.lineDashOffset = 6 * u;
-      arc(cx, cy, 120, a0, YELLOW, 2.4);
-      dashed(false); ctx.lineDashOffset = 0;
-    } else {
-      // ── Kerb, then asphalt run out to every edge another road is on ───
-      ctx.fillStyle = KERB; ctx.fillRect(X(0), Y(0), 240 * u, 240 * u);
-      ctx.fillStyle = KERB_HI;
-      ctx.fillRect(X(0), Y(0), 240 * u, 1.2 * u); ctx.fillRect(X(0), Y(238.8), 240 * u, 1.2 * u);
-      ctx.fillRect(X(0), Y(0), 1.2 * u, 240 * u); ctx.fillRect(X(238.8), Y(0), 1.2 * u, 240 * u);
-      ctx.fillStyle = tex;
-      ctx.beginPath();
-      ctx.rect(X(CB), Y(CB), (240 - 2 * CB) * u, (240 - 2 * CB) * u);
-      for (let k = 0; k < 6; k++) {
-        const a = Math.max(CB, k * 40), b = Math.min(240 - CB, k * 40 + 40);
-        if (I.S[k]) ctx.rect(X(a), Y(0), (b - a) * u, CB * u);
-        if (I.E[k]) ctx.rect(X(a), Y(240 - CB), (b - a) * u, CB * u);
-        if (I.L[k]) ctx.rect(X(0), Y(a), CB * u, (b - a) * u);
-        if (I.R[k]) ctx.rect(X(240 - CB), Y(a), CB * u, (b - a) * u);
+    ctx.drawImage(cv, px, py, S, S);
+    // Light pools from the median lamps after dark (live: they follow the
+    // light), and the lamp heads lit.
+    const dark = L.lamps.length ? DayNight.darkness() : 0;
+    if (dark > 0.12 && Camera.zoom > 0.3) {
+      const gl = RoadArt.glow(), k = Math.min(1, (dark - 0.12) / 0.4);
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [x, y] of L.lamps) {
+        ctx.globalAlpha = 0.85 * k;
+        for (const d of [-1, 1]) ctx.drawImage(gl, px + (x + d * 30 - 44) * u, py + (y - 44) * u, 88 * u, 88 * u);
+        ctx.globalAlpha = k;
+        for (const d of [-1, 1]) ctx.drawImage(gl, px + (x + d * 24 - 6) * u, py + (y - 6) * u, 12 * u, 12 * u);
       }
-      if (I.S[0] && I.L[0]) ctx.rect(X(0), Y(0), CB * u, CB * u);
-      if (I.S[5] && I.R[0]) ctx.rect(X(240 - CB), Y(0), CB * u, CB * u);
-      if (I.E[0] && I.L[5]) ctx.rect(X(0), Y(240 - CB), CB * u, CB * u);
-      if (I.E[5] && I.R[5]) ctx.rect(X(240 - CB), Y(240 - CB), CB * u, CB * u);
-      ctx.fill();
-
-      // Contiguous stretches along the piece (in tiles) where `ok(i)` holds.
-      const runs = (ok) => { const out = []; for (let i = 0; i < 6; i++) { if (!ok(i)) continue; const last = out[out.length - 1]; if (last && last[1] === i) last[1] = i + 1; else out.push([i, i + 1]); } return out; };
-      const plain = runs(i => !I.LX[i] && !I.RX[i]);
-
-      // ── Shoulders and tyre wear, where the road just runs straight ────
-      for (const [a, b] of plain) {
-        const y = a * 40, h = (b - a) * 40;
-        ctx.fillStyle = 'rgba(255,255,255,0.035)';
-        ctx.fillRect(X(CB), Y(y), (40 - CB) * u, h * u); ctx.fillRect(X(200), Y(y), (40 - CB) * u, h * u);
-        ctx.fillStyle = 'rgba(0,0,0,0.10)';
-        for (const x of [57.5, 93.5, 137.5, 173.5]) ctx.fillRect(X(x), Y(y), 9 * u, h * u);
-      }
-
-      // ── Ends: a stop bar where this road runs into the side of another ─
-      const meetsSide = (nb) => {
-        if (!nb || (((nb._rotation || 0) % 2) === 0) === I.vert) return false;
-        return nb._bridge || !_roadInfo(nb, t).corner;
-      };
-      const stopS = I.startOn && meetsSide(I.startNb), stopE = I.endOn && meetsSide(I.endNb);
-      if (stopS) line(120, 9, 200, 9, WHITE, 5);     // the lane heading for the top is the right-hand one
-      if (stopE) line(40, 231, 120, 231, WHITE, 5);
-
-      // ── Edge lines: broken where a side road joins, curving into it ───
-      for (const [M, ex, out] of [[I.LX, 40, 0], [I.RX, 200, 240]]) {
-        for (const [a, b] of runs(i => !M[i])) line(ex, a * 40, ex, b * 40, WHITE, 1.6);
-        for (const [a, b] of runs(i => !!M[i])) {
-          if (b - a < 2) continue;
-          // quarter circles round the two corners of the mouth
-          arc(out, a * 40, 40, out ? Math.PI / 2 : 0, WHITE, 1.6);
-          arc(out, b * 40, 40, out ? Math.PI : Math.PI * 1.5, WHITE, 1.6);
-        }
-      }
-
-      // ── Centre line: not across a junction, nor through a stop bar ────
-      dashed(true);
-      for (const [a, b] of plain) {
-        const y0 = Math.max(a * 40, stopS ? 14 : 0), y1 = Math.min(b * 40, stopE ? 226 : 240);
-        if (y1 <= y0) continue;
-        ctx.lineDashOffset = ((y0 - 6) % 30 + 30) % 30 * u;
-        line(120, y0, 120, y1, YELLOW, 2.4);
-      }
-      dashed(false); ctx.lineDashOffset = 0;
-
-      // ── A manhole on some pieces ──────────────────────────────────────
-      if (detail && plain.length === 1 && plain[0][1] - plain[0][0] === 6) {
-        const h = Math.sin(e.col * 12.9898 + e.row * 78.233) * 43758.5453, f = h - Math.floor(h);
-        if (f < 0.34) {
-          const mx = f < 0.17 ? 80 : 160, my = 50 + ((f * 997) % 1) * 140;
-          ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(X(mx + 0.8), Y(my + 0.8), 7 * u, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#3c3e42'; ctx.beginPath(); ctx.arc(X(mx), Y(my), 7 * u, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = 'rgba(150,154,160,0.5)'; ctx.lineWidth = 0.8 * u;
-          ctx.beginPath(); ctx.arc(X(mx), Y(my), 5 * u, 0, Math.PI * 2); ctx.stroke();
-          line(mx - 3.4, my, mx + 3.4, my, 'rgba(150,154,160,0.5)', 0.8);
-        }
-      }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
 

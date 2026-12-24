@@ -2118,7 +2118,7 @@ const ZoneLife = (() => {
   let _roadSig = null, _roadRuns = [];
   const _truckType = () => T.TRUCK;   // (renderRoads shadows T with TILE)
 
-  function _roadRunsNow() {
+  function _roadRunsNow(t) {
     const roads = EntityRegistry.getByType(T.ROAD);
     let sig = roads.length;
     for (const r of roads) sig = (Math.imul(sig, 31) + r.col * 7919 + r.row * 104729 + ((r._rotation || 0) & 1) * 13 + (r.width || 6) + (r._bridge ? 7 : 0) + (r._irreparable ? 17 : 0)) | 0;
@@ -2130,6 +2130,9 @@ const ZoneLife = (() => {
       // Bridges carry the player's trucks, not ambient city traffic, and
       // nothing drives a road a nuclear blast has wrecked.
       if (r._bridge || r._irreparable) continue;
+      // A corner piece is a bend: driven straight, the traffic left the road
+      // and crossed the highway's median barrier there (renderRoad).
+      if (typeof _roadInfo === 'function' && _roadInfo(r, t).corner) continue;
       const horiz = ((r._rotation || 0) % 2) === 1;
       const w = r.width || 6, h = r.height || 6;
       const key = horiz ? `h${r.row},${h}` : `v${r.col},${w}`;
@@ -2145,7 +2148,7 @@ const ZoneLife = (() => {
         if (b - a + 1 < ROAD_MIN_TILES) return;
         const T = TILE;
         const mid = g.fixed * T + g.span * T / 2;          // road centre line
-        const R = T;                                        // lanes sit ±1 tile off centre
+        const R = T * 71 / 40;                              // the outer lane of each carriageway (renderRoad's highway)
         const yA = a * T + 1.8 * T, yB = (b + 1) * T - 1.8 * T;
         const S = yB - yA;
         const P = 2 * S + 2 * Math.PI * R;
@@ -2182,7 +2185,7 @@ const ZoneLife = (() => {
     // Same as the people: every car fully drawn at every level, fewer of
     // them at medium and low.
     if (Camera.zoom < 0.25) return;
-    const runs = _roadRunsNow();
+    const runs = _roadRunsNow(t);
     if (!runs.length) return;
     const T = TILE;
     const wetOn = _sprayOn(), sprDt = _roadSprayT === undefined ? 0 : t - _roadSprayT;
