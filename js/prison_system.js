@@ -23,12 +23,15 @@
         lose satisfaction (SatisfactionSystem), and now and then something
         happens (a break-in, a mugging, rarely an attack). Incidents are
         REPORTED, never shown: cards, the log and the chatter.
-     4. Capture. Passive: powered security cameras, and street lamps after
-        dark, spot an escapee passing them (the property requests now
-        matter); the police close in, faster with a Monitoring Station MK2.
-        Active: search drones from a powered Drone Port sweep an area the
-        player picks; a drone that finds one holds over them for the
-        capture. And the police get there in the end on their own.
+     4. Capture. All automatic: the player's job is the power, not the hunt
+        (Pierce, 2026-12-24). Powered security cameras, and street lamps
+        after dark, spot an escapee passing them; the police close in,
+        faster with a Monitoring Station MK2. If a powered Drone Port's
+        coverage reaches where one was last seen, it sends its drones to
+        sweep there on its own (a bonus, never something to build for); a
+        drone that finds one holds over them for the capture. And the police
+        get there in the end on their own. One notification per breakout
+        tells the story (how many out, caught, last seen); no panel.
      5. Aftermath. When the last one is caught: a government inquiry, a fine
         scaled to how many got out and what they did, and probation: no
         second breakout from that building for PROBATION_DAYS, or the state
@@ -75,16 +78,20 @@ const PrisonSystem = (() => {
   const DRONE_SPEED      = 7;       // tiles/s cruise
   const DRONE_SIGHT      = 3.6;     // tiles under the searchlight
   const ON_STATION       = 70;      // battery on station, seconds
-  const RANGE_MULT       = 1.5;     // × the port's own radius
+  const RANGE_MULT       = 1.0;     // × the port's own radius: only inside its drone network
+  const DRONE_REST       = 45;      // a port's drones recharge this long after coming home
+  const DRONE_DELAY      = [20, 40]; // police call the port this long after a breakout or report (half after a sighting)
 
   // ── State ─────────────────────────────────────────────────────────
   let escapees = [];     // { id, x, y (tiles), tx, ty, src:'jail'|'prison', bld:key, state:'move'|'hide', wait, seen, seenX, seenY, spotted, spotBy, capT, capBy, incT, crimes }
-  let sorties  = [];     // { id, port:key, cx, cy (tiles), drones:[{x,y (px), angle, phase, state, t, i, track}], state, left }
+  let sorties  = [];     // { id, port:key, cx, cy (tiles), target: escapee id, drones:[{x,y (px), angle, phase, state, t, i, track}], state, left }
+  let portRest = {};     // port key -> sim time its drones are ready again (not saved)
+  let _callT   = Infinity;   // seconds until the police next ask a Drone Port for help (events bring it closer)
   let bld      = {};     // key -> { dark, used, rate, flat, outFired, extraT, escaped, breakoutAt, probationUntil, pulledUntil, incidents, caught, total }
   let fearSpots = [];    // { x, y, r, pts, until }
   let recentCatch = [];  // { place, at } for the chatter
   let inquiryPenalty = 0;
-  let _sinceLoad = 0, _idSeq = 1, _picking = false, _mouse = null, _panel = null, _panelSig = '';
+  let _sinceLoad = 0, _idSeq = 1;
 
   const key = (e) => `${e.col},${e.row}`;
   const now = () => DayNight.getElapsed();
@@ -140,6 +147,7 @@ const PrisonSystem = (() => {
           s.outFired = false;
           NotificationStack.dismissTag(tag);
           showToast(`🔒 ${cfg.name} is back on the grid and locked down`, '#80e0a0', '#04140a', '#205030');
+          manhuntCard(key(e), false);   // drop "get power back" from the card
         }
         s.dark = 0; s.extraT = 0; s.flat = 0;
         s.used = Math.max(0, s.used - dt * RECHARGE_RATE);
@@ -190,7 +198,7 @@ const PrisonSystem = (() => {
     const first = s.escaped === 0 || !s.breakoutAt;
     // A second breakout while on probation: the state pulls the contract.
     if (newOutage && s.probationUntil > now()) pullContract(e);
-    if (first) { s.breakoutAt = now(); s.incidents = 0; s.caught = 0; s.total = 0; }
+    if (first) { s.breakoutAt = now(); s.incidents = 0; s.caught = 0; s.total = 0; s.lastInc = null; }
     for (let i = 0; i < n; i++) {
       const gate = { x: c.x + rand(-1, 1), y: e.row + (e.height || 1) + 0.5 };
       const tg = pickTarget(gate.x, gate.y, 45);
@@ -199,17 +207,37 @@ const PrisonSystem = (() => {
         incT: rand(INCIDENT_GAP[0], INCIDENT_GAP[1]), pace: cfg.pace * rand(0.85, 1.15) });
     }
     s.escaped += n; s.total += n;
-    const at = escapees.filter(p => p.bld === key(e)).length;
-    const title = first ? `BREAKOUT at ${cfg.name}` : `Another inmate out of ${cfg.name}`;
-    const msg = first
-      ? `${n} inmate${n === 1 ? '' : 's'} at large. Approval is falling and nearby residents are afraid to go out. Cameras and lit streets help spot them${Progression.isUnlocked(T.DRONEPORT) ? '; send search drones from a Drone Port' : ''}. Click to jump there`
-      : `${at} inmate${at === 1 ? '' : 's'} now at large. Click to jump there`;
-    const otag = `prison-out-${key(e)}`;
-    if (!first && NotificationStack.hasTag(otag)) NotificationStack.updateTag(otag, { title, message: msg });
-    else { NotificationStack.dismissTag(otag); NotificationStack.push({ icon: '🚨', title, message: msg, color: '#ff4030', border: '#801010', emergency: true, tag: otag, onClick: () => jumpTo(c.x, c.y) }); }
-    MessageLog.add(`🚨 ${title}: ${n} inmate${n === 1 ? '' : 's'} escaped`, '#ff5040', () => jumpTo(c.x, c.y));
-    SFX.failure?.(); SFX.weatherAlert?.();
+    _callT = Math.min(_callT, rand(DRONE_DELAY[0], DRONE_DELAY[1]));
+    manhuntCard(key(e), first);
+    MessageLog.add(`🚨 ${first ? `Breakout at ${cfg.name}` : `Another inmate out of ${cfg.name}`}: ${n} inmate${n === 1 ? '' : 's'} escaped`, '#ff5040', () => jumpTo(c.x, c.y));
+    if (first) { SFX.failure?.(); SFX.weatherAlert?.(); }
     GovernmentSystem.adjustApproval?.(first ? -4 : -2);
+  }
+
+  // ── The manhunt card: one notification per breakout, kept up to date ─
+  // It replaces the old MANHUNT panel (Pierce, 2026-12-24): the hunt runs
+  // itself, so the player only needs to know how it's going.
+  function lastSighting(k) {
+    let best = null;
+    for (const p of escapees) if (p.bld === k && (!best || p.seen > best.seen)) best = p;
+    return best;
+  }
+  function manhuntCard(k, fresh) {
+    const e = byKey(k), s = bld[k]; if (!s) return;
+    const cfg = e ? CFG[e.type] : null, name = cfg ? cfg.name : 'the prison';
+    const otag = `prison-out-${k}`, at = escapees.filter(p => p.bld === k).length;
+    if (!at) { NotificationStack.dismissTag(otag); return; }
+    const last = lastSighting(k);
+    const how = !last ? '' : last.spotted > 0
+      ? (last.spotBy === 'drone' ? 'a search drone has one in its light' : last.spotBy === 'camera' ? 'one is on camera' : last.spotBy === 'lamp' ? 'one was seen under the street lights' : `last seen leaving ${name}`)
+      : `last seen near ${placeName(last.seenX, last.seenY)}`;
+    const drones = sorties.some(so => so.drones.length && escapees.some(p => p.id === so.target && p.bld === k));
+    const title = `Manhunt: ${at} inmate${at === 1 ? '' : 's'} at large`;
+    const msg = `Escaped from ${name}${s.caught ? `, ${s.caught} caught so far` : ''}. Police are searching${drones ? ', with drones from your Drone Port' : ''}; ${how}. ` +
+      (s.lastInc ? `Latest: ${s.lastInc}. ` : '') + `Approval is falling and residents near them are afraid. ${e && !e.powered ? `Get power back to ${name}: more slip out while it's dark. ` : ''}Click to see the last sighting`;
+    const go = () => { const p = lastSighting(k); if (p) (p.spotted > 0 ? jumpTo(p.x, p.y) : jumpTo(p.seenX, p.seenY)); else if (e) { const c = centre(e); jumpTo(c.x, c.y); } };
+    if (!fresh) { if (NotificationStack.hasTag(otag)) NotificationStack.updateTag(otag, { title, message: msg }); }   // closed by the player: stays closed
+    else { NotificationStack.dismissTag(otag); NotificationStack.push({ icon: '🚨', title, message: msg, color: '#ff4030', border: '#801010', emergency: fresh !== 'quiet', important: true, tag: otag, onClick: go }); }
   }
 
   function pullContract(e) {
@@ -243,10 +271,14 @@ const PrisonSystem = (() => {
   function spot(p, by) {
     const fresh = p.spotted <= 0;
     p.spotted = SPOT_HOLD; p.spotBy = by; p.seen = now(); p.seenX = p.x; p.seenY = p.y;
+    // A fresh sighting goes in the log and on the manhunt card, no toast:
+    // the hunt is the police's business, not something to chase.
     if (fresh && by !== 'alarm') {
       const where = placeName(p.x, p.y);
-      showToast(by === 'drone' ? `🛸 Search drone has inmate #${p.num} in its light near ${where}` : by === 'camera' ? `📹 Security camera spotted inmate #${p.num} near ${where}` : `💡 Spotted under a street lamp: inmate #${p.num} near ${where}`,
-        '#ffd070', '#181004', '#604010', null, () => jumpTo(p.x, p.y));
+      MessageLog.add(by === 'drone' ? `🛸 Search drone has inmate #${p.num} in its light near ${where}` : by === 'camera' ? `📹 Security camera spotted inmate #${p.num} near ${where}` : `💡 Inmate #${p.num} seen under a street lamp near ${where}`,
+        '#ffd070', () => jumpTo(p.x, p.y));
+      _callT = Math.min(_callT, rand(DRONE_DELAY[0], DRONE_DELAY[1]) * 0.5);
+      manhuntCard(p.bld, false);
     }
   }
 
@@ -257,6 +289,8 @@ const PrisonSystem = (() => {
       // Moving or lying low.
       if (p.state === 'move') {
         const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy), step = p.pace * dt;
+        if (d > 0.01) { p.horiz = Math.abs(dx) >= Math.abs(dy); p.dir = (p.horiz ? dx : dy) >= 0 ? 1 : -1; }   // facing, for the figure
+        p.walked = (p.walked || 0) + Math.min(d, step);
         if (d <= step) { p.x = p.tx; p.y = p.ty; p.state = 'hide'; p.wait = rand(12, 28); }
         else { p.x += dx / d * step; p.y += dy / d * step; }
       } else if ((p.wait -= dt) <= 0) {
@@ -271,7 +305,7 @@ const PrisonSystem = (() => {
         if (d.state !== 'search' && d.state !== 'track') continue;
         const dd = Math.hypot(d.x / TILE - p.x, d.y / TILE - p.y);
         if (d.track === p.id) tracked = d;
-        else if (dd < DRONE_SIGHT && !d.track && Math.random() < dt * (p.state === 'hide' ? 1.2 : 2.5)) { spot(p, 'drone'); d.track = p.id; d.state = 'track'; tracked = d; }
+        else if (dd < DRONE_SIGHT && !d.track && Math.random() < dt * (p.state === 'hide' ? 0.3 : 0.7)) { spot(p, 'drone'); d.track = p.id; d.state = 'track'; tracked = d; }
       }
       if (tracked) { p.spotted = SPOT_HOLD; p.seen = now(); p.seenX = p.x; p.seenY = p.y; }
       // Capture: closing in while they are in sight.
@@ -319,9 +353,14 @@ const PrisonSystem = (() => {
     p.crimes = (p.crimes || 0) + 1;
     // A report is a sighting of sorts: the search area moves there.
     p.seen = now(); p.seenX = p.x + rand(-2, 2); p.seenY = p.y + rand(-2, 2);
+    _callT = Math.min(_callT, rand(DRONE_DELAY[0], DRONE_DELAY[1]));
     GovernmentSystem.adjustApproval?.(-hit);
-    NotificationStack.push({ icon, title, message: `${msg} Click to jump there`, color: '#ff9060', border: '#803818', tag: `prison-inc-${p.id}-${p.crimes}`, onClick: () => jumpTo(p.seenX, p.seenY) });
+    // Only an attack gets a card of its own; break-ins and muggings go on
+    // the manhunt card and in the log, so a long hunt doesn't stack cards.
+    if (s) s.lastInc = `${title.replace(' reported', '').toLowerCase()} near ${where}`;
+    if (hit >= 6) NotificationStack.push({ icon, title, message: `${msg} Click to jump there`, color: '#ff9060', border: '#803818', tag: `prison-inc-${p.id}-${p.crimes}`, onClick: () => jumpTo(p.seenX, p.seenY) });
     MessageLog.add(`${icon} ${title} near ${where}`, '#ff9060', () => jumpTo(p.seenX, p.seenY));
+    manhuntCard(p.bld, false);
   }
 
   function capture(i, by) {
@@ -330,13 +369,14 @@ const PrisonSystem = (() => {
     recentCatch.push({ place: where, at: now() });
     const s = bld[p.bld];
     if (s) { s.caught++; s.escaped = Math.max(0, s.escaped - 1); }
-    for (const so of sorties) for (const d of so.drones) if (d.track === p.id) { d.track = null; d.state = 'search'; }
+    for (const so of sorties) { for (const d of so.drones) if (d.track === p.id) { d.track = null; d.state = 'search'; } if (so.target === p.id) retarget(so); }
     const how = by === 'drone' ? 'pinned down by a search drone' : by === 'camera' ? 'picked up on camera' : by === 'lamp' ? 'caught under the street lights' : 'found by police';
     showToast(`🚓 Inmate #${p.num} recaptured near ${where}: ${how}`, '#80e0a0', '#04140a', '#205030', null, () => jumpTo(p.x, p.y));
     MessageLog.add(`🚓 Inmate #${p.num} recaptured near ${where} (${how})`, '#80e0a0', () => jumpTo(p.x, p.y));
     SFX.contractComplete?.();
     GovernmentSystem.adjustApproval?.(1);
     if (s && !escapees.some(q => q.bld === p.bld) && s.escaped === 0) inquiry(p.bld, s);
+    else manhuntCard(p.bld, false);
   }
 
   // ── Aftermath ─────────────────────────────────────────────────────
@@ -356,50 +396,70 @@ const PrisonSystem = (() => {
       color: '#e0c060', border: '#605020', important: true,
       onClick: e ? () => { const c = centre(e); jumpTo(c.x, c.y); } : null });
     MessageLog.add(`⚖️ Inquiry into the ${name} breakout: fined ${formatMoney(fine)}`, '#e0c060');
-    s.total = 0; s.incidents = 0; s.caught = 0;
+    s.total = 0; s.incidents = 0; s.caught = 0; s.lastInc = null;
   }
 
-  // ── Search drones ─────────────────────────────────────────────────
-  function freeDrones(port) {
-    const used = sorties.filter(so => so.port === key(port)).reduce((n, so) => n + so.drones.length, 0);
-    return Math.max(0, DRONES_PER_PORT - used);
-  }
+  // ── Search drones (automatic) ─────────────────────────────────────
+  // Nothing for the player to do (Pierce, 2026-12-24: Drone Ports cost far
+  // too much to build just for this). When an escapee is last seen inside a
+  // powered Drone Port's own coverage, the police call that port and it
+  // sends its two drones to sweep round the sighting; they follow fresh
+  // sightings of the same escapee, move on to another in range when theirs
+  // is caught, and come home when their battery is low. Out of every port's
+  // reach, the hunt is cameras, lamps and the police alone.
   function ports() { const out = []; for (const p of EntityRegistry.getByType(T.DRONEPORT)) if (p.powered && !p._constructing && !p._irreparable) out.push(p); return out; }
   function portRange(p) { return (typeof DroneSystem !== 'undefined' ? DroneSystem.radiusPx(p) / TILE : 110) * RANGE_MULT; }
   function stormMult() {
     try { const ev = WeatherEventSystem.getActiveEvent(); if (ev && (ev.type === 'rainstorm' || ev.type === 'storm' || ev.type === 'blizzard')) return 0.5; } catch (_e) {}
     return 1;
   }
-  function canSearch() { return ports().some(p => freeDrones(p) > 0); }
-  function startPick() {
-    if (!escapees.length) { showToast('🛸 Nobody is at large to search for', '#a0c0e0', '#081018', '#204060'); return; }
-    if (!ports().length) { showToast(Progression.isUnlocked(T.DRONEPORT) ? '🛸 Search drones fly from a powered Drone Port: build or power one' : '🛸 Search drones need a Drone Port (not unlocked yet)', '#ffb070', '#180c04', '#603010'); return; }
-    if (!canSearch()) { showToast('🛸 Every search drone is already out; wait for one to come home', '#ffb070', '#180c04', '#603010'); return; }
-    _picking = true; document.body.classList.add('prison-picking');
-    showToast('🛸 Click where to search (right-click to cancel)', '#ffd070', '#181004', '#604010');
+  const searchSpot = (p) => p.spotted > 0 ? { x: p.x, y: p.y } : { x: p.seenX, y: p.seenY };
+  const portBusy = (pk) => sorties.some(so => so.port === pk);
+  const targeted = (id) => sorties.some(so => so.target === id && so.drones.some(d => d.state !== 'home'));
+  function inRange(port, p) { const c = centre(port), w = searchSpot(p); return Math.hypot(c.x - w.x, c.y - w.y) <= portRange(port); }
+  function tickDispatch(dt) {
+    if (!escapees.length) { _callT = Infinity; return; }
+    if ((_callT -= dt) > 0) return;
+    _callT = rand(8, 16);
+    const ready = ports().filter(p => !portBusy(key(p)) && !((portRest[key(p)] || 0) > now()));
+    if (!ready.length) return;
+    // Freshest sightings first.
+    for (const p of [...escapees].sort((a, b) => b.seen - a.seen)) {
+      if (targeted(p.id)) continue;
+      let best = null, bd = Infinity;
+      for (const port of ready) {
+        if (portBusy(key(port)) || !inRange(port, p)) continue;
+        const c = centre(port), w = searchSpot(p), d = Math.hypot(c.x - w.x, c.y - w.y);
+        if (d < bd) { bd = d; best = port; }
+      }
+      if (best) launch(best, p);
+    }
   }
-  function cancelPick() { _picking = false; document.body.classList.remove('prison-picking'); }
-  function pickAt(w) {
-    const cx = w.x / TILE, cy = w.y / TILE;
-    let best = null, bd = Infinity;
-    for (const p of ports()) { if (!freeDrones(p)) continue; const c = centre(p), d = Math.hypot(c.x - cx, c.y - cy); if (d <= portRange(p) && d < bd) { bd = d; best = p; } }
-    if (!best) { showToast('🛸 Out of range of any Drone Port with a free drone; pick somewhere closer', '#ffb070', '#180c04', '#603010'); SFX.error?.(); return; }
-    cancelPick();
-    launch(best, cx, cy);
-  }
-  function launch(port, cx, cy) {
-    const n = freeDrones(port), c = centre(port);
-    const so = { id: _idSeq++, port: key(port), cx, cy, state: 'out', drones: [] };
-    for (let i = 0; i < n; i++) so.drones.push({ x: (c.x + (i ? 0.8 : -0.8)) * TILE, y: c.y * TILE, angle: 0, phase: i * Math.PI, state: 'out', t: ON_STATION, i, track: null, alt: 0.2, spin: 1, bob: Math.random() * 6, battery: 1, v: 1, job: { kind: 'search' } });
+  function launch(port, p) {
+    const c = centre(port), w = searchSpot(p);
+    const so = { id: _idSeq++, port: key(port), cx: w.x, cy: w.y, target: p.id, seenAt: p.seen, state: 'out', drones: [] };
+    for (let i = 0; i < DRONES_PER_PORT; i++) so.drones.push({ x: (c.x + (i ? 0.8 : -0.8)) * TILE, y: c.y * TILE, angle: 0, phase: i * Math.PI, state: 'out', t: ON_STATION, i, track: null, alt: 0.2, spin: 1, bob: Math.random() * 6, battery: 1, v: 1, job: { kind: 'search' } });
     sorties.push(so);
-    showToast(`🛸 ${n} search drone${n === 1 ? '' : 's'} launched from the Drone Port`, '#ffd070', '#181004', '#604010');
-    SFX.click?.();
+    MessageLog.add(`🛸 Police called in search drones from a Drone Port: sweeping near ${placeName(w.x, w.y)}`, '#ffd070', () => jumpTo(w.x, w.y));
+    manhuntCard(p.bld, false);
+  }
+  // The sortie's escapee was caught: another in this port's reach, or home.
+  function retarget(so) {
+    const port = byKeyPort(so.port);
+    const next = port && escapees.find(q => q.id !== so.target && !targeted(q.id) && inRange(port, q));
+    if (next) { const w = searchSpot(next); so.target = next.id; so.cx = w.x; so.cy = w.y; so.seenAt = next.seen; return; }
+    so.target = null;
+    for (const d of so.drones) { d.state = 'home'; d.track = null; }
   }
   function tickSorties(dt) {
     const sm = stormMult();
     for (let k = sorties.length - 1; k >= 0; k--) {
       const so = sorties[k], port = byKeyPort(so.port);
       if (!port) { sorties.splice(k, 1); continue; }
+      // Follow fresh word of their escapee (a camera, a report, a drone).
+      const tp = so.target != null ? escapees.find(q => q.id === so.target) : null;
+      if (so.target != null && !tp) retarget(so);
+      else if (tp && tp.seen > (so.seenAt || 0) + 0.5) { const w = searchSpot(tp); if (inRange(port, tp)) { so.cx = w.x; so.cy = w.y; } so.seenAt = tp.seen; }
       const home = centre(port);
       for (let j = so.drones.length - 1; j >= 0; j--) {
         const d = so.drones[j];
@@ -425,49 +485,14 @@ const PrisonSystem = (() => {
           else if (d.state === 'home') { so.drones.splice(j, 1); continue; }
         } else { d.x += dx / dist * step; d.y += dy / dist * step; }
       }
-      if (!so.drones.length) sorties.splice(k, 1);
+      if (!so.drones.length) { sorties.splice(k, 1); portRest[so.port] = now() + DRONE_REST; }
     }
   }
   function byKeyPort(k) { for (const p of EntityRegistry.getByType(T.DRONEPORT)) if (key(p) === k) return p; return null; }
 
-  // ── Manhunt panel (DOM) ───────────────────────────────────────────
-  function ensurePanel() {
-    if (_panel) return _panel;
-    const el = document.createElement('div');
-    el.id = 'prison-panel';
-    el.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:60;min-width:300px;max-width:420px;background:rgba(20,6,6,0.92);border:1px solid #a02818;border-radius:6px;box-shadow:0 0 18px rgba(255,40,20,0.35);color:#ffd8d0;font:12px "Courier New",monospace;padding:8px 10px;display:none;pointer-events:auto;';
-    el.addEventListener('click', (ev) => {
-      const b = ev.target.closest('[data-act]'); if (!b) return;
-      const act = b.dataset.act;
-      if (act === 'search') { if (_picking) cancelPick(); else startPick(); }
-      else if (act === 'jump') { const p = escapees.find(q => q.id === +b.dataset.id); if (p) p.spotted > 0 ? jumpTo(p.x, p.y) : jumpTo(p.seenX, p.seenY); }
-      syncPanel(true);
-    });
-    document.body.appendChild(el);
-    return (_panel = el);
-  }
-  function syncPanel(force) {
-    const el = ensurePanel();
-    if (!escapees.length) { if (el.style.display !== 'none') el.style.display = 'none'; _panelSig = ''; if (_picking) cancelPick(); return; }
-    const free = ports().reduce((n, p) => n + freeDrones(p), 0), out = sorties.reduce((n, so) => n + so.drones.length, 0);
-    const rows = escapees.map(p => {
-      const mins = Math.round((now() - p.seen) / DayNight.secondsPerGameHour() * 60);
-      const st = p.spotted > 0 ? (p.capT > 0 ? `closing in ${Math.round(p.capT * 100)}%` : 'in sight') : `last seen ${mins < 60 ? mins + ' min' : (mins / 60).toFixed(1) + ' h'} ago`;
-      return `<div data-act="jump" data-id="${p.id}" style="cursor:pointer;padding:2px 4px;margin:2px 0;border-radius:3px;background:${p.spotted > 0 ? 'rgba(255,200,80,0.16)' : 'rgba(255,80,60,0.08)'}">` +
-        `${p.spotted > 0 ? '👁' : '❓'} Inmate #${p.num} <span style="opacity:.7">(${p.src === 'prison' ? 'Blackrock' : 'County Jail'})</span><span style="float:right;color:${p.spotted > 0 ? '#ffd070' : '#ff9a88'}">${st}</span></div>`;
-    }).join('');
-    const btn = !Progression.isUnlocked(T.DRONEPORT) ? '' :
-      `<button data-act="search" style="margin-top:6px;width:100%;padding:5px;font:bold 12px 'Courier New',monospace;color:#1a0804;background:${_picking ? '#ffd070' : free ? '#ff7a5a' : '#664'};border:none;border-radius:4px;cursor:pointer">` +
-      `${_picking ? 'Click the map to search… (cancel)' : free ? `🛸 Send search drones (${free} ready${out ? `, ${out} out` : ''})` : out ? `🛸 ${out} search drone${out === 1 ? '' : 's'} out` : '🛸 No powered Drone Port'}</button>`;
-    const html = `<div style="font-weight:bold;color:#ff6a50;letter-spacing:.08em;margin-bottom:4px">🚨 MANHUNT · ${escapees.length} AT LARGE</div>${rows}${btn}`;
-    const nowMs = performance.now();
-    if (force || (html !== _panelSig && nowMs - (_panel._at || 0) > 500)) { el.innerHTML = html; _panelSig = html; _panel._at = nowMs; }
-    if (el.style.display === 'none') el.style.display = 'block';
-  }
-
   // ── Rendering (world space) ───────────────────────────────────────
   function render(t) {
-    const any = escapees.length || sorties.length || _picking || buildings().some(e => { const s = bld[key(e)]; return s && (s.dark > 0 || s.outFired); });
+    const any = escapees.length || sorties.length || buildings().some(e => { const s = bld[key(e)]; return s && (s.dark > 0 || s.outFired); });
     if (!any) return;
     ctx.save();
     ctx.translate(-Camera.x * Camera.zoom, -Camera.y * Camera.zoom);
@@ -512,19 +537,28 @@ const PrisonSystem = (() => {
       if (p.spotted > 0) {
         const x = p.x * TILE, y = p.y * TILE, pulse = 0.5 + 0.5 * Math.sin(t * 6 + p.id);
         ctx.strokeStyle = `rgba(255,70,40,${0.5 + 0.4 * pulse})`; ctx.lineWidth = 2.5 / z;
-        ctx.beginPath(); ctx.arc(x, y, TILE * (1.1 + 0.4 * pulse), 0, Math.PI * 2); ctx.stroke();
-        // The figure: orange jumpsuit.
-        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x, y + 6, 5, 2.4, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ff7a1a'; ctx.fillRect(x - 3, y - 8, 6, 12);
-        ctx.fillStyle = '#e8b890'; ctx.beginPath(); ctx.arc(x, y - 11, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y - 6, TILE * (1.1 + 0.4 * pulse), 0, Math.PI * 2); ctx.stroke();
+        // The figure: the street's own person (zone_life.js, the rendered
+        // people sheet) in the orange 'inmate' jumpsuit, as in the yards:
+        // walking with a stride and facing where they go, or crouched about
+        // in cover. Always the detailed figure (there are only a handful).
+        if (typeof ZoneLife !== 'undefined' && ZoneLife.drawPerson) {
+          const still = p.state === 'move' ? 0 : 1;
+          ZoneLife.drawPerson(ctx, x, y, 'inmate', p.dir || 1, p.horiz !== false, t, p.num, 1, night, true, still, (p.walked || 0) * TILE);
+          ctx.globalAlpha = 1;
+        } else {
+          ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x, y + 1, 5, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ff7a1a'; ctx.fillRect(x - 3, y - 13, 6, 12);
+          ctx.fillStyle = '#e8b890'; ctx.beginPath(); ctx.arc(x, y - 16, 3, 0, Math.PI * 2); ctx.fill();
+        }
         if (p.capT > 0) {   // police closing in: flashers and a progress ring
           const r = Math.sin(t * 14) > 0;
-          drawGlow(x - 9, y - 4, r ? '255,40,40' : '40,90,255', 0.7);
-          drawGlow(x + 9, y - 4, r ? '40,90,255' : '255,40,40', 0.7);
+          drawGlow(x - 10, y - 8, r ? '255,40,40' : '40,90,255', 0.7);
+          drawGlow(x + 10, y - 8, r ? '40,90,255' : '255,40,40', 0.7);
           ctx.strokeStyle = '#80e0a0'; ctx.lineWidth = 3 / z;
-          ctx.beginPath(); ctx.arc(x, y, TILE * 1.9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.capT); ctx.stroke();
+          ctx.beginPath(); ctx.arc(x, y - 6, TILE * 1.9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.capT); ctx.stroke();
         }
-        tag(x, y - TILE * 1.9, `#${p.num}`, '#ffd070', z);
+        tag(x, y - 6 - TILE * 1.9, `#${p.num}`, '#ffd070', z);
       } else {
         // Not in sight: where they were last seen, growing with time.
         const age = now() - p.seen, r = Math.min(26, 2 + age * 0.12) * TILE;
@@ -534,16 +568,6 @@ const PrisonSystem = (() => {
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         tag(x, y, `❓ #${p.num} last seen`, '#ff9a88', z);
       }
-    }
-    // Picking a search area.
-    if (_picking && _mouse) {
-      const w = Camera.screenToWorld(_mouse.x, _mouse.y);
-      let ok = false;
-      for (const p of ports()) { if (!freeDrones(p)) continue; const c = centre(p); if (Math.hypot(c.x - w.x / TILE, c.y - w.y / TILE) <= portRange(p)) { ok = true; break; } }
-      ctx.fillStyle = ok ? 'rgba(255,200,90,0.10)' : 'rgba(255,60,60,0.10)';
-      ctx.strokeStyle = ok ? 'rgba(255,200,90,0.8)' : 'rgba(255,60,60,0.8)'; ctx.lineWidth = 2 / z; ctx.setLineDash([8 / z, 5 / z]);
-      ctx.beginPath(); ctx.arc(w.x, w.y, SEARCH_RADIUS * TILE, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
-      tag(w.x, w.y - SEARCH_RADIUS * TILE - 8, ok ? 'Search here' : 'Out of drone range', ok ? '#ffd070' : '#ff7a6a', z);
     }
     ctx.restore();
   }
@@ -801,12 +825,14 @@ const PrisonSystem = (() => {
 
   // ── Tick, save, load ──────────────────────────────────────────────
   function tick(dt) {
-    if (!(dt > 0)) { syncPanel(); return; }
+    if (!(dt > 0)) return;
+    // A save loaded mid-hunt: its card again (cards aren't saved).
+    if (_sinceLoad === 0 && escapees.length) { for (const k of new Set(escapees.map(p => p.bld))) manhuntCard(k, 'quiet'); _callT = rand(DRONE_DELAY[0], DRONE_DELAY[1]); }
     _sinceLoad += dt;
     tickBuildings(dt);
     tickEscapees(dt);
+    tickDispatch(dt);
     tickSorties(dt);
-    syncPanel();
   }
   function save() {
     return {
@@ -828,23 +854,14 @@ const PrisonSystem = (() => {
   }
   function reset() {
     escapees = []; sorties = []; bld = {}; fearSpots = []; recentCatch = []; inquiryPenalty = 0; _sinceLoad = 0; _idSeq = 1;
-    cancelPick(); if (_panel) _panel.style.display = 'none';
-  }
-
-  // Track the mouse for the search-area preview.
-  if (typeof document !== 'undefined') {
-    document.addEventListener('mousemove', (ev) => {
-      if (!_picking) return;
-      const cv = document.getElementById('canvas'); if (!cv) return;
-      const r = cv.getBoundingClientRect(); _mouse = { x: ev.clientX - r.left, y: ev.clientY - r.top };
-    }, { passive: true });
-    document.addEventListener('keydown', (ev) => { if (_picking && ev.key === 'Escape') { cancelPick(); syncPanel(true); } });
+    portRest = {}; _callT = Infinity;
+    // An old save's MANHUNT panel (gone since 2026-12-24).
+    const old = typeof document !== 'undefined' && document.getElementById('prison-panel'); if (old) old.remove();
   }
 
   return {
     tick, render, renderBuilding, save, load, reset,
     approvalPenalty, fearFor, payMult, chatter, infoRows,
-    isPicking: () => _picking, pickAt, cancelPick, startPick,
     atLarge: () => escapees.length,
     escapees: () => escapees.map(p => ({ id: p.id, num: p.num, x: +p.x.toFixed(1), y: +p.y.toFixed(1), spotted: p.spotted > 0, capT: +p.capT.toFixed(2), src: p.src })),
     sorties: () => sorties.map(so => ({ cx: so.cx, cy: so.cy, drones: so.drones.map(d => d.state) })),

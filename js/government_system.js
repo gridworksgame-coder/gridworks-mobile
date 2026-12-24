@@ -458,8 +458,8 @@ const GovernmentSystem = (() => {
       noRoom: '◈ Hyperion Station is ready to break ground, but there is no clear land in or beside the National Government Zone; clear some space',
     },
     // Blackrock Penitentiary (PrisonSystem): late game, once Drone Ports are
-    // unlocked, so the search drones that hunt escapees exist by the time a
-    // breakout can happen. Waits for the zone (the Government Center) and a
+    // unlocked (a timing gate only: the manhunt is automatic and a Drone Port
+    // just helps if one happens to cover the town, 2026-12-24). Waits for the zone (the Government Center) and a
     // grid of 8 MW, enough to carry its half-megawatt without a wobble.
     [T.PRISON]: {
       reward: 90000, icon: '⛓️', color: '#ff8060', border: '#602818',

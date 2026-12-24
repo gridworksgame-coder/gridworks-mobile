@@ -1191,8 +1191,8 @@ const TutorialSystem = (() => {
           onEnter: () => { for (const e of EntityRegistry.getByType(T.JAIL)) { _jumpTo(e); break; } },
         },
         {
-          text: "Escaped inmates hide among homes and shops. While they're at large, approval falls and residents near them are afraid.\n\nPowered cameras and lit streetlamps help the police spot and catch them.",
-          more: "Escaped inmates hide among homes and shops. The MANHUNT panel at the top lists them: click a name to look.\n\nWhile they're at large, approval falls, residents near them are afraid to go out, and there are break-ins and muggings.\n\nPowered Monitoring Cameras spot an inmate who passes, and so do lit streetlamps after dark. Once spotted, the police close in, faster with a Monitoring Station MK2. The police find them on their own too, but slowly.\n\nWhen the last one is caught there's an inquiry: a fine, and 10 days' probation. Another breakout on probation and the county pulls the contract for a while.",
+          text: "If inmates do get out, the police hunt them down on their own. Your job is the power, not the chase.\n\nWhile they're at large, approval falls and residents near them are afraid. A manhunt card keeps you posted.",
+          more: "If inmates do get out, the police hunt them down on their own: you don't have to do anything but get the power back. A manhunt card says how many are at large, how many are caught and where one was last seen; click it to look.\n\nWhile they're at large, approval falls, residents near them are afraid to go out, and there are break-ins and muggings.\n\nPowered Monitoring Cameras spot an inmate who passes, and so do lit streetlamps after dark, and the police close in, faster with a Monitoring Station MK2.\n\nWhen the last one is caught there's an inquiry: a fine, and 10 days' probation. Another breakout on probation and the county pulls the contract for a while.",
           subject: [T.JAIL],
           manual: true,
         },
@@ -1214,9 +1214,9 @@ const TutorialSystem = (() => {
           onEnter: () => { for (const e of EntityRegistry.getByType(T.PRISON)) { _jumpTo(e); break; } },
         },
         {
-          text: "In a manhunt you can send search drones: press Send search drones in the MANHUNT panel, then click where to search.\n\nEach powered Drone Port sends two.",
-          more: "In a manhunt you can send search drones from your Drone Ports.\n\nPress Send search drones in the MANHUNT panel, then click the map where you want them to search. Each powered Drone Port within range sends two. They sweep the area for about a minute, slower in storms.\n\nA drone that finds an inmate holds over them until the police arrive, which takes only a few seconds. Aim for where an inmate was last seen.\n\nThis works for jail escapees too.",
-          subject: [T.DRONEPORT],
+          text: "As at the jail, the police run any manhunt themselves. Keep the prison lit and they won't have to.\n\nIf an escapee is seen inside a Drone Port's coverage, its drones join the search on their own.",
+          more: "As at the jail, the police run any manhunt themselves: your job is keeping Blackrock powered.\n\nCameras and lit streets help them spot escapees. If one is seen inside the coverage of a powered Drone Port you already have, the police call in its two drones, which sweep round the sighting and hold over an inmate they find until the police arrive. They do this on their own; there is nothing to send. This works for jail escapees too.",
+          subject: [T.PRISON],
           manual: true,
         },
       ],

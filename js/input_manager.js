@@ -4146,14 +4146,6 @@ const InputManager = (() => {
       }
       return;
     }
-    // Picking where to send search drones (PrisonSystem): this click is
-    // the search area, or a right-click calls it off.
-    if (typeof PrisonSystem !== 'undefined' && PrisonSystem.isPicking()) {
-      const { x: psx, y: psy } = canvasMousePos(e);
-      if (e.button === 2) { e.preventDefault(); PrisonSystem.cancelPick(); }
-      else if (e.button === 0) PrisonSystem.pickAt(Camera.screenToWorld(psx, psy));
-      return;
-    }
     state._poleDragOrigin = null;
     const { x: sx, y: sy } = canvasMousePos(e);
     const { col, row }     = screenToTile(sx, sy);
