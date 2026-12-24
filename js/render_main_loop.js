@@ -3125,6 +3125,9 @@ RenderSystem.render = function (t, inputState) {
         // row their feet are on (ZoneLife.drawHeldUpTo below).
         ZoneLife.holdFigures(true);
         try { ZoneLife.render(ctx, t, cStart, cEnd, rStart, rEnd); } finally { ZoneLife.holdFigures(false); }
+        // The lamps on the median of the roads between zones, over the cars
+        // that pass under their arms (render_core.js); at every zoom.
+        if (typeof drawConnectorLampsOver === 'function') drawConnectorLampsOver(ctx, cStart * TILE, rStart * TILE, cEnd * TILE, rEnd * TILE, DayNight.darkness());
         PerfMonitor.record('Zone life', performance.now() - _t0);
         // What's going on at the buildings themselves: arrivals, gardens,
         // terraces, deliveries, shift changes (zone_moments.js).

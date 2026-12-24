@@ -2557,9 +2557,10 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
       if (h1 < 0.16) add(patches, h2 < 0.5 ? SH + 3 : T/2 + 1, T/2 - SH - 4, 4 + h2*14, 10 + h3*10);
       if (h2 < 0.3) crack(x + 7, y + 7, x + T - 7, y + T - 7, 960);
       if (h3 < 0.18) stains.push([horiz ? x + 8 + h1*24 : x + (h2 < 0.5 ? 13.5 : 26.5), horiz ? y + (h2 < 0.5 ? 13.5 : 26.5) : y + 8 + h1*24, horiz]);
-      const along = horiz ? c : r;
-      // A lamp on the barrier every few tiles, an arm out over each lane
-      if (along % 5 === 2 && m0 < 12 && m1 > T - 12) hwLamps.push([cx, cy, horiz]);
+      // A lamp on the barrier every few tiles, an arm out over each lane:
+      // its light and the arms' shadow here, the lamp itself over the
+      // traffic (drawConnectorLampsOver, from ZoneLife).
+      if (_connectorLampAt(c, r)) hwLamps.push([cx, cy, horiz]);
       if (lod > 0) {
         for (const side of [0, 1]) {
           if (_nbHash(c, r, 970 + side) > 0.45) continue;
@@ -2678,14 +2679,6 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
     }
     g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.2;
     g.beginPath(); g.moveTo(lx - ax * 10 + 1.5, ly - ay * 10 + 1.5); g.lineTo(lx + ax * 10 + 1.5, ly + ay * 10 + 1.5); g.stroke();
-    g.strokeStyle = col(84, 90, 96); g.lineWidth = 1;
-    g.beginPath(); g.moveTo(lx - ax * 10, ly - ay * 10); g.lineTo(lx + ax * 10, ly + ay * 10); g.stroke();
-    g.fillStyle = col(60, 64, 68); g.beginPath(); g.arc(lx, ly, 1.9, 0, Math.PI*2); g.fill();
-    for (const d of [-1, 1]) {
-      const hx = lx + ax * d * 10, hy = ly + ay * d * 10;
-      g.fillStyle = col(96, 102, 108); g.fillRect(hx - 2.2, hy - 2.2, 4.4, 4.4);
-      g.fillStyle = dark > 0.2 ? 'rgb(255,226,170)' : col(210, 208, 196); g.fillRect(hx - 1.4, hy - 1.4, 2.8, 2.8);
-    }
   }
 
   // Manhole covers
@@ -2705,6 +2698,46 @@ function _drawConnectorRoads(g, cStart, cEnd, rStart, rEnd, shade, dark, lod) {
   }
 
   _drawLamps(g, lamps, col, dark, '255,206,140', 40, 0.5, false);
+}
+
+// Whether the connector tile at (c, r) carries a lamp on its barrier: a
+// straight with no zone mouth at either end, every fifth tile along.
+function _connectorLampAt(c, r) {
+  if (!_connectorTiles.has(c + ',' + r)) return false;
+  const { N, S, W, E, join } = _connectorNeighbours(c, r);
+  if (N + S + W + E !== 2) return false;
+  const horiz = W && E;
+  if (!horiz && !(N && S)) return false;
+  if (join & (horiz ? 12 : 3)) return false;
+  return (horiz ? c : r) % 5 === 2;
+}
+// The barrier lamps themselves, drawn over the traffic so the cars pass
+// under the arms (Pierce, 2026-12-24); their light is in the ground. The
+// spots are worked out again only when the road network is rebuilt.
+let _connLampSpots = null, _connLampFor = null;
+function drawConnectorLampsOver(g, vx0, vy0, vx1, vy1, dark) {
+  if (typeof _connectorTiles === 'undefined' || !_connectorTiles.size) return;
+  if (_connLampFor !== _connectorTiles) {
+    _connLampFor = _connectorTiles; _connLampSpots = [];
+    for (const k of _connectorTiles.keys()) {
+      const i = k.indexOf(','), c = +k.slice(0, i), r = +k.slice(i + 1);
+      if (_connectorLampAt(c, r)) _connLampSpots.push([(c + 0.5) * TILE, (r + 0.5) * TILE, !!_connectorNeighbours(c, r).W]);
+    }
+  }
+  const sh = 1 - dark * 0.24, lit = dark > 0.2;
+  const col = (R, G, B) => `rgb(${Math.round(R*sh)},${Math.round(G*sh)},${Math.round(B*sh)})`;
+  for (const [lx, ly, horiz] of _connLampSpots) {
+    if (lx < vx0 - TILE || lx > vx1 + TILE || ly < vy0 - TILE || ly > vy1 + TILE) continue;
+    const ax = horiz ? 0 : 1, ay = horiz ? 1 : 0;
+    g.strokeStyle = col(84, 90, 96); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(lx - ax * 10, ly - ay * 10); g.lineTo(lx + ax * 10, ly + ay * 10); g.stroke();
+    g.fillStyle = col(60, 64, 68); g.beginPath(); g.arc(lx, ly, 1.9, 0, Math.PI*2); g.fill();
+    for (const d of [-1, 1]) {
+      const hx = lx + ax * d * 10, hy = ly + ay * d * 10;
+      g.fillStyle = col(96, 102, 108); g.fillRect(hx - 2.2, hy - 2.2, 4.4, 4.4);
+      g.fillStyle = lit ? 'rgb(255,226,170)' : col(210, 208, 196); g.fillRect(hx - 1.4, hy - 1.4, 2.8, 2.8);
+    }
+  }
 }
 
 // Where a connector road reaches a zone, so the two meet instead of the road
