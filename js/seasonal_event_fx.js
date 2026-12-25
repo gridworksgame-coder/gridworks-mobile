@@ -157,7 +157,7 @@ const SeasonalEventFx = (() => {
       const own = DAY_FX[fx.ev.id];
       if (own) { ctx.globalAlpha = 1; own(ctx, t, view(c0, c1, r0, r1)); wiresBackOver(ctx, t); }
     }
-    if (tree) { ctx.globalAlpha = 1; drawTownTree(ctx, t); holidayDay(ctx, t, c0, c1, r0, r1, !!fx && fx.id === 'lights'); }   // up for the season, not just the night
+    if (tree) { ctx.globalAlpha = 1; drawTownTree(ctx, t, c0, c1, r0, r1); holidayDay(ctx, t, c0, c1, r0, r1, !!fx && fx.id === 'lights'); }   // up for the season, not just the night
     if (lead) { ctx.globalAlpha = 1; refreshHomes(); DAY_FX.spookynight(ctx, t, view(c0, c1, r0, r1), homes, lead); }
     ctx.restore();
   }
@@ -207,7 +207,12 @@ const SeasonalEventFx = (() => {
       const y  = (e.row + (roof ? Math.max(0, Math.min(fh * 0.8, roof.top)) : 0)) * TILE + TILE * 0.12;
       const sag = TILE * 0.16 * Math.sqrt(e.width || 1);
       const h = hash(e);
-      if (fir) { evergreen(ctx, x0, y, x1, y, sag * 0.7, h); continue; }
+      if (fir) {   // still: drawn once into a stamp, like holidayDay's
+        if (_lsOn && typeof DrawStamp !== 'undefined') DrawStamp.drawOn(ctx, e, 'fir', (x1 - x0).toFixed(2) + ',' + sag.toFixed(2) + ',' + h,
+          x0 - TILE * 0.25, y - TILE * 0.25, x1 + TILE * 0.25, y + sag * 0.7 + TILE * 0.3, g => evergreen(g, x0, y, x1, y, sag * 0.7, h));
+        else evergreen(ctx, x0, y, x1, y, sag * 0.7, h);
+        continue;
+      }
       // The string
       ctx.strokeStyle = 'rgba(40,36,30,0.7)'; ctx.lineWidth = Math.max(0.6, TILE * 0.018);
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.quadraticCurveTo((x0 + x1) / 2, y + sag * 2, x1, y); ctx.stroke();
@@ -623,12 +628,31 @@ const SeasonalEventFx = (() => {
     }
   }
 
-  let _lspr = null;
+  // All the glows side by side on one sheet, a 32 px glow to a cell with
+  // 2 px of clear round it. A winter night draws thousands of them, and every
+  // switch from one picture to another cost the graphics process about twice
+  // what a copy off the same picture does (perf/pan/winter_cost.mjs; Pierce
+  // City at zoom 1: 4,430 glows, 2,331 switches a frame). Same picture.
+  let _lspr = null, _lsheet = null, _lsOn = true;   // _lsOn: cuts(false) draws each glow from its own canvas (checks)
+  const LCELL = 36;
+  function lsheet() {
+    if (_lsheet) return _lsheet;
+    if (!_lspr) _lspr = LC.map(glow);
+    const c = document.createElement('canvas');
+    c.width = LCELL * LC.length; c.height = LCELL;
+    const g = c.getContext('2d');
+    _lspr.forEach((s, i) => g.drawImage(s, i * LCELL + 2, 2));
+    return (_lsheet = c);
+  }
+  // What ctx.drawImage(glow(LC[ci]), x, y, w, h) drew.
+  const lglow = (ctx, ci, x, y, w, h) => _lsOn ? ctx.drawImage(_lsheet, ci * LCELL + 2, 2, 32, 32, x, y, w, h) : ctx.drawImage(_lspr[ci], x, y, w, h);
   function bulbs(ctx, b, x, y, t, k) {
+    const S = _lsheet;
+    if (!_lsOn) { for (let i = 0; i < b.length; i += STRIDE) { const r = b[i + 2] * TILE; ctx.globalAlpha = Math.min(1, lit(b[i + 4], b[i + 5], t) * k); lglow(ctx, b[i + 3], x + b[i] * TILE - r, y + b[i + 1] * TILE - r, r * 2, r * 2); } return; }
     for (let i = 0; i < b.length; i += STRIDE) {
       const r = b[i + 2] * TILE;
       ctx.globalAlpha = Math.min(1, lit(b[i + 4], b[i + 5], t) * k);
-      ctx.drawImage(_lspr[b[i + 3]], x + b[i] * TILE - r, y + b[i + 1] * TILE - r, r * 2, r * 2);
+      ctx.drawImage(S, b[i + 3] * LCELL + 2, 2, 32, 32, x + b[i] * TILE - r, y + b[i + 1] * TILE - r, r * 2, r * 2);
     }
   }
 
@@ -717,10 +741,29 @@ const SeasonalEventFx = (() => {
     }
   }
 
-  function drawTownTree(ctx, t) {
+  // All of it but the carol singers stands still, so that part is drawn
+  // once into a stamp (DrawStamp, render_core.js) and laid down whole after
+  // that: ~400 canvas calls a frame before, wherever the camera was.
+  const _treeOwner = {};
+  function drawTownTree(ctx, t, c0, c1, r0, r1) {
     const p = townTree();
     if (!p) return;
+    // Its box: 2.4 tiles either side, 5.7 up (the star) and 0.75 down (the singers).
+    if (p.x + TILE * 2.4 < c0 * TILE || p.x - TILE * 2.4 > (c1 + 1) * TILE || p.y + TILE * 0.75 < r0 * TILE || p.y - TILE * 5.7 > (r1 + 1) * TILE) return;
     const u = TILE, X = v => p.x + v * u, Y = v => p.y + v * u, fine = Camera.zoom > 0.9;
+    if (_lsOn && typeof DrawStamp !== 'undefined') DrawStamp.drawOn(ctx, _treeOwner, 'tree', p.x + ',' + p.y + (fine ? 'f' : ''), X(-2.4), Y(-5.7), X(2.4), Y(0.6), g => treeStill(g, p, fine));
+    else treeStill(ctx, p, fine);
+    // Carol singers, song sheets up, swaying in time.
+    const SCARF = ['#d02838', '#2a9058', '#f0c040', '#3a78d8'];
+    for (let i = 0; i < 7; i++) {
+      const s = u * 0.24, x = X(-0.9 + i * 0.3), y = Y(0.62 + (i % 2) * 0.09), sw = Math.sin(t * 1.6 + i * 0.5) * s * 0.08;
+      person(ctx, x + sw, y, s, SHIRTS[(i * 3 + 1) % SHIRTS.length]);
+      ctx.fillStyle = SCARF[i % SCARF.length]; ctx.fillRect(x + sw - s * 0.3, y - s * 0.78, s * 0.6, s * 0.13);
+      ctx.fillStyle = '#f8f4e8'; ctx.fillRect(x + sw - s * 0.2, y - s * 0.55, s * 0.4, s * 0.26);
+    }
+  }
+  function treeStill(ctx, p, fine) {
+    const u = TILE, X = v => p.x + v * u, Y = v => p.y + v * u;
     // The ground: a long shadow, then the skirt.
     ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(X(0.25), Y(0.02), u * 1.75, u * 0.42, 0, 0, 6.283); ctx.fill();
     treeRope(ctx, p, false);
@@ -798,14 +841,6 @@ const SeasonalEventFx = (() => {
       if (fine) { ctx.beginPath(); ctx.arc(X(gx - w * 0.1), Y(gy - h - 0.02), u * 0.035, 0, 6.283); ctx.arc(X(gx + w * 0.1), Y(gy - h - 0.02), u * 0.035, 0, 6.283); ctx.fill(); }
     }
     treeRope(ctx, p, true);
-    // Carol singers, song sheets up, swaying in time.
-    const SCARF = ['#d02838', '#2a9058', '#f0c040', '#3a78d8'];
-    for (let i = 0; i < 7; i++) {
-      const s = u * 0.24, x = X(-0.9 + i * 0.3), y = Y(0.62 + (i % 2) * 0.09), sw = Math.sin(t * 1.6 + i * 0.5) * s * 0.08;
-      person(ctx, x + sw, y, s, SHIRTS[(i * 3 + 1) % SHIRTS.length]);
-      ctx.fillStyle = SCARF[i % SCARF.length]; ctx.fillRect(x + sw - s * 0.3, y - s * 0.78, s * 0.6, s * 0.13);
-      ctx.fillStyle = '#f8f4e8'; ctx.fillRect(x + sw - s * 0.2, y - s * 0.55, s * 0.4, s * 0.26);
-    }
   }
 
   // Whether a building's outline is still being worked out (BuildingSnow.roof).
@@ -826,7 +861,7 @@ const SeasonalEventFx = (() => {
     // in the middle of the building: Pierce, 2026-12-24, get rid of them.)
     const nz = Math.max(0, Math.min(1, (Camera.zoom - 0.62) / 0.16)), nearT = nz * nz * (3 - 2 * nz);
     const near = nearT > 0;
-    if (!_lspr) _lspr = LC.map(glow);
+    lsheet();
     let budget = BULB_BUDGET;
     for (const e of decorated) {
       if (!e.powered || !onScreen(e, c0, c1, r0, r1, 2)) continue;
@@ -858,7 +893,7 @@ const SeasonalEventFx = (() => {
         for (let i = 1; i < n; i++) {
           const u = i / n;
           ctx.globalAlpha = (0.55 + 0.45 * Math.sin(t * 2.4 + i * 1.9 + g.ph)) * k * nearT;
-          ctx.drawImage(_lspr[g.warm ? WARM : MULTI[(i + g.ph) % MULTI.length]], ax + (bx - ax) * u - r, ay + (by - ay) * u + sag * 4 * u * (1 - u) - r, r * 2, r * 2);
+          lglow(ctx, g.warm ? WARM : MULTI[(i + g.ph) % MULTI.length], ax + (bx - ax) * u - r, ay + (by - ay) * u + sag * 4 * u * (1 - u) - r, r * 2, r * 2);
         }
       }
     }
@@ -868,19 +903,19 @@ const SeasonalEventFx = (() => {
     if (p && Camera.zoom >= 0.4 && p.x > (c0 - 4) * TILE && p.x < (c1 + 4) * TILE && p.y > (r0 - 2) * TILE && p.y < (r1 + 8) * TILE) {
       const r = TILE * 3.6, sy = p.y + STAR_Y * TILE, pulse = 0.82 + 0.18 * Math.sin(t * 2.2);
       ctx.globalAlpha = 0.3 * k;
-      ctx.drawImage(_lspr[WARM], p.x - r, p.y - TILE * 2.4 - r, r * 2, r * 2);
+      lglow(ctx, WARM, p.x - r, p.y - TILE * 2.4 - r, r * 2, r * 2);
       for (let i = 0; i < 4; i++) {
         ctx.globalAlpha = (0.2 + 0.1 * Math.sin(t * 1.1 + i * 1.6)) * k;
-        ctx.drawImage(_lspr[MULTI[i]], p.x + (i - 1.5) * TILE * 0.8 - TILE * 1.1, p.y - TILE * 0.5, TILE * 2.2, TILE * 1.1);
+        lglow(ctx, MULTI[i], p.x + (i - 1.5) * TILE * 0.8 - TILE * 1.1, p.y - TILE * 0.5, TILE * 2.2, TILE * 1.1);
       }
       bulbs(ctx, treeLights(), p.x, p.y, t, Math.min(1, k * 1.15));
       const L = TILE * 1.7 * pulse, th = TILE * 0.1;
       ctx.globalAlpha = Math.min(1, 0.85 * k);
-      ctx.drawImage(_lspr[GOLD], p.x - L, sy - th, L * 2, th * 2);
-      ctx.drawImage(_lspr[GOLD], p.x - th, sy - L * 0.8, th * 2, L * 1.6);
+      lglow(ctx, GOLD, p.x - L, sy - th, L * 2, th * 2);
+      lglow(ctx, GOLD, p.x - th, sy - L * 0.8, th * 2, L * 1.6);
       ctx.globalAlpha = Math.min(1, 0.7 * k);
-      ctx.drawImage(_lspr[GOLD], p.x - TILE * 0.7 * pulse, sy - TILE * 0.7 * pulse, TILE * 1.4 * pulse, TILE * 1.4 * pulse);
-      ctx.drawImage(_lspr[WHT], p.x - TILE * 0.3, sy - TILE * 0.3, TILE * 0.6, TILE * 0.6);
+      lglow(ctx, GOLD, p.x - TILE * 0.7 * pulse, sy - TILE * 0.7 * pulse, TILE * 1.4 * pulse, TILE * 1.4 * pulse);
+      lglow(ctx, WHT, p.x - TILE * 0.3, sy - TILE * 0.3, TILE * 0.6, TILE * 0.6);
     }
     ctx.globalAlpha = 1;
   }
@@ -1442,11 +1477,19 @@ const SeasonalEventFx = (() => {
   }
   // Day pass: the decorated homes, the share of the town that has its
   // decorations up so far (the same share and order as the lights).
+  // A home's dressing never moves, so it is drawn once into a stamp
+  // (DrawStamp, render_core.js) and laid down whole after that: it was
+  // 60-odd fills a home for up to 140 homes, ~9,000 canvas calls a frame at
+  // zoom 1 in Pierce City. The stamp's key is its layout's serial number: a
+  // new layout is made when the building moves or its outline comes in.
+  let _layN = 0;
+  const laySn = L => L.sn || (L.sn = ++_layN);
   function holidayDay(ctx, t, c0, c1, r0, r1, festival) {
     if (Camera.zoom < 0.6) return;
     refreshDeco();
     const day = Seasons.dayOfSeasonStd();
     const share = festival ? 1 : Math.max(0.35, Math.min(0.85, 0.35 + (day - DECO_FROM) * 0.125));
+    const stamps = _lsOn && typeof DrawStamp !== 'undefined';
     let n = 0;
     for (const e of decorated) {
       if (!HOMES(e) || !onScreen(e, c0, c1, r0, r1, 1) || _roofPending(e)) continue;
@@ -1454,20 +1497,32 @@ const SeasonalEventFx = (() => {
       if (L.keen > share || !roof || !roof.prof || roof.prof.length < 6) continue;
       const h = hash(e), x = e.col * TILE, y = e.row * TILE, P = roof.prof;
       const lft = roof.left + 0.04, rgt = roof.right - 0.04, B = roof.bottom - 0.03, cx = (lft + rgt) / 2;
-      const mids = P.slice(4, -4).map(p => p[2]).sort((p, q) => p - q), eMid = mids.length ? mids[mids.length >> 1] : P[P.length >> 1][2];
-      // Evergreen swags across the front where the wall meets the roof (the
-      // lowest eave, kept above the door), on
-      // about half the houses (along the roof's own edge they ran up and
-      // over a gable).
-      if (rnd(h, 141) < 0.5) {
-        const doorY = B - Math.min(0.45, (B - eMid) * 0.55), wallTop = Math.max(Math.min(...P.map(p => p[1])) + 0.3, Math.min(doorY - 0.14, Math.max(...P.map(p => p[2])))), yL = y + wallTop * TILE, yR = yL, n = Math.max(2, Math.round((rgt - lft) / 0.45));
-        for (let i = 0; i < n; i++) {
-          const u0 = i / n, u1 = (i + 1) / n;
-          evergreen(ctx, x + (lft + (rgt - lft) * u0) * TILE, yL + (yR - yL) * u0, x + (lft + (rgt - lft) * u1) * TILE, yL + (yR - yL) * u1, TILE * 0.07, h + i, true);
-        }
+      const swag = rnd(h, 141) < 0.5, door = rnd(h, 142) < 0.8;
+      if (swag || door) {
+        const mids = P.slice(4, -4).map(p => p[2]).sort((p, q) => p - q), eMid = mids.length ? mids[mids.length >> 1] : P[P.length >> 1][2];
+        const doorY = B - Math.min(0.45, (B - eMid) * 0.55);
+        const wallTop = swag ? Math.max(Math.min(...P.map(p => p[1])) + 0.3, Math.min(doorY - 0.14, Math.max(...P.map(p => p[2])))) : doorY;
+        const dress = g => {
+          // Evergreen swags across the front where the wall meets the roof (the
+          // lowest eave, kept above the door), on
+          // about half the houses (along the roof's own edge they ran up and
+          // over a gable).
+          if (swag) {
+            const yL = y + wallTop * TILE, yR = yL, n = Math.max(2, Math.round((rgt - lft) / 0.45));
+            for (let i = 0; i < n; i++) {
+              const u0 = i / n, u1 = (i + 1) / n;
+              evergreen(g, x + (lft + (rgt - lft) * u0) * TILE, yL + (yR - yL) * u0, x + (lft + (rgt - lft) * u1) * TILE, yL + (yR - yL) * u1, TILE * 0.07, h + i, true);
+            }
+          }
+          // A wreath on the door.
+          if (door) wreath(g, x + cx * TILE, y + doorY * TILE, TILE * 0.075, h);
+        };
+        // The box round it: the garland and its bows reach ~0.16 tile below
+        // the eave line and 0.07 past its ends, the wreath ~0.13 round the door.
+        const top = Math.min(wallTop, doorY) - 0.25, bot = Math.max(swag ? wallTop : -1e9, door ? doorY : -1e9) + 0.3;
+        if (stamps) DrawStamp.drawOn(ctx, e, 'holiday', 'h' + laySn(L), x + (lft - 0.25) * TILE, y + top * TILE, x + (rgt + 0.25) * TILE, y + bot * TILE, dress);
+        else dress(ctx);
       }
-      // A wreath on the door.
-      if (rnd(h, 142) < 0.8) wreath(ctx, x + cx * TILE, y + (B - Math.min(0.45, (B - eMid) * 0.55)) * TILE, TILE * 0.075, h);
       if (++n >= 140) break;
     }
   }
@@ -2384,5 +2439,8 @@ const SeasonalEventFx = (() => {
     },
   });
 
-  return { renderDay, renderNight, stood };
+  return { renderDay, renderNight, stood,
+           // Checks: draw as before the 2026-12-25 cuts (false): each light's glow
+           // from its own canvas, the holiday dressing and the town tree live.
+           cuts(v) { _lsOn = !!v; } };
 })();

@@ -4004,8 +4004,9 @@ const Wildlife = (() => {
   // Distance between prints, per walker (world px).
   const STRIDE = { rabbit: 13, hare: 15, squirrel: 9, fox: 7, deer: 9, stag: 9, fawn: 7, turkey: 6 };
   let _clock = 0;
+  let _markN = 0;                  // marks' ids, in the order laid (the blocks below)
   function _mark(kind, x, y, ang, foot) {
-    marks.push({ kind, x, y, ang, foot, born: _clock });
+    marks.push({ kind, x, y, ang, foot, born: _clock, id: ++_markN });
     if (marks.length > MAX_MARKS) marks.splice(0, marks.length - MAX_MARKS);
   }
   const PRINT = 'rgba(64,88,124,';
@@ -4049,6 +4050,206 @@ const Wildlife = (() => {
         break;
     }
     ctx.restore();
+  }
+
+  // ── Prints off a sheet (2026-12-25, performance) ──
+  // The town's people walk its streets, so their prints and tyre lines
+  // (print(), from zone_life.js) only ever point four ways. One by one a
+  // print was a dozen canvas calls (save, turn, two ellipses, restore), for
+  // up to MAX_MARKS a frame, and the graphics process replays every call: a
+  // copy off one picture costs it about a fifth of that
+  // (perf/pan/winter_cost.mjs). So each of their shapes (a shoe for each
+  // heading and foot, a tyre dash along and across) is drawn once onto a
+  // sheet, by _drawMark itself, at the screen's own scale and at every eighth
+  // of a pixel it can land on (as DrawStamp does, render_core.js), and a print
+  // is one copy off the sheet, pixel for pixel, at its own alpha: the same
+  // picture to an eighth of a pixel. A sheet is made for a zoom once the zoom
+  // has held for a frame (the last four are kept); while it changes, and for
+  // the animals' prints, which point any way, marks are drawn one by one
+  // (and then kept a block at a time: _drawBlocks below).
+  const PrintSheet = (() => {
+    const Q = 8, PAD = 2, A1 = 1 / 0.32;            // A1: what _drawMark takes for ink at full alpha
+    const HEAD = [0, Math.PI, Math.PI / 2, -Math.PI / 2];
+    const SH = [];                                  // [kind, heading, foot]
+    for (let h = 0; h < 4; h++) for (let f = 0; f < 2; f++) SH.push(['person', HEAD[h], f]);
+    SH.push(['bike', 0, 0], ['bike', Math.PI / 2, 0]);   // a dash is the same both ways along
+    // Each shape's box about its mark (world px): the drawing's own, turned
+    // (a shoe's sole and heel sit 0.33-1.17 px to that foot's side).
+    const BOX = SH.map(([kind, ang, f]) => {
+      const [x0, x1, y0, y1] = kind === 'bike' ? [-2.2, 2.2, -0.22, 0.22] : [-1.15, 1.1, f ? 0.33 : -1.17, f ? 1.17 : -0.33];
+      const c = Math.round(Math.cos(ang)), n = Math.round(Math.sin(ang));
+      const xs = [x0, x1].flatMap(x => [y0, y1].map(y => c * x - n * y)), ys = [x0, x1].flatMap(x => [y0, y1].map(y => n * x + c * y));
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    });
+    const sheets = new Map();                       // device px per world px -> { cv, cw, ch, top, used }
+    let lastS = 0, on = true;
+    function make(S) {
+      const cw = BOX.map(b => Math.ceil(S * (b[2] - b[0])) + 1 + PAD * 2), ch = BOX.map(b => Math.ceil(S * (b[3] - b[1])) + 1 + PAD * 2);
+      const W = Math.max(...cw) * Q * Q, top = [];
+      let H = 0;
+      for (const h of ch) { top.push(H); H += h; }
+      if (W > 4096 || H > 4096) return null;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d');
+      SH.forEach(([kind, ang, foot], k) => {
+        for (let q = 0; q < Q * Q; q++) {               // cell q: the box's corner at (q % Q, q / Q) eighths of a pixel
+          g.setTransform(S, 0, 0, S, q * cw[k] + PAD + (q % Q) / Q - S * BOX[k][0], top[k] + PAD + ((q / Q) | 0) / Q - S * BOX[k][1]);
+          _drawMark(g, { kind, x: 0, y: 0, ang, foot }, A1);
+        }
+      });
+      return { cv, cw, ch, top, used: 0 };
+    }
+    // The sheet for this frame's transform `m`, or null (draw them one by one).
+    function sheet(m, now) {
+      if (!on || m.b !== 0 || m.c !== 0 || !(m.a > 0) || m.a !== m.d) return null;
+      const S = m.a, held = S === lastS;
+      lastS = S;
+      let sh = sheets.get(S);
+      if (!sh) {
+        if (!held || typeof document === 'undefined') return null;
+        if (!(sh = make(S))) return null;
+        sh.used = now;
+        sheets.set(S, sh);
+        if (sheets.size > 4) {                      // the least recently used other than this one goes
+          let old = null;
+          for (const e of sheets) if (e[0] !== S && (!old || e[1].used < old[1].used)) old = e;
+          sheets.delete(old[0]); old[1].cv.width = old[1].cv.height = 0;
+        }
+      }
+      sh.used = now;
+      return sh;
+    }
+    // Which shape a mark is, or -1 (one to draw as it is).
+    function shape(mk) {
+      if (mk.kind === 'person') { const h = HEAD.indexOf(mk.ang); return h < 0 ? -1 : h * 2 + (mk.foot ? 1 : 0); }
+      if (mk.kind === 'bike') return mk.ang === 0 || mk.ang === Math.PI ? 8 : mk.ang === Math.PI / 2 || mk.ang === -Math.PI / 2 ? 9 : -1;
+      return -1;
+    }
+    return { sheet, shape, BOX, Q, PAD, set(v) { on = !!v; } };
+  })();
+
+  // The marks list[0..n), at alphas al[], on g as it stands (world space):
+  // people's off the sheet `sh` (PrintSheet) on device pixels, the rest one
+  // by one.
+  function _drawMarks(g, list, al, n, sh) {
+    const M = g.getTransform(), a0 = g.globalAlpha, S = M.a, Q = PrintSheet.Q, PAD = PrintSheet.PAD;
+    let dev = false, ga = a0;
+    for (let i = 0; i < n; i++) {
+      const mk = list[i], a = al[i], k = sh ? PrintSheet.shape(mk) : -1;
+      if (k < 0) {
+        if (dev) { g.setTransform(M); dev = false; }
+        if (ga !== a0) g.globalAlpha = ga = a0;
+        _drawMark(g, mk, a);
+        continue;
+      }
+      if (!dev) { g.setTransform(1, 0, 0, 1, 0, 0); dev = true; }
+      const b = PrintSheet.BOX[k], X0 = S * (mk.x + b[0]) + M.e, Y0 = S * (mk.y + b[1]) + M.f;
+      let ix = Math.floor(X0), iy = Math.floor(Y0), qx = Math.round((X0 - ix) * Q), qy = Math.round((Y0 - iy) * Q);
+      if (qx === Q) { qx = 0; ix++; }
+      if (qy === Q) { qy = 0; iy++; }
+      const a2 = a0 * Math.round(320 * a) / 1000;      // _drawMark's ink alpha, (0.32 * a).toFixed(3)
+      if (a2 !== ga) g.globalAlpha = ga = a2;
+      const w = sh.cw[k], h = sh.ch[k];
+      g.drawImage(sh.cv, (qy * Q + qx) * w, sh.top[k], w, h, ix - PAD, iy - PAD, w, h);
+    }
+    if (dev) g.setTransform(M);
+    if (ga !== a0) g.globalAlpha = a0;
+  }
+
+  // ── Marks by block (2026-12-25, performance) ──
+  // Zoomed out, the whole town's marks are on screen, up to MAX_MARKS a
+  // frame (431 of them animals', a dozen canvas calls each), though only a
+  // few come and go each frame (over Pierce City ~60 laid a second, and as
+  // many dropped at the cap). So they are drawn a block of the world at a
+  // time (PCH a side), and a block whose marks and alphas have stayed the
+  // same for a frame is kept as a picture on device pixels (as DrawStamp
+  // does, render_core.js: the same scale, the same eighth of a pixel) and
+  // laid with one copy. The busy blocks in the middle of town gain and lose a
+  // mark nearly every frame, so a picture is made again every REBAKE_MS at
+  // most (or once NEW_MAX marks have come): the marks laid since go over it
+  // one by one, as they would have, and a mark dropped at the cap goes from
+  // it up to REBAKE_MS late. A block with a mark fading out (the last third
+  // of its life) or only a mark or two, and every block bigger on screen
+  // than BLOCK_MAX px (zoomed in, where few marks show), is drawn mark by
+  // mark as before. A block's marks lie over each other in its picture as
+  // they do on the ground; across blocks it is the same ink at different
+  // alphas, so the order changes nothing.
+  // (perf/pan/winter_diff.sh compares it with Wildlife.printBlocks(false).)
+  const PCH = TILE * 8, PM = 6, BLOCK_MAX = 520, BQ = 8, BPAD = 2;   // PM: how far a mark reaches past its spot (world px)
+  const REBAKE_MS = 500, NEW_MAX = 24;
+  const _blocks = new Map(), _touched = [], _fl = [], _fa = [];
+  let _blockFr = 0, _blocksOn = true;
+  const BN = { small: 0, fading: 0, off: 0, first: 0, made: 0, hit: 0, over: 0, marks: 0 };   // blocks drawn each way, for checks
+  function _drawBlocks(ctx, view, fade, snowA, sh) {
+    const fr = ++_blockFr, now = performance.now();
+    _touched.length = 0;
+    const vx0 = view.x - PM, vy0 = view.y - PM, vx1 = view.x + view.w + PM, vy1 = view.y + view.h + PM;
+    for (const mk of marks) {
+      const bx = Math.floor(mk.x / PCH), by = Math.floor(mk.y / PCH);
+      if ((bx + 1) * PCH < vx0 || bx * PCH > vx1 || (by + 1) * PCH < vy0 || by * PCH > vy1) continue;
+      const age = (_clock - mk.born) / MARK_LIFE[mk.kind === 'cache' ? 'cache' : 'print'];
+      const al = fade * Math.min(1, (1 - age) * 3) * (mk.kind === 'cache' ? 1 : snowA);
+      if (!(al > 0.01)) continue;
+      const key = bx * 65536 + by;
+      let b = _blocks.get(key);
+      if (!b) _blocks.set(key, b = { bx, by, list: [], al: [], n: 0, lo: 0, hi: 0, fading: false, fr: 0, used: 0, st: null, pend: '' });
+      if (b.fr !== fr) { b.fr = fr; b.n = 0; b.lo = Infinity; b.hi = -Infinity; b.fading = false; _touched.push(b); }
+      b.list[b.n] = mk; b.al[b.n] = al; b.n++;
+      if (mk.id < b.lo) b.lo = mk.id;
+      if (mk.id > b.hi) b.hi = mk.id;
+      if (age > 2 / 3) b.fading = true;
+    }
+    const m = ctx.getTransform(), S = m.a;
+    const can = _blocksOn && typeof document !== 'undefined' && ctx.globalAlpha === 1 && ctx.globalCompositeOperation === 'source-over' &&
+      m.b === 0 && m.c === 0 && S > 0 && S === m.d && S * PCH <= BLOCK_MAX;
+    for (const b of _touched) {
+      b.used = now;
+      // (ids only ever grow, so the first, the last and how many name what is in it)
+      if (!can || b.n < 3 || b.fading) { BN[!can ? 'off' : b.fading ? 'fading' : 'small']++; BN.marks += b.n; _drawMarks(ctx, b.list, b.al, b.n, sh); continue; }
+      const x0 = b.bx * PCH - PM, y0 = b.by * PCH - PM, dx = S * x0 + m.e, dy = S * y0 + m.f;
+      let ix = Math.floor(dx), iy = Math.floor(dy), qx = Math.round((dx - ix) * BQ), qy = Math.round((dy - iy) * BQ);
+      if (qx === BQ) { qx = 0; ix++; }
+      if (qy === BQ) { qy = 0; iy++; }
+      // How it is drawn (the zoom, the eighth of a pixel it lands on, the
+      // alphas its marks share): another, and the picture is made anew.
+      const how = fade + ',' + snowA + ',' + S + ',' + qx + ',' + qy + (sh ? '' : ',-') + (ctx.imageSmoothingEnabled ? '' : ',x');
+      let st = b.st, bake = false;
+      if (!st || st.how !== how) {
+        if (b.pend !== how) { b.pend = how; BN.first++; BN.marks += b.n; _drawMarks(ctx, b.list, b.al, b.n, sh); continue; }   // made once it has held for a frame
+        bake = true;
+      } else if (b.lo !== st.lo || b.hi !== st.hi || b.n !== st.n) {   // marks came or went since
+        let fresh = 0;
+        for (let i = 0; i < b.n; i++) if (b.list[i].id > st.hi) fresh++;
+        bake = now - st.at >= REBAKE_MS || fresh > NEW_MAX;
+      }
+      if (bake) {
+        BN.made++; BN.marks += b.n;
+        const side = Math.ceil(S * (PCH + PM * 2)) + 1 + BPAD * 2;
+        if (!st) st = b.st = { cv: document.createElement('canvas'), g: null, how: '', lo: 0, hi: 0, n: 0, at: 0 };
+        if (st.cv.width !== side || st.cv.height !== side) { st.cv.width = side; st.cv.height = side; }
+        const g = st.g || (st.g = st.cv.getContext('2d'));
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+        g.clearRect(0, 0, side, side);
+        g.imageSmoothingEnabled = ctx.imageSmoothingEnabled; g.imageSmoothingQuality = ctx.imageSmoothingQuality;
+        // world (x0, y0) lands at (BPAD + qx / BQ, BPAD + qy / BQ) in it
+        g.setTransform(S, 0, 0, S, BPAD + qx / BQ - S * x0, BPAD + qy / BQ - S * y0);
+        _drawMarks(g, b.list, b.al, b.n, sh);
+        st.how = how; st.lo = b.lo; st.hi = b.hi; st.n = b.n; st.at = now;
+      }
+      BN.hit++;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(st.cv, ix - BPAD, iy - BPAD);
+      ctx.setTransform(m);
+      if (b.hi > st.hi) {                               // laid since it was made: over it
+        let k = 0;
+        for (let i = 0; i < b.n; i++) if (b.list[i].id > st.hi) { _fl[k] = b.list[i]; _fa[k] = b.al[i]; k++; }
+        BN.over += k; BN.marks += k;
+        _drawMarks(ctx, _fl, _fa, k, sh);
+      }
+    }
+    // Blocks long out of sight give their pictures back.
+    if (fr % 120 === 0) for (const [k, b] of _blocks) if (now - b.used > 10000) { if (b.st) b.st.cv.width = b.st.cv.height = 0; _blocks.delete(k); }
   }
 
   const _rand = (a, b) => a + Math.random() * (b - a);
@@ -4193,6 +4394,11 @@ const Wildlife = (() => {
     sprite: (kind, f = 0) => KIND[kind] ? _sprites(kind).frames[f % KIND[kind].frames] : null,
     // Debug: footprints and dug spots on the ground now, per kind.
     marks: () => marks.reduce((o, m) => (o[m.kind] = (o[m.kind] || 0) + 1, o), {}),
+    // Checks: people's prints one by one (false), as before PrintSheet; every
+    // block drawn mark by mark (false), as before _drawBlocks.
+    printSheet(v) { PrintSheet.set(v); },
+    printBlocks(v) { _blocksOn = !!v; for (const b of _blocks.values()) if (b.st) b.st.how = ''; },   // (pictures made afresh)
+    blockStats() { const o = { ...BN, blocks: _blocks.size }; for (const k in BN) BN[k] = 0; return o; },
 
     // World-space, camera transform applied; `t` is the render clock in seconds.
     render(ctx, t) {
@@ -4240,13 +4446,9 @@ const Wildlife = (() => {
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       const snowA = Math.max(0, Math.min(1, (snow - 0.25) / 0.25));
-      for (const mk of marks) {
-        if (mk.x < view.x - 20 || mk.x > view.x + view.w + 20 || mk.y < view.y - 20 || mk.y > view.y + view.h + 20) continue;
-        const life = MARK_LIFE[mk.kind === 'cache' ? 'cache' : 'print'];
-        const age = (_clock - mk.born) / life;
-        const al = fade * Math.min(1, (1 - age) * 3) * (mk.kind === 'cache' ? 1 : snowA);
-        if (al > 0.01) _drawMark(ctx, mk, al);
-      }
+      // People's prints come off the sheet (PrintSheet), on device pixels, a
+      // block of the world at a time (_drawBlocks).
+      if (marks.length) _drawBlocks(ctx, view, fade, snowA, PrintSheet.sheet(ctx.getTransform(), performance.now()));
       // A wake behind a swimmer, on water only. Its arms reach well behind
       // and out to the sides, so one wading along the bank (a heron, say)
       // laid its V across the grass. Swimmers with land in reach have their
