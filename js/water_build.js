@@ -23,10 +23,12 @@
      water and is kept as the pole's _underWater; removing it puts the
      tile back.
 
-   • Power Towers. The same for a tower's 2×2 footprint: concrete
-     footings, no Bridge needed, the water stays water. Like a bridge,
-     the tower claims the grid tiles and their water waits in
-     _waterTiles (_waterFooting set), handed back on every removal path.
+   • Power Towers and HV Pylons. The same for a tower's 2×2 or a
+     pylon's 3×3 footprint: concrete footings, no Bridge needed, the
+     water stays water. Like a bridge, the support claims the grid tiles
+     and their water waits in _waterTiles (_waterFooting set), handed
+     back on every removal path. A click on the water places one, as a
+     drag from the bank does (input_manager.js mousedown).
 
    None may touch a dam reservoir: those are sized to their dams.
    ═══════════════════════════════════════════════════════════════════ */
@@ -35,6 +37,10 @@ const WaterBuild = (() => {
   const BRIDGE_PER_TILE = 100;   // $ per water tile a bridge piece spans, on top of the road price
   const POLE_FOOTING    = 500;   // $ for a pole's concrete footing in water, on top of the pole price
   const TOWER_FOOTING   = 2000;  // $ for a Power Tower's footings in water, on top of the tower price
+  const HV_FOOTING      = 4000;  // $ for an HV Pylon's piers in water (mast + four guy anchors), on top of its price
+  const footingCost = type => (type === T.HVPYLON ? HV_FOOTING : TOWER_FOOTING);
+  // Supports that stand in water on footings rather than filling it
+  const onFootings = type => type === T.POWERTOWER || (!!T.HVPYLON && type === T.HVPYLON);
   const SPAN = 6;                // bridge pieces are 6×6, like roads
 
   // Tools that never fill: they have their own way with water, or they
@@ -42,7 +48,7 @@ const WaterBuild = (() => {
   let _noFill = null;
   function noFill(type) {
     if (!_noFill) _noFill = new Set([T.WIRE, T.PIPE, T.UNDERGNDPIPE, T.CONVEYOR, T.UNDERGNDCONVEYOR, T.CONVEYORSPLITTER,
-      T.ROAD, T.BRIDGE, T.POLE, T.POWERTOWER, T.TRUCK, T.HAULER, T.PATHTOOL, T.FISHINGPOLE,
+      T.ROAD, T.BRIDGE, T.POLE, T.POWERTOWER, T.HVPYLON, T.TRUCK, T.HAULER, T.PATHTOOL, T.FISHINGPOLE,
       T.WATEREXTRACTOR, T.DAM, T.HYDROTURBINE, T.SHAFT, T.WATER,
       // Built on their deposit by their own placement rules
       T.PUMPJACK, T.PUMPJACK2, T.COALMINE, T.COALMINE2, T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2,
@@ -165,11 +171,11 @@ const WaterBuild = (() => {
     return { ok: true, cost: base + POLE_FOOTING };
   }
 
-  // A Power Tower set down w×h at (col,row) with water in its footprint.
-  // Shaped like fillPlan: null when there's no water there or something
-  // other than water blocks it; otherwise { ok, water, cost } where cost is
-  // the footing, on top of the tower's own price.
-  function towerPlan(col, row, w, h) {
+  // A Power Tower (or HV Pylon, `type`) set down w×h at (col,row) with
+  // water in its footprint. Shaped like fillPlan: null when there's no
+  // water there or something other than water blocks it; otherwise
+  // { ok, water, cost } where cost is the footing, on top of its own price.
+  function towerPlan(col, row, w, h, type = T.POWERTOWER) {
     const water = [];
     let reservoir = false;
     for (let r = row; r < row + h; r++) for (let c = col; c < col + w; c++) {
@@ -183,7 +189,7 @@ const WaterBuild = (() => {
     if (!GridManager.ignoreReserved && typeof GovernmentSystem !== 'undefined'
         && GovernmentSystem.isMeridianReserved?.(col, row, w, h)) return null;
     if (reservoir) return { ok: false, reason: "Can't build in a dam reservoir" };
-    return { ok: true, water, cost: TOWER_FOOTING, footing: true };
+    return { ok: true, water, cost: footingCost(type), footing: true };
   }
 
   // Keep the planned water under the tower, out of the registry like a
@@ -430,14 +436,14 @@ const WaterBuild = (() => {
         `concrete footing +${formatMoney(POLE_FOOTING)}`, -1, true);
       return;
     }
-    if (type === T.POWERTOWER) {
+    if (onFootings(type)) {
       const w = d.width || 2, h = d.height || 2;
-      const p = towerPlan(col, row, w, h);
+      const p = towerPlan(col, row, w, h, type);
       if (!p) return;
       if (!p.ok) { TerrainSystem.drawTag(g, col, row, w, h, p.reason, '', -1, true); return; }
       const base = typeof buildCost === 'function' ? buildCost(type) : (d.cost || 0);
-      TerrainSystem.drawTag(g, col, row, w, h, `Tower in water ${formatMoney(base + p.cost)}`,
-        `concrete footings +${formatMoney(TOWER_FOOTING)}`, -1, true);
+      TerrainSystem.drawTag(g, col, row, w, h, `${type === T.POWERTOWER ? 'Tower' : 'Pylon'} in water ${formatMoney(base + p.cost)}`,
+        `concrete ${type === T.POWERTOWER ? 'footings' : 'piers'} +${formatMoney(p.cost)}`, -1, true);
       return;
     }
     // Footprints turn with the placement rotation (as in tryPlace), bar the Chemical Plant's.
@@ -452,7 +458,7 @@ const WaterBuild = (() => {
   }
 
   return {
-    FILL_PER_TILE, BRIDGE_PER_TILE, POLE_FOOTING, TOWER_FOOTING, SPAN,
+    FILL_PER_TILE, BRIDGE_PER_TILE, POLE_FOOTING, TOWER_FOOTING, HV_FOOTING, SPAN, footingCost, onFootings,
     unlocked, isReservoir, noFill,
     fillPlan, fill, canFillTile, moveFillCost, refillAfterMove, reclaimFill, polePlan, towerPlan, claimTower,
     bridgePlan, bridgeRun, claimBridge, relinkBridge, snapBridge, links, truckOn, railAt,

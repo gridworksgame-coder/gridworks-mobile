@@ -497,7 +497,7 @@ const InputManager = (() => {
       const chk = ReservoirSystem.canBuildTurbine(col, row);
       return { ok: chk.ok, why: chk.reason };
     }
-    const fill = type === T.POWERTOWER ? WaterBuild.towerPlan(col, row, w, h) : WaterBuild.fillPlan(type, col, row, w, h);
+    const fill = WaterBuild.onFootings(type) ? WaterBuild.towerPlan(col, row, w, h, type) : WaterBuild.fillPlan(type, col, row, w, h);
     return fill ? { ok: fill.ok, why: fill.reason } : null;
   }
 
@@ -2035,9 +2035,9 @@ const InputManager = (() => {
         return tryPlaceCoalMine(deposit.col, deposit.row, deposit, type);
       } else {
         // Only water in the way: fill it, at a charge, once the Bridge is
-        // unlocked (and never a dam reservoir). A Power Tower stands in it
-        // on footings instead, Bridge or not.
-        _fill = type === T.POWERTOWER ? WaterBuild.towerPlan(col, row, w, h) : WaterBuild.fillPlan(type, col, row, w, h);
+        // unlocked (and never a dam reservoir). A Power Tower or HV Pylon
+        // stands in it on footings instead, Bridge or not.
+        _fill = WaterBuild.onFootings(type) ? WaterBuild.towerPlan(col, row, w, h, type) : WaterBuild.fillPlan(type, col, row, w, h);
         if (!_fill) return;
         if (!_fill.ok) { flashMessage(_fill.reason); return; }
       }
@@ -4380,7 +4380,7 @@ const InputManager = (() => {
         // camera or buzz "blocked", as on any occupied tile.
         isPanning = false;
         state._poleDragOrigin = _runFromAt(sx, sy);
-      } else if (!state.selectedTool || (toolActive && occupied && !_overOwnDeposit(state.selectedTool, col, row) && !((state.selectedTool === T.COALMINE || state.selectedTool === T.COALMINE2) && entity && entity.type === T.COALDEPOSIT) && !((state.selectedTool === T.PUMPJACK || state.selectedTool === T.PUMPJACK2) && !!_depositOverlap(T.OILDEPOSIT, col, row, EntityDefs[state.selectedTool].width || 3, EntityDefs[state.selectedTool].height || 3)) && !(state.selectedTool === T.URANIUMMINE && entity && entity.type === T.URANIUMDEPOSIT) && !(state.selectedTool === T.SULFURMINE && entity && entity.type === T.SULFURDEPOSIT) && !(state.selectedTool === T.SULFURMINE2 && entity && (entity.type === T.SULFURDEPOSIT || entity.type === T.SULFURMINE)) && !(state.selectedTool === T.LITHIUMMINE && entity && entity.type === T.LITHIUMDEPOSIT) && !(state.selectedTool === T.RAREEARTHMINE && entity && entity.type === T.RAREEARTHDEPOSIT) && !(state.selectedTool === T.HELIUMWELL && entity && entity.type === T.HELIUMDEPOSIT) && !(state.selectedTool === T.HELIUMWELL2 && entity && (entity.type === T.HELIUMDEPOSIT || entity.type === T.HELIUMWELL)) && !(state.selectedTool === T.GEOWELL && entity && entity.type === T.GEODEPOSIT) && !(state.selectedTool === T.WIRE && entity && entity.type === T.PIPE) && !(state.selectedTool === T.CONVEYOR && entity && entity.type === T.WIRE) && !(state.selectedTool === T.CONVEYOR && entity && entity.type === T.PIPE) && !((state.selectedTool === T.CONVEYOR || state.selectedTool === T.CONVEYORSPLITTER) && entity && entity.type === T.CONVEYOR) && !(state.selectedTool === T.PIPE && entity && entity.type === T.WIRE) && !(state.selectedTool === T.PIPE && entity && entity.type === T.CONVEYOR) && !((state.selectedTool === T.PIPE || state.selectedTool === T.WIRE || state.selectedTool === T.CONVEYOR || state.selectedTool === T.BRIDGE || state.selectedTool === T.POLE || state.selectedTool === T.SHAFT || state.selectedTool === T.WATEREXTRACTOR || state.selectedTool === T.DAM || state.selectedTool === T.HYDROTURBINE) && entity && entity.type === T.WATER) && !(state.selectedTool === T.UNDERGNDPIPE && entity && entity.type === T.WIRE) && !(state.selectedTool === T.ROAD && entity && (entity.type === T.WIRE || entity.type === T.PIPE || entity.type === T.UNDERGNDPIPE || entity.type === T.ROAD)))) {
+      } else if (!state.selectedTool || (toolActive && occupied && !_overOwnDeposit(state.selectedTool, col, row) && !((state.selectedTool === T.COALMINE || state.selectedTool === T.COALMINE2) && entity && entity.type === T.COALDEPOSIT) && !((state.selectedTool === T.PUMPJACK || state.selectedTool === T.PUMPJACK2) && !!_depositOverlap(T.OILDEPOSIT, col, row, EntityDefs[state.selectedTool].width || 3, EntityDefs[state.selectedTool].height || 3)) && !(state.selectedTool === T.URANIUMMINE && entity && entity.type === T.URANIUMDEPOSIT) && !(state.selectedTool === T.SULFURMINE && entity && entity.type === T.SULFURDEPOSIT) && !(state.selectedTool === T.SULFURMINE2 && entity && (entity.type === T.SULFURDEPOSIT || entity.type === T.SULFURMINE)) && !(state.selectedTool === T.LITHIUMMINE && entity && entity.type === T.LITHIUMDEPOSIT) && !(state.selectedTool === T.RAREEARTHMINE && entity && entity.type === T.RAREEARTHDEPOSIT) && !(state.selectedTool === T.HELIUMWELL && entity && entity.type === T.HELIUMDEPOSIT) && !(state.selectedTool === T.HELIUMWELL2 && entity && (entity.type === T.HELIUMDEPOSIT || entity.type === T.HELIUMWELL)) && !(state.selectedTool === T.GEOWELL && entity && entity.type === T.GEODEPOSIT) && !(state.selectedTool === T.WIRE && entity && entity.type === T.PIPE) && !(state.selectedTool === T.CONVEYOR && entity && entity.type === T.WIRE) && !(state.selectedTool === T.CONVEYOR && entity && entity.type === T.PIPE) && !((state.selectedTool === T.CONVEYOR || state.selectedTool === T.CONVEYORSPLITTER) && entity && entity.type === T.CONVEYOR) && !(state.selectedTool === T.PIPE && entity && entity.type === T.WIRE) && !(state.selectedTool === T.PIPE && entity && entity.type === T.CONVEYOR) && !((state.selectedTool === T.PIPE || state.selectedTool === T.WIRE || state.selectedTool === T.CONVEYOR || state.selectedTool === T.BRIDGE || state.selectedTool === T.POLE || state.selectedTool === T.SHAFT || state.selectedTool === T.WATEREXTRACTOR || state.selectedTool === T.DAM || state.selectedTool === T.HYDROTURBINE || WaterBuild.onFootings(state.selectedTool) || WaterBuild.canFillTile(state.selectedTool, entity)) && entity && entity.type === T.WATER) && !(state.selectedTool === T.UNDERGNDPIPE && entity && entity.type === T.WIRE) && !(state.selectedTool === T.ROAD && entity && (entity.type === T.WIRE || entity.type === T.PIPE || entity.type === T.UNDERGNDPIPE || entity.type === T.ROAD)))) {
         // TruckPatrolPanel deliberately excluded — it should only close via
         // its own CLOSE button (or an explicit action like deleting the
         // truck), not by clicking elsewhere on the map to pan/deselect.
@@ -4673,7 +4673,7 @@ const InputManager = (() => {
     // the run it's joining, and the ghost shows it there.
     const _rotOdd = (state.placementRotation || 0) % 2 === 1 && footprintTurns(_tool) && placementTurns(_tool);
     const _fillGhost = !_def || _canPlaceIgnoreVeg ? null
-      : _tool === T.POWERTOWER ? WaterBuild.towerPlan(col, row, _w, _h)
+      : WaterBuild.onFootings(_tool) ? WaterBuild.towerPlan(col, row, _w, _h, _tool)
       : WaterBuild.fillPlan(_tool, col, row, _rotOdd ? _h : _w, _rotOdd ? _w : _h);
     const _fillCanPlace = !!_fillGhost && _fillGhost.ok && Economy.canAfford((_def.cost ?? 0) + _fillGhost.cost);
     let _bridgeCanPlace = false;

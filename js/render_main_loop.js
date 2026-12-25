@@ -2510,6 +2510,10 @@ function _renderEntitySprite(e, x, y, t) {
       if (_wireHighlightNetId >= 0 && !CoalWaterArt.ready('tower')) drawNetworkHighlight(e, x, y, t);   // the painted pylon: generators' outline
       break;
     case T.HVPYLON:
+      // On piers in water: the same as a tower's footings
+      if (e._waterFooting && e._waterTiles) for (const w of e._waterTiles) {
+        if (w.entity instanceof Entity && w.entity.type === T.WATER) renderWater(w.entity, w.c * TILE, w.r * TILE, t);
+      }
       renderPowerTower(e, x, y, t, true);
       break;
     case T.LIGHTNINGROD:    renderLightningRod(e, x, y, t); break;

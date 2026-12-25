@@ -2350,7 +2350,9 @@ const EntityInfoPanel = (() => {
         row('Feeds in',  'Cable to any side, as for any building', 'dim'),
         row('Upkeep',    `-$${_hd.upkeep}/s`, 'bad'),
         row('Footprint', `${e.width || _hd.width}×${e.height || _hd.height} tiles`, 'dim'),
-        row('Cost',      formatMoney(e._paid !== undefined ? e._paid : _hd.cost), 'dim'),
+        row('Cost',      e._waterFooting ? `${formatMoney(e._paid !== undefined ? e._paid : _hd.cost)} (incl. ${formatMoney(WaterBuild.HV_FOOTING)} piers)`
+                                         : formatMoney(e._paid !== undefined ? e._paid : _hd.cost), 'dim'),
+        ...(e._waterFooting ? [row('Placement', 'On concrete piers in water', 'dim')] : []),
       );
       if (e.networkId >= 0 && typeof GridAnalyzer !== 'undefined') body.appendChild(GridAnalyzer.buttonFor(e.networkId));
     }

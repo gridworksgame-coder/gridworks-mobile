@@ -2112,7 +2112,7 @@ function _hvArt(e, px, py, t) {
   const damaged = !!e._lightningDamaged, live = e.powered && !damaged;
   const detail = Camera.zoom > 0.5, dark = DayNight.darkness();
   const F = _cwFrame(L, px + (e.width || 3) * TILE / 2, py + (e.height || 3) * TILE / 2, L.K, L.K), { P } = F;
-  F.draw(CoalWaterArt.get('hv_feet'));
+  F.draw(CoalWaterArt.get(e._waterFooting ? 'hv_piers' : 'hv_feet'));   // stood in water (water_build.js): round piers
   F.draw(CoalWaterArt.get(damaged ? 'hv_dmg' : 'hv_base'));
   if (detail && live) L.tips.forEach(([x, y, z], i) => {
     const [gx, gy] = P(x, y, z), r = (dark > 0.3 ? 7 : 4.5) * u;
