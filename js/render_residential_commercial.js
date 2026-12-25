@@ -525,8 +525,13 @@ const _HOME_HALLS = {
   glass:   { wall: ['#eef2f2', '#e4ece8'],                       floor: '#d8dcd8', rug: ['#4a5a5a'], check: true, plant: true },
 };
 
+// The tile a house's looks are rolled on: where it stood when it was built.
+// Houses that grew on load moved with their neighbourhood (growLegacyHouses)
+// and keep the old one in _lookAt, so they look as they did.
+function _homeLookTile(e) { return e._lookAt || [e.col || 0, e.row || 0]; }
 function _homeHash(e, k) {
-  let h = ((e.col | 0) * 73856093) ^ ((e.row | 0) * 19349663) ^ Math.imul((k | 0) + 7, 0x9E3779B1);
+  const [lc, lr] = _homeLookTile(e);
+  let h = ((lc | 0) * 73856093) ^ ((lr | 0) * 19349663) ^ Math.imul((k | 0) + 7, 0x9E3779B1);
   h = Math.imul(h ^ (h >>> 16), 0x85EBCA6B);
   h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -861,8 +866,8 @@ function renderHouseFrontWalks(cStart, cEnd, rStart, rEnd) {
 
 function _renderFamilyHouse(e, px, py, t, tier) {
     const S  = _HOUSE_STYLE[tier];
-    // The 40-unit lot spans the whole footprint (2×2 now; 1×1 for older
-    // houses).
+    // The 40-unit lot spans the whole footprint (3×3; smaller for a house
+    // that has not grown yet).
     const s  = TILE * Math.min(e.width || 1, e.height || 1) / 40;
     const on = e.powered;
     const detail = Camera.zoom > 0.45;
@@ -890,7 +895,8 @@ function _renderFamilyHouse(e, px, py, t, tier) {
 
     // Seed from the family name plus the tile, so two Hendersons on
     // different streets still differ and a house keeps its look across saves.
-    let seed = ((e.col || 0) * 73856093) ^ ((e.row || 0) * 19349663);
+    const [lookC, lookR] = _homeLookTile(e);
+    let seed = (lookC * 73856093) ^ (lookR * 19349663);
     const nm = e.businessName || '';
     for (let i = 0; i < nm.length; i++) seed = (seed * 31 + nm.charCodeAt(i)) | 0;
     const hash = (sd, k) => {
@@ -917,9 +923,10 @@ function _renderFamilyHouse(e, px, py, t, tier) {
     if (lotM) {
       const lot = +lotM[1] - 1;
       const base = nm.slice(0, lotM.index);
-      // Lots sit 2 tiles apart along the row (CLUSTER_LOTS), so this is the
-      // block's anchor for every lot in it.
-      let bs = ((e.col - lot * 2) * 73856093) ^ ((e.row || 0) * 19349663);
+      // Lots sit a house width apart along the row (CLUSTER_LOTS), so this is
+      // the block's anchor for every lot in it: 3 now, 2 for a block built
+      // at 2×2 (it keeps its look in _lookAt).
+      let bs = ((lookC - lot * (e._lookAt ? 2 : (e.width || 1))) * 73856093) ^ (lookR * 19349663);
       for (let i = 0; i < base.length; i++) bs = (bs * 31 + base.charCodeAt(i)) | 0;
       const deal = (arr, k) => {
         const d = arr.slice();
@@ -1174,10 +1181,13 @@ function _renderFamilyHouse(e, px, py, t, tier) {
       // tree at a back corner spreads over the lot's edge, and was sheared off
       // flat there (Pierce). The front yard, its hedges and path, stays inside.
       ctx.beginPath(); ctx.rect(X(1), Y(-10), 38*s, 49*s); ctx.rect(X(-5), Y(-10), 50*s, 30*s); ctx.clip();
-      const hf = _cwFrame(HOUSE_ART_LAYOUT._frame, X(20), Y(20), 1/3, 1/3);
+      // Authored for a 2×2 lot at 1/3 scale: a bigger lot draws it bigger
+      // (houses are 3×3 since 2026-12-25; s already scales the lot units).
+      const hk = Math.min(e.width || 1, e.height || 1) / 6;
+      const hf = _cwFrame(HOUSE_ART_LAYOUT._frame, X(20), Y(20), hk, hk);
       hf.draw(im);
       // the garden tree turns with the seasons (property_trees.js)
-      if (typeof PropertyTrees !== 'undefined') PropertyTrees.over(ctx, e, art.name, im, hf.fx, hf.fy, hf.fw, hf.fh, e.col | 0, e.row | 0);
+      if (typeof PropertyTrees !== 'undefined') PropertyTrees.over(ctx, e, art.name, im, hf.fx, hf.fy, hf.fw, hf.fh, lookC | 0, lookR | 0);
       // windows: lit from inside by the household's evening (rendered glass otherwise)
       (L.win || []).forEach(([u0, v0, u1, v1], k) => {
         const hv = rnd(100 + k), w = u1 - u0, h = v1 - v0;

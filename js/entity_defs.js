@@ -540,11 +540,11 @@ const EntityDefs = {
     throughput:   0,
     cost:         0,
     income:       0,      // $/s when powered
-    // Houses don't use wires — powered wirelessly by nearby substation
-    // 2×2 (was 1×1). Houses saved at 1×1 before the change keep that
-    // footprint on load (see save.js); Mae's Cabin is 2×2 too.
-    width:        2,
-    height:       2,
+    // 3×3 since 2026-12-25 (2×2 before, 1×1 before that). Smaller houses
+    // in an older save grow on load and their neighbourhood spreads out to
+    // fit (growLegacyHouses); Mae's Cabin and suburb lots are 3×3 too.
+    width:        3,
+    height:       3,
   },
   [T.BEACON]: {
     label:       'Communications Beacon',
@@ -2791,7 +2791,7 @@ const SubtypeFootprints = {
   massdriver:      { width: 43, height: 18 },
   antimatter:      { width: 28, height: 21 },
   // Master-planned Suburb: the whole 5-lot block (see CLUSTER_LOTS)
-  suburb:          { width: 10, height: 2 },
+  suburb:          { width: 15, height: 3 },
   mansion:         { width: 13, height: 10 },
   victorian:       { width: 12, height: 10 },
   pavilion:        { width: 10, height: 6 },
@@ -3001,75 +3001,513 @@ function trimLegacyTanks() {
   }
 }
 
-// Family houses went from 1×1 to 2×2. Houses still standing at 1×1 from an
-// older save grow on load: in place where they can (the new footprint keeps
-// the old tile, so whatever wire or neighbour fed the house still touches
-// it; growing upward first keeps its front on the same street), otherwise
-// moved to the nearest free 2×2 nearby that touches a wire or another
-// building to draw power through. One with nowhere to go stays 1×1 and
-// tries again next load. Mae's Cabin grows the same way. Returns how many changed.
+// Family houses went from 1×1 to 2×2 (2026-11), then to 3×3 (2026-12-25,
+// Pierce: they looked too small for the people round them). A plain house
+// still standing smaller than the def (a 2×2 or a 1×1 from an older save,
+// Mae's Cabin and suburb lots included) grows on load, and its neighbourhood
+// is spread out to make room for it: in each residential zone holding one,
+// a column is put in beside every such house, on the side away from the
+// zone's middle (so the zone grows both ways), and then a row. Everything
+// standing in the zone moves out with the ground it stood on; the house
+// grows into its new column and row, so what touched it still does. A wire
+// or pipe that a new column or row cut in two is joined back up across it,
+// trees in the way go. A house keeps its look (_lookAt: the tile its look
+// was rolled on). Returns how many houses grew.
 function growLegacyHouses() {
   const HW = EntityDefs[T.HOUSE].width || 1, HH = EntityDefs[T.HOUSE].height || 1;
-  if (HW === 1 && HH === 1) return 0;
-  const legacy = Array.from(EntityRegistry.getByType(T.HOUSE)).filter(e =>
-    !e.commercialSubtype && e.width === 1 && e.height === 1);
-  if (!legacy.length) return 0;
-  // Front rows first, left to right, so neighbours claim gaps in a fixed order.
-  legacy.sort((a, b) => (b.row - a.row) || (a.col - b.col));
-  const otherZones = ['commercial', 'industrial'].flatMap(k => ZoneSystem.getZoneRects?.(k) || []);
-  const fits = (c, r) => GridManager.canPlaceFootprint(c, r, HW, HH) && !ZoneSystem.isInGovZone(c, r) &&
-    !otherZones.some(z => c <= z.maxC && c + HW - 1 >= z.minC && r <= z.maxR && r + HH - 1 >= z.minR);
-  const feeds = (t, e) => t && t !== e && (t.type === T.WIRE || t.type === T.HOUSE || t.type === T.COMMERCIAL || t.type === T.INDUSTRIAL);
-  // Edge-touching (power never passes diagonally) and live as of the save.
-  const live = (t, e) => feeds(t, e) && t.powered;
-  const touchesFeed = (e, c, r) => {
-    for (let x = c; x < c + HW; x++) for (const y of [r - 1, r + HH]) if (live(GridManager.getEntity(x, y), e)) return true;
-    for (let y = r; y < r + HH; y++) for (const x of [c - 1, c + HW]) if (live(GridManager.getEntity(x, y), e)) return true;
+  const small = (e) => e.type === T.HOUSE && !e.commercialSubtype && ((e.width || 1) < HW || (e.height || 1) < HH);
+  const tally = { grown: 0, moved: 0, relocated: 0, dropped: 0, joined: 0, unjoined: 0, poles: 0, rejoined: 0, zones: 0, stuck: 0 };
+  const t0 = performance.now();
+  const tried = new Set();
+  for (let pass = 0; pass < 500; pass++) {
+    const left = Array.from(EntityRegistry.getByType(T.HOUSE)).filter(e => small(e) && !tried.has(e));
+    if (!left.length) break;
+    const zones = (typeof ZoneSystem !== 'undefined' && ZoneSystem.getZoneRects?.('residential')) || [];
+    const within = (z, e) => e.col >= z.minC && e.row >= z.minR &&
+      e.col + (e.width || 1) - 1 <= z.maxC && e.row + (e.height || 1) - 1 <= z.maxR;
+    let z = null, n = 0;
+    for (const q of zones) { const k = left.filter(e => within(q, e)).length; if (k > n) { z = q; n = k; } }
+    if (!z) { const e = left[0]; z = { minC: e.col, maxC: e.col + (e.width || 1) - 1, minR: e.row, maxR: e.row + (e.height || 1) - 1 }; }
+    const zz = { minC: z.minC, maxC: z.maxC, minR: z.minR, maxR: z.maxR };
+    _spreadForHouses(zz, small, HW, HH, tally);
+    tally.zones++;
+    for (const e of left) if (within(zz, e)) tried.add(e);
+    if (typeof ZoneSystem !== 'undefined') ZoneSystem.rebuild();
+  }
+  for (const e of EntityRegistry.getByType(T.HOUSE)) if (small(e)) tally.stuck++;
+  tally.ms = Math.round(performance.now() - t0);
+  growLegacyHouses.last = tally;   // for checking a load by hand
+  if (tally.grown) {
+    if (typeof PowerNetwork !== 'undefined') PowerNetwork.recomputeWireHops?.();
+    console.log(`[SAVE] Houses to ${HW}×${HH}: ${tally.grown} grown over ${tally.zones} neighbourhood(s), ` +
+      `${tally.moved} things moved out, ${tally.joined} lines joined up` +
+      (tally.unjoined ? `, ${tally.unjoined} could not be` : '') + (tally.dropped ? `, ${tally.dropped} line tiles dropped` : '') +
+      (tally.stuck ? `, ${tally.stuck} houses left as they were` : '') + ` (${tally.ms} ms)`);
+    if (typeof MessageLog !== 'undefined') MessageLog.add(`Homes rebuilt bigger: ${tally.grown} houses are now ${HW}×${HH}, ` +
+      `and their neighbourhoods spread out to fit them`, '#f0c040');
+  }
+  return tally.grown;
+}
+
+// One neighbourhood of growLegacyHouses: `z` is its zone's outline.
+function _spreadForHouses(z, small, HW, HH, tally) {
+  const PAD = 2;   // the wires and lamps round a zone's edge go with it
+  const R = { minC: z.minC - PAD, maxC: z.maxC + PAD, minR: z.minR - PAD, maxR: z.maxR + PAD };
+  const W = (e) => e.width || 1, H = (e) => e.height || 1;
+  const isVeg = (e) => !!e && (e.type === T.TREE || e.type === T.BUSH);
+  const LINE = new Set([T.WIRE, T.PIPE].filter(Boolean));
+  const PR = _powerLinkRules();
+  // Left where they are: water and what is built over it, the ground's own
+  // features, the main lines (Power Towers and pylons link by distance,
+  // 9.5-40 tiles, so spreading a line out cuts it: a main line through a
+  // neighbourhood took the whole grid down in a test) and belts (their runs
+  // have a direction). Wires are joined back to them below. Poles move with
+  // the neighbourhood, and a span spread too long gets a pole in between.
+  // Trucks are lifted and put back down.
+  const STAYS = (e) => e.type === T.WATER || e.type === T.DAM || e.type === T.BRIDGE || e.type === T.SHAFT ||
+    e.type === T.HYDROTURBINE || e.type === T.POWERTOWER || e.type === T.HVPYLON ||
+    e.type === T.CONVEYOR || e.type === T.UNDERGNDPIPE || e.type === T.UNDERGNDCONVEYOR || e.type === T.ROAD ||
+    String(e.type).endsWith('deposit') || e._underWater || (e._waterTiles && e._waterTiles.length);
+  const inR = (e) => e.col >= R.minC && e.row >= R.minR && e.col + W(e) - 1 <= R.maxC && e.row + H(e) - 1 <= R.maxR;
+
+  const found = EntityRegistry.getInTileRect(R.minC, R.minR, R.maxC, R.maxR);
+  const trucks = [], moving = [];
+  for (const e of found) {
+    if (!inR(e)) continue;
+    if (e.type === T.TRUCK) { trucks.push(e); continue; }
+    if (!STAYS(e)) moving.push(e);
+  }
+  const grow = moving.filter(small);
+  if (!grow.length) return;
+
+  // ── Where the new columns and rows go ──
+  // An insertion at x puts new ground in just before column x. East of the
+  // middle everything from x on moves east; west of it everything before x
+  // moves west. Each house's own goes on its far side, so it grows outward.
+  const cx = (z.minC + z.maxC + 1) / 2, cy = (z.minR + z.maxR + 1) / 2;
+  const side = new Map();
+  const plan = (lo, len, need, mid) => {   // -> [far, x]
+    const far = lo + len / 2 >= mid;
+    return [far, far ? lo + len : lo, need];
+  };
+  const shiftOf = (E, Wt) => (v) => {
+    let d = 0;
+    for (const [x, k] of E) if (x <= v) d += k;
+    for (const [x, k] of Wt) if (x > v) d -= k;
+    return d;
+  };
+  const addIns = (m, x, k) => m.set(x, Math.max(m.get(x) || 0, k));
+  // Columns first.
+  const eC = new Map(), wC = new Map();
+  for (const h of grow) {
+    const [far, x, k] = plan(h.col, W(h), HW - W(h), cx);
+    side.set(h, { east: far, dw: HW - W(h) });
+    if (k > 0) addIns(far ? eC : wC, x, k);
+  }
+  const dC = shiftOf([...eC], [...wC]);
+  const pos = new Map();   // entity -> [col, row, w, h]
+  for (const e of moving) {
+    const s = small(e) && side.get(e);
+    if (s && s.dw > 0) pos.set(e, [e.col + dC(e.col) - (s.east ? 0 : s.dw), e.row, HW, H(e)]);
+    else pos.set(e, [e.col + dC(e.col), e.row, W(e), H(e)]);
+  }
+  // Then rows.
+  const eR = new Map(), wR = new Map();
+  for (const h of grow) {
+    const [far, x, k] = plan(h.row, H(h), HH - H(h), cy);
+    side.get(h).south = far; side.get(h).dh = HH - H(h);
+    if (k > 0) addIns(far ? eR : wR, x, k);
+  }
+  const dR = shiftOf([...eR], [...wR]);
+  for (const e of moving) {
+    const p = pos.get(e), s = small(e) && side.get(e);
+    if (s && s.dh > 0) { p[1] = e.row + dR(e.row) - (s.south ? 0 : s.dh); p[3] = HH; }
+    else p[1] = e.row + dR(e.row);
+  }
+
+  // ── What touched what, to join it back up after ──
+  const INERT = new Set([T.WATER, T.CONVEYOR, T.ROAD, T.BRIDGE, T.UNDERGNDCONVEYOR].filter(Boolean));
+  const kindOf = (a, b) => {
+    if (!a || !b || a === b || isVeg(a) || isVeg(b) || INERT.has(a.type) || INERT.has(b.type)) return null;
+    const aw = a.type === T.WIRE, bw = b.type === T.WIRE, ap = a.type === T.PIPE, bp = b.type === T.PIPE;
+    if (aw || bw) return (aw && bw) || (!LINE.has(aw ? b.type : a.type)) ? T.WIRE : null;
+    if (ap || bp) return (ap && bp) || (!LINE.has(ap ? b.type : a.type)) ? T.PIPE : null;
+    if (PR.property(a) && PR.property(b)) return T.WIRE;
+    return null;
+  };
+  const movingSet = new Set(moving);
+  const pairs = [];
+  const seen = new Set();
+  let uid = 0; const ids = new Map(); const idOf = (e) => { let i = ids.get(e); if (i === undefined) ids.set(e, i = uid++); return i; };
+  for (const e of moving) {
+    if (isVeg(e)) continue;
+    const c0 = e.col, r0 = e.row, w = W(e), h = H(e);
+    const look = (c, r) => {
+      const o = GridManager.getEntity(c, r);
+      const k = kindOf(e, o);
+      if (!k) return;
+      const a = idOf(e), b = idOf(o), key = a < b ? a + ',' + b : b + ',' + a;
+      if (seen.has(key)) return;
+      seen.add(key); pairs.push([e, o, k]);
+    };
+    for (let c = c0; c < c0 + w; c++) { look(c, r0 - 1); look(c, r0 + h); }
+    for (let r = r0; r < r0 + h; r++) { look(c0 - 1, r); look(c0 + w, r); }
+  }
+
+  // Wires already out of reach before (the player's own) are left alone.
+  if (typeof PowerNetwork !== 'undefined' && PowerNetwork.recomputeWireHops) PowerNetwork.recomputeWireHops();
+  const wasOut = new Set();
+  for (const e of found) if (e.type === T.WIRE && e.outOfRange) wasOut.add(e);
+  // The overhead spans touching a pole that moves, to keep them linked.
+  const spans = typeof PowerNetwork !== 'undefined' && PowerNetwork.lineLinks
+    ? PowerNetwork.lineLinks().pairs.filter(([p, q]) => movingSet.has(p) || movingSet.has(q)).map(([p, q]) => [p, q]) : [];
+  // Lamps and cameras take power from anything beside them that carries it.
+  const isTap = (e) => e.type === T.LAMP || e.type === T.CAMERA;
+  const tapFed = (e) => {
+    for (let c = e.col - 1; c <= e.col + W(e); c++) for (let r = e.row - 1; r <= e.row + H(e); r++) {
+      if ((c < e.col || c >= e.col + W(e)) === (r < e.row || r >= e.row + H(e))) continue;   // edge tiles only
+      const o = GridManager.getEntity(c, r); if (o && o !== e && PR.on(o)) return true;
+    }
     return false;
   };
-  const place = (e, c, r) => {
-    GridManager.removeEntityFootprint(e);
-    e.col = c; e.row = r; e.width = HW; e.height = HH;
-    GridManager.setEntityFootprint(e);
+  const tapsFed = new Set(moving.filter(e => isTap(e) && tapFed(e)));
+  // Which network each building of the zone was on (see _powerComponents).
+  const netBefore = _powerComponents(R);
+  // ── Move ──
+  const tiles = GridManager.tiles;
+  for (const t of trucks) GridManager.removeEntityFootprint(t);
+  for (const e of moving) {
+    EntityRegistry.remove(e);
+    for (let r = e.row; r < e.row + H(e); r++)
+      for (let c = e.col; c < e.col + W(e); c++)
+        if (GridManager.inBounds(c, r) && tiles[r][c] === e) tiles[r][c] = null;
+  }
+  const clearVeg = (o) => {
+    EntityRegistry.remove(o);
+    for (let r = o.row; r < o.row + H(o); r++)
+      for (let c = o.col; c < o.col + W(o); c++)
+        if (GridManager.inBounds(c, r) && tiles[r][c] === o) tiles[r][c] = null;
   };
-  let grown = 0, moved = 0;
-  const left = [];
-  for (const e of legacy) {
-    GridManager.removeEntityFootprint(e);   // its own tile counts as free
-    const spot = [[e.col, e.row - HH + 1], [e.col - HW + 1, e.row - HH + 1], [e.col, e.row], [e.col - HW + 1, e.row]]
-      .find(([c, r]) => fits(c, r));
-    GridManager.setEntityFootprint(e);
-    if (spot) { place(e, spot[0], spot[1]); grown++; }
-    else left.push(e);
-  }
-  const R = 12;
-  // Counted before anything moves, so a neighbour leaving first doesn't hide a link.
-  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  const linksOf = new Map(left.map(e => [e, N4.filter(([dc, dr]) => feeds(GridManager.getEntity(e.col + dc, e.row + dr), e)).length]));
-  for (const e of left) {
-    GridManager.removeEntityFootprint(e);
-    let best = null, bestD = Infinity;
-    for (let r = e.row - R; r <= e.row + R; r++) for (let c = e.col - R; c <= e.col + R; c++) {
-      const d = Math.hypot(c + HW / 2 - 0.5 - e.col, r + HH / 2 - 0.5 - e.row);
-      if (d >= bestD || d > R || !fits(c, r) || !touchesFeed(e, c, r)) continue;
-      best = [c, r]; bestD = d;
+  const govOk = (c, r, w, h) => typeof ZoneSystem === 'undefined' || !ZoneSystem.isInGovZone ||
+    !(ZoneSystem.isInGovZone(c, r) || ZoneSystem.isInGovZone(c + w - 1, r + h - 1));
+  const fits = (c, r, w, h) => {
+    for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) {
+      if (!GridManager.inBounds(x, y)) return false;
+      const o = tiles[y][x]; if (o && !isVeg(o)) return false;
     }
-    GridManager.setEntityFootprint(e);
-    if (!best) continue;
-    const c0 = e.col, r0 = e.row;
-    // A house links whatever wires and buildings touch it into one network.
-    // If it touched two or more, a wire takes its old tile so they stay linked.
-    place(e, best[0], best[1]);
-    if (linksOf.get(e) >= 2 && !GridManager.getEntity(c0, r0)) GridManager.setEntity(c0, r0, new Entity(T.WIRE, c0, r0));
-    moved++;
+    return govOk(c, r, w, h);
+  };
+  // Nearest free ground for a w×h building to (c, r), ring by ring.
+  const freeNear = (c, r, w, h) => {
+    for (let d = 1; d <= 30; d++)
+      for (let y = r - d; y <= r + d; y++)
+        for (let x = c - d; x <= c + d; x++) {
+          if (Math.max(Math.abs(x - c), Math.abs(y - r)) !== d) continue;
+          if (fits(x, y, w, h)) return [x, y];
+        }
+    return null;
+  };
+  // Buildings first, then lines, then trees: where the zone's new edge
+  // meets what stood outside it, a line or a tree gives way, never a home.
+  // Every building that fits where it is going goes down first; only then
+  // do the ones with something in the way look for the nearest free ground
+  // (doing it in one pass, those took the ground the next ones were
+  // moving onto).
+  const rank = (e) => isVeg(e) ? 2 : (LINE.has(e.type) || e.type === T.POLE) ? 1 : 0;
+  const clearAt = (c0, r0, w, h) => {
+    for (let r = r0; r < r0 + h; r++)
+      for (let c = c0; c < c0 + w; c++) {
+        if (!GridManager.inBounds(c, r)) return false;
+        const o = tiles[r][c];
+        if (o && !isVeg(o)) return false;
+      }
+    return true;
+  };
+  const dropped = new Set();
+  const put = (e, nc, nr, nw, nh) => {
+    for (let r = nr; r < nr + nh; r++)
+      for (let c = nc; c < nc + nw; c++) {
+        const o = tiles[r][c];
+        if (o && o !== e && isVeg(o)) clearVeg(o);
+        tiles[r][c] = e;
+      }
+    if (small(e) && (nw !== W(e) || nh !== H(e)) && !e._lookAt) e._lookAt = [e.col, e.row];
+    if (small(e) && nw >= HW && nh >= HH) tally.grown++;
+    if (nc !== e.col || nr !== e.row) tally.moved++;
+    e.col = nc; e.row = nr; e.width = nw; e.height = nh;
+    for (const k of GridManager._STACK_SLOTS) { const u = e[k]; if (GridManager._isLayer(u)) { u.col = nc; u.row = nr; } }
+    EntityRegistry.add(e);
+  };
+  const blocked = [];
+  for (const e of moving) {
+    if (rank(e) !== 0) continue;
+    const [c0, r0, w, h] = pos.get(e);
+    if (clearAt(c0, r0, w, h)) put(e, c0, r0, w, h); else blocked.push(e);
   }
-  if (moved && typeof PowerNetwork !== 'undefined') PowerNetwork.recomputeWireHops?.();
-  if (grown + moved) {
-    console.log(`[SAVE] Houses to ${HW}×${HH}: ${grown} grown in place, ${moved} moved, ${legacy.length - grown - moved} boxed in`);
-    if (typeof MessageLog !== 'undefined') MessageLog.add(`Homes rebuilt bigger: ${grown + moved} houses now ${HW}×${HH}` +
-      (moved ? ` (${moved} moved next door to make room)` : ''), '#f0c040');
+  for (const e of blocked) {
+    // Something that stays (a pole, a tower, water, a building outside the
+    // zone) is in the way: the nearest free ground of its new size instead.
+    // Never left out: this is someone's home, or the park they asked for.
+    const [tc, tr, w, h] = pos.get(e);
+    const spot = freeNear(tc, tr, w, h);
+    if (spot) { put(e, spot[0], spot[1], w, h); tally.relocated++; continue; }
+    // Nowhere within reach (not seen in a test): back where it was, as it
+    // was, over whatever moved onto that ground.
+    console.warn('[SAVE] house spread: no room for', e.type, e.col, e.row);
+    for (let r = e.row; r < e.row + H(e); r++)
+      for (let c = e.col; c < e.col + W(e); c++) {
+        const o = tiles[r][c];
+        if (o && o !== e && !isVeg(o)) { EntityRegistry.remove(o); dropped.add(o); tally.dropped++; }
+      }
+    put(e, e.col, e.row, W(e), H(e));
   }
-  return grown + moved;
+  for (const e of moving) {
+    if (rank(e) === 0) continue;
+    const [c0, r0, w, h] = pos.get(e);
+    if (clearAt(c0, r0, w, h)) put(e, c0, r0, w, h);
+    else { dropped.add(e); if (rank(e) === 1) tally.dropped++; }
+  }
+  // Trucks go back down on the same ground they stood on.
+  const mapC = (c) => (c >= R.minC && c <= R.maxC) ? c + dC(c) : c;
+  const mapR = (r) => (r >= R.minR && r <= R.maxR) ? r + dR(r) : r;
+  const inside = (c, r) => c >= R.minC && c <= R.maxC && r >= R.minR && r <= R.maxR;
+  for (const t of trucks) {
+    const nc = mapC(t.col), nr = mapR(t.row);
+    if (t._wx !== undefined) t._wx += (nc - t.col) * TILE;
+    if (t._wy !== undefined) t._wy += (nr - t.row) * TILE;
+    t.col = nc; t.row = nr;
+    GridManager.setEntityFootprint(t);
+  }
+  for (const t of EntityRegistry.getByType(T.TRUCK)) {
+    if (!Array.isArray(t._path)) continue;
+    for (const p of t._path) {
+      if (!p || !(p.wx >= 0)) continue;
+      const c = Math.floor(p.wx / TILE), r = Math.floor(p.wy / TILE);
+      if (!inside(c, r)) continue;
+      p.wx += dC(c) * TILE; p.wy += dR(r) * TILE;
+    }
+  }
+
+  // ── Join up what the new columns and rows cut apart ──
+  const alive = (e) => EntityRegistry.all().has(e);
+  const touching = (a, b) => {
+    const ax1 = a.col + W(a), ay1 = a.row + H(a), bx1 = b.col + W(b), by1 = b.row + H(b);
+    const rows = a.row < by1 && b.row < ay1, cols = a.col < bx1 && b.col < ax1;
+    return (rows && (ax1 === b.col || bx1 === a.col)) || (cols && (ay1 === b.row || by1 === a.row));
+  };
+  const freeAt = (c, r) => GridManager.inBounds(c, r) && (!tiles[r][c] || isVeg(tiles[r][c]));
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const beside = (e, c, r) => c >= e.col - 1 && c <= e.col + W(e) && r >= e.row - 1 && r <= e.row + H(e) &&
+    !((c < e.col || c >= e.col + W(e)) && (r < e.row || r >= e.row + H(e))) && !(c >= e.col && c < e.col + W(e) && r >= e.row && r < e.row + H(e));
+  // Lays `kind` on the shortest run of free ground from beside `a` to a tile
+  // where `goal(c, r)` holds, at most `maxD` long. False if there is none.
+  const lay = (a, goal, kind, maxD, src) => layFrom([a], goal, kind, maxD, src);
+  const layFrom = (from, goal, kind, maxD, src) => {
+    const prev = new Map(), q = [];
+    for (const a of from)
+      for (let r = a.row - 1; r <= a.row + H(a); r++)
+        for (let c = a.col - 1; c <= a.col + W(a); c++) {
+          const k = r * COLS + c;
+          if (!prev.has(k) && beside(a, c, r) && freeAt(c, r)) { prev.set(k, -1); q.push([c, r, 1]); }
+        }
+    let hit = -1;
+    for (let i = 0; i < q.length; i++) {
+      const [c, r, d] = q[i];
+      if (goal(c, r)) { hit = r * COLS + c; break; }
+      if (d >= maxD) continue;
+      for (const [dc, dr] of N4) {
+        const nc = c + dc, nr = r + dr, k = nr * COLS + nc;
+        if (prev.has(k) || !freeAt(nc, nr)) continue;
+        prev.set(k, r * COLS + c); q.push([nc, nr, d + 1]);
+      }
+    }
+    if (hit < 0) return false;
+    for (let k = hit; k !== -1; k = prev.get(k)) {
+      const c = k % COLS, r = (k / COLS) | 0;
+      const o = tiles[r][c];
+      if (o && isVeg(o)) clearVeg(o);
+      const n = new Entity(kind, c, r);
+      if (kind === T.PIPE && src && src._liquidType) n._liquidType = src._liquidType;
+      GridManager.setEntity(c, r, n);
+    }
+    return true;
+  };
+  // A wire or pipe tile that found no ground of its own (a building or the
+  // water crossing it ran into) took its links with it: what it joined is
+  // joined directly instead, through any run of such tiles.
+  const links = new Map();
+  for (const [a, b, k] of pairs) {
+    if (!links.has(a)) links.set(a, []); if (!links.has(b)) links.set(b, []);
+    links.get(a).push([b, k]); links.get(b).push([a, k]);
+  }
+  for (const d of dropped) {
+    if (!links.has(d)) continue;
+    const ends = [], seenD = new Set([d]), st = [d];
+    while (st.length) for (const [o, k] of links.get(st.pop()) || []) {
+      if (seenD.has(o)) continue; seenD.add(o);
+      if (dropped.has(o)) st.push(o); else ends.push([o, k]);
+    }
+    for (let i = 1; i < ends.length; i++) pairs.push([ends[i - 1][0], ends[i][0], d.type === T.PIPE ? T.PIPE : T.WIRE]);
+    links.delete(d);
+  }
+  for (const [a, b, kind] of pairs) {
+    if (!alive(a) || !alive(b) || touching(a, b)) continue;
+    if (lay(a, (c, r) => beside(b, c, r), kind, 30, a.type === T.PIPE ? a : b)) tally.joined++;
+    else tally.unjoined++;
+  }
+  // Last, any building of the zone that was fed by something it touched and
+  // now touches nothing that carries power is wired to the nearest thing
+  // that does.
+  const feedsIt = (e, o) => PR.joins(e, o);
+  const fedBefore = new Set();
+  for (const [a, b, k] of pairs) if (k === T.WIRE) { fedBefore.add(a); fedBefore.add(b); }
+  for (const e of moving) {
+    if (rank(e) !== 0 || !alive(e) || !(fedBefore.has(e) || tapsFed.has(e))) continue;
+    let fed = isTap(e) && tapFed(e);
+    if (isTap(e) && !tapsFed.has(e)) continue;
+    for (let c = e.col; c < e.col + W(e) && !fed; c++) fed = feedsIt(e, GridManager.getEntity(c, e.row - 1)) || feedsIt(e, GridManager.getEntity(c, e.row + H(e)));
+    for (let r = e.row; r < e.row + H(e) && !fed; r++) fed = feedsIt(e, GridManager.getEntity(e.col - 1, r)) || feedsIt(e, GridManager.getEntity(e.col + W(e), r));
+    if (fed) continue;
+    // A wire laid beside anything that carries power joins it.
+    const goal = (c, r) => N4.some(([dc, dr]) => { const o = GridManager.getEntity(c + dc, r + dr); return o !== e && PR.on(o) && !isVeg(o); });
+    if (lay(e, goal, T.WIRE, 30)) tally.joined++; else tally.unjoined++;
+  }
+
+  // ── Overhead spans spread too long ──
+  // A pole links to another within 4.5 tiles (5.5 to a tower). Where the
+  // spread pulled two linked supports apart, poles go in along the gap.
+  for (let round = 0; round < 6 && spans.length; round++) {
+    const L = PowerNetwork.lineLinks(), root = new Map();
+    const find = (x) => { while (root.has(x) && root.get(x) !== x) x = root.get(x); return x; };
+    for (const [p, q] of L.pairs) { const a = find(p), b = find(q); if (a !== b) root.set(a, b); }
+    let added = 0;
+    for (const [p, q] of spans) {
+      if (!alive(p) || !alive(q) || find(p) === find(q)) continue;
+      const cxp = p.col + W(p) / 2, cyp = p.row + H(p) / 2, cxq = q.col + W(q) / 2, cyq = q.row + H(q) / 2;
+      const mc = Math.floor((cxp + cxq) / 2), mr = Math.floor((cyp + cyq) / 2);
+      let spot = null;
+      for (let d = 0; d <= 3 && !spot; d++)
+        for (let y = mr - d; y <= mr + d && !spot; y++)
+          for (let x = mc - d; x <= mc + d; x++)
+            if (Math.max(Math.abs(x - mc), Math.abs(y - mr)) === d && freeAt(x, y)) { spot = [x, y]; break; }
+      if (!spot) continue;
+      const o = tiles[spot[1]][spot[0]];
+      if (o && isVeg(o)) clearVeg(o);
+      GridManager.setEntity(spot[0], spot[1], new Entity(T.POLE, spot[0], spot[1]));
+      tally.poles++; added++;
+    }
+    if (!added) break;
+  }
+
+  // ── Last check: no network split in two ──
+  // Whatever the steps above missed: every building that shared a network
+  // with others before still does. A piece that came away is wired to the
+  // biggest part of its old network, the part still joined to what stayed
+  // put (the feed) first.
+  const netAfter = _powerComponents(R);
+  const groups = new Map();   // old network -> its buildings still standing
+  for (const [e, lab] of netBefore) {
+    if (!alive(e) || LINE.has(e.type) || e.type === T.POLE || !netAfter.has(e)) continue;
+    if (!groups.has(lab)) groups.set(lab, []);
+    groups.get(lab).push(e);
+  }
+  const relabel = new Map();
+  const labOf = (e) => { let l = netAfter.get(e); while (relabel.has(l)) l = relabel.get(l); return l; };
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const parts = new Map();
+    for (const e of members) { const l = labOf(e); if (!parts.has(l)) parts.set(l, { n: 0, still: 0 }); const p = parts.get(l); p.n++; if (!movingSet.has(e)) p.still++; }
+    if (parts.size < 2) continue;
+    const ranked = [...parts.entries()].sort((a, b) => (b[1].still - a[1].still) || (b[1].n - a[1].n));
+    const main = ranked[0][0];
+    for (const [lab] of ranked.slice(1)) {
+      if (labOf(members.find(e => labOf(e) === lab) || members[0]) === main) continue;
+      const from = [...netAfter.keys()].filter(e => labOf(e) === lab && alive(e));
+      const goal = (c, r) => N4.some(([dc, dr]) => { const o = GridManager.getEntity(c + dc, r + dr); return !!o && netAfter.has(o) && labOf(o) === main; });
+      if (layFrom(from, goal, T.WIRE, 40)) { relabel.set(lab, main); tally.rejoined++; }
+      else tally.unjoined++;
+    }
+  }
+
+  // ── Wire runs spread past their reach ──
+  // A wire carries power at most MAX_WIRE_HOPS tiles from a building or a
+  // pole. A run spread out past that gets a pole in its middle.
+  if (typeof PowerNetwork !== 'undefined' && PowerNetwork.recomputeWireHops) {
+    for (let round = 0; round < 4; round++) {
+      PowerNetwork.recomputeWireHops();
+      const out = [];
+      for (const w of EntityRegistry.getInTileRect(R.minC - 40, R.minR - 40, R.maxC + 40, R.maxR + 40))
+        if (w.type === T.WIRE && w.outOfRange && !wasOut.has(w)) out.push(w);
+      if (!out.length) break;
+      const done = new Set();
+      for (const w of out) {
+        if (done.has(w)) continue;
+        // This run of out-of-reach wire, and its middle tile.
+        const run = [w], q = [w]; done.add(w);
+        while (q.length) {
+          const x = q.pop();
+          for (const [dc, dr] of N4) {
+            const o = GridManager.getEntity(x.col + dc, x.row + dr);
+            if (o && o.type === T.WIRE && o.outOfRange && !done.has(o)) { done.add(o); run.push(o); q.push(o); }
+          }
+        }
+        run.sort((a, b) => a.row - b.row || a.col - b.col);
+        const m = run[run.length >> 1];
+        GridManager.removeEntity(m.col, m.row);
+        GridManager.setEntity(m.col, m.row, new Entity(T.POLE, m.col, m.row));
+        tally.poles++;
+      }
+    }
+  }
+
+}
+
+// What carries power to what, as PowerNetwork's floodFill has it: two
+// touching things join when one of them is a wire (or a pipe or belt laid
+// over one), or both are properties (homes, businesses and the powered
+// amenities they asked for), or a few pairs that plug into each other.
+// Parks, trees, water, roads carry nothing; lamps and cameras only take.
+function _powerLinkRules() {
+  const parks = new Set(typeof PARK_TYPES !== 'undefined' ? PARK_TYPES : []);
+  const powered = new Set(typeof POWERED_PARK_TYPES !== 'undefined' ? POWERED_PARK_TYPES : []);
+  for (const t of powered) parks.delete(t);
+  const OFF = new Set([T.TREE, T.BUSH, T.WATER, T.ROAD, T.BRIDGE, T.TRUCK, T.LAMP, T.CAMERA].filter(Boolean));
+  const wireLike = (e) => !!e && (e.type === T.WIRE || ((e.type === T.PIPE || e.type === T.UNDERGNDPIPE || e.type === T.CONVEYOR) && !!e._underWire));
+  const property = (e) => !!e && (e.type === T.HOUSE || e.type === T.COMMERCIAL || e.type === T.INDUSTRIAL ||
+    e.type === T.CELLTOWER || e.type === T.FIBERHUB || e.type === T.EVCHARGER || powered.has(e.type));
+  const wind = (e) => !!e && (e.type === T.WIND || e.type === T.WIND2 || e.type === T.WIND3);
+  const prot = (e) => !!e && (e.type === T.PROTECTOR || e.type === T.PROTECTOR2 || e.type === T.PROTECTOR3);
+  const relay = (e) => !!e && (e.type === T.POLE || e.type === T.POWERTOWER || e.type === T.HVPYLON);
+  const on = (e) => !!e && !OFF.has(e.type) && !parks.has(e.type) && !String(e.type).endsWith('deposit') &&
+    !(e.type === T.WIRE && (e.failed || e.outOfRange)) && !(e.type === T.POLE && e.outOfRange);
+  const joins = (a, b) => on(a) && on(b) && a !== b && (wireLike(a) || wireLike(b) || (property(a) && property(b)) ||
+    (wind(a) && wind(b)) || (prot(a) && relay(b)) || (relay(a) && prot(b)) ||
+    (a.type === T.GEOWELL && b.type === T.GEOTURBINE) || (a.type === T.GEOTURBINE && b.type === T.GEOWELL));
+  return { on, joins, wireLike, property };
+}
+
+// The power networks round a zone, as connected groups (_powerLinkRules plus
+// the overhead spans). Map entity -> group (an entity). Only the ground
+// within 60 tiles of R, which is all the spreading touches.
+function _powerComponents(R) {
+  const M = 60, P = _powerLinkRules();
+  const box = EntityRegistry.getInTileRect(R.minC - M, R.minR - M, R.maxC + M, R.maxR + M);
+  const root = new Map();
+  const find = (x) => { let r = x; while (root.get(r) !== r) r = root.get(r); while (root.get(x) !== r) { const n = root.get(x); root.set(x, r); x = n; } return r; };
+  const union = (a, b) => { if (!root.has(a) || !root.has(b)) return; const x = find(a), y = find(b); if (x !== y) root.set(x, y); };
+  for (const e of box) if (P.on(e)) root.set(e, e);
+  for (const e of root.keys()) {
+    const w = e.width || 1, h = e.height || 1;
+    for (let c = e.col; c < e.col + w; c++) { const o = GridManager.getEntity(c, e.row + h); if (P.joins(e, o)) union(e, o); }
+    for (let r = e.row; r < e.row + h; r++) { const o = GridManager.getEntity(e.col + w, r); if (P.joins(e, o)) union(e, o); }
+  }
+  if (typeof PowerNetwork !== 'undefined') {
+    for (const [p, q] of (PowerNetwork.lineLinks ? PowerNetwork.lineLinks().pairs : [])) union(p, q);
+    for (const [p, q] of (PowerNetwork.hvLinks ? PowerNetwork.hvLinks().pairs : [])) union(p, q);
+  }
+  const out = new Map();
+  for (const e of root.keys()) out.set(e, find(e));
+  return out;
 }
 
 function applySubtypeFootprint(entity) {

@@ -818,6 +818,42 @@ const TruckSystem = (() => {
     return Math.pow(FRICTION, dt / 0.1);
   }
 
+  // ── "Ran out of fuel": which truck, and a way to get to it ──────────────
+  // The toast names the truck (TruckSystem.displayName) and a card goes on
+  // the notification stack, one per truck, until it is refuelled. Clicking
+  // either centres the camera on the truck and opens its panel.
+  const _fuelTags = new WeakMap();
+  let _fuelTagN = 0;
+  function _fuelTag(e) {
+    let t = _fuelTags.get(e);
+    if (!t) { t = 'truck-fuel-out-' + (++_fuelTagN); _fuelTags.set(e, t); }
+    return t;
+  }
+  function _jumpToTruck(e) {
+    if (!EntityRegistry.getByType(T.TRUCK).has(e)) return;
+    _initWorldPos(e);
+    if (typeof Camera !== 'undefined') Camera.recentreOn(e._wx + TILE / 2, e._wy + TILE * 1.5);
+    if (typeof TruckPatrolPanel !== 'undefined') TruckPatrolPanel.open(e);
+  }
+  function _fuelOutNotify(e) {
+    const name = TruckSystem.displayName(e);
+    const what = e._cargoLabel ? ` (${e._cargoLabel})` : '';
+    const go = () => _jumpToTruck(e);
+    showToast(`⛽ ${name}${what} ran out of fuel; stopped until refuelled`, '#ff6040', '#180800', '#602010', null, go);
+    if (typeof NotificationStack === 'undefined') return;
+    const tag = _fuelTag(e);
+    NotificationStack.dismissTag(tag);
+    NotificationStack.push({
+      icon: '⛽', title: `${name} out of fuel`,
+      message: 'Stopped where it stands until it is refuelled: click to jump to it',
+      tag, color: '#ff6040', border: '#602010', onClick: go,
+    });
+  }
+  function _fuelOutClear(e) {
+    const t = _fuelTags.get(e);
+    if (t && typeof NotificationStack !== 'undefined') NotificationStack.dismissTag(t);
+  }
+
   function _initWorldPos(e) {
     if (e._wx    === undefined) e._wx    = e.col * TILE;
     if (e._wy    === undefined) e._wy    = e.row * TILE;
@@ -1559,9 +1595,10 @@ const TruckSystem = (() => {
           // above 0), so running dry again later re-notifies.
           if (!e._fuelStopNotified) {
             e._fuelStopNotified = true;
-            showToast(`⛽ ${e._cargoLabel ? e._cargoLabel + ' truck' : 'Truck'} ran out of fuel; patrol paused until refueled`, '#ff6040', '#180800', '#602010');
+            _fuelOutNotify(e);
           }
         } else {
+          if (e._fuelStopNotified) _fuelOutClear(e);
           e._fuelStopNotified = false;
         }
       }

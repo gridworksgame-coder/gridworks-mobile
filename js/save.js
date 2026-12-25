@@ -837,6 +837,7 @@ const SaveSystem = (() => {
     if ((v = e._biofuel) !== undefined) o._biofuel = v;
     if ((v = e._population) !== undefined) o._population = v;
     if ((v = e.familyName) !== undefined) o.familyName = v;
+    if ((v = e._lookAt) !== undefined) o._lookAt = v;
     if ((v = e._scanning) !== undefined) o._scanning = v;
     if ((v = e._scanProgress) !== undefined) o._scanProgress = v;
     if ((v = e._scanType) !== undefined) o._scanType = v;
@@ -2490,6 +2491,7 @@ const SaveSystem = (() => {
         if (s._aquiferHeight !== undefined) entity._aquiferHeight = s._aquiferHeight;
         if (s._aquiferRate !== undefined) entity._aquiferRate = s._aquiferRate;
         if (s.familyName    !== undefined) entity.familyName    = s.familyName;
+        if (Array.isArray(s._lookAt)) entity._lookAt = [s._lookAt[0] | 0, s._lookAt[1] | 0];
         if (s._scanning    !== undefined) entity._scanning    = s._scanning;
         if (s._scanProgress!== undefined) entity._scanProgress= s._scanProgress;
         if (s._scanType    !== undefined) entity._scanType    = s._scanType;
@@ -3212,8 +3214,8 @@ const SaveSystem = (() => {
       PowerNetwork.setWireHops(Progression.isUnlocked(T.POWERTOWER) ? 8 : 4);
       // Rebuild zones AFTER entities are loaded
       ZoneSystem.rebuild();
-      // Houses built at 1×1 grow to the new 2×2 (needs the gov zone above);
-      // the zones are then rebuilt around their bigger footprints.
+      // Houses smaller than the def (1×1, 2×2) grow to it, their zones spread
+      // out to fit (needs the gov zone above); zones then rebuilt round them.
       if (growLegacyHouses()) ZoneSystem.rebuild();
 
       // Migration: scatter vegetation onto tiles added by map expansion.
