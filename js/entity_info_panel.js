@@ -709,7 +709,7 @@ const EntityInfoPanel = (() => {
     }
     const full = loads.some(l => l.full);
     const txt = loads.map(l => `${name(l.kind)} ${_fmtN(l.rate)} of ${_fmtN(l.limit)}/s (${Math.round(100 * l.rate / l.limit)}%)`).join(', ');
-    return row('Capacity', txt + (full ? ': full, holding its line back. Lay a second belt, or split the line' : ''), full ? 'warn' : 'dim');
+    return row('Capacity', txt + (full ? ': full, holding its line back. A second belt from the producers to the same machines takes what it cannot carry' : ''), full ? 'warn' : 'dim');
   }
 
   function beltFeedRows(e, kind, row) {
@@ -749,7 +749,7 @@ const EntityInfoPanel = (() => {
     // feeds only that much down any one belt.
     const lim = typeof BeltCargo !== 'undefined' && BeltCargo.limit ? BeltCargo.limit(kind) : Infinity;
     if (supply > lim + 1e-6) {
-      rows.push(row('Belt Limit', `One belt carries ${_fmtN(lim)}/s of this: lay a second belt for the rest`, 'warn'));
+      rows.push(row('Belt Limit', `One belt carries ${_fmtN(lim)}/s of this: a second belt from the producers to the machines carries the rest`, 'warn'));
       supply = lim;
     }
     if (!(supply > 0)) {

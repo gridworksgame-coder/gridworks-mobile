@@ -416,6 +416,100 @@ const BeltCargo = (() => {
     return lane.path;
   }
 
+  // ── Overflow ways ───────────────────────────────────────────────
+  // Other belt ways from a lane's OUT stub to any IN stub of its machine,
+  // each keeping off the tiles of the ways found before it as far as the
+  // belt allows (those cost OVF_PEN steps). Found only once a lane runs
+  // over its limit, kept until the belts or the lane's ends change.
+  const OVF_MAX = 3, OVF_PEN = 24;
+  let _altFirst = false;
+  function _altsOf(lane) {
+    const stamp = EntityRegistry.getTopologyVersion() + ':' + BELT_LINK_EPOCH + ':' + key(lane.sp.c, lane.sp.r) + '>' + lane.pk;
+    if (lane.alts && lane.alts.stamp === stamp) return lane.alts.list;
+    const ends = new Map();
+    for (const dp of _dstPorts(lane.dst, lane.kind)) if (dp && _beltAt(dp.c, dp.r)) ends.set(key(dp.c, dp.r), dp);
+    const used = new Set(lane.keys), list = [], seen = new Set([lane.keys.join(',')]);
+    const s0 = key(lane.sp.c, lane.sp.r);
+    for (let n = 0; n < OVF_MAX; n++) {
+      const keys = _cheapest(s0, ends, used, lane.keys.length * (OVF_PEN + 3) + 40);
+      if (!keys) break;
+      const id = keys.join(',');
+      if (seen.has(id)) break;
+      seen.add(id);
+      let fresh = 0;
+      for (const k of keys) if (!used.has(k)) { fresh++; used.add(k); }
+      if (!fresh) break;
+      const pk = keys[keys.length - 1], dp = ends.get(pk);
+      const outD = _faceDir(dp, lane.dst);
+      if (!outD) break;
+      list.push({ keys, pk, dp, outD, splits: _splitList(keys), acc: 0, credit: 0, lastT: -1e9, win: null, rate: 0 });
+    }
+    lane.alts = { stamp, list };
+    return list;
+  }
+  // Cheapest belt way from tile s0 to any tile in `ends`, a tile in `pen`
+  // costing OVF_PEN steps; null if none costs `most` or less (a way round
+  // the whole network is no overflow).
+  function _cheapest(s0, ends, pen, most) {
+    const dist = new Map([[s0, 0]]), from = new Map();
+    const hk = [s0], hd = [0];
+    const push = (k, d) => {
+      let i = hk.length; hk.push(k); hd.push(d);
+      while (i > 0) { const p = (i - 1) >> 1; if (hd[p] <= d) break; hk[i] = hk[p]; hd[i] = hd[p]; i = p; }
+      hk[i] = k; hd[i] = d;
+    };
+    const pop = () => {
+      const k = hk[0], d = hd[0], lk = hk.pop(), ld = hd.pop();
+      if (hk.length) {
+        let i = 0;
+        for (;;) {
+          const l = 2 * i + 1, r = l + 1;
+          let m = i, md = ld;
+          if (l < hk.length && hd[l] < md) { m = l; md = hd[l]; }
+          if (r < hk.length && hd[r] < md) { m = r; md = hd[r]; }
+          if (m === i) break;
+          hk[i] = hk[m]; hd[i] = hd[m]; i = m;
+        }
+        hk[i] = lk; hd[i] = ld;
+      }
+      return [k, d];
+    };
+    const cap = most;
+    let goal = -1, n = 0;
+    while (hk.length && n++ < 12000) {
+      const [k, d] = pop();
+      if (d > dist.get(k)) continue;
+      if (ends.has(k) && k !== s0) { goal = k; break; }
+      if (d > cap) break;
+      const c = keyC(k), r = keyR(k);
+      for (const st of _steps(c, r)) {
+        const nc = c + st[0], nr = r + st[1];
+        if (!_beltAt(nc, nr)) continue;
+        const nk = key(nc, nr), nd = d + (pen.has(nk) ? OVF_PEN : 1);
+        const od = dist.get(nk);
+        if (od !== undefined && od <= nd) continue;
+        dist.set(nk, nd); from.set(nk, k); push(nk, nd);
+      }
+    }
+    if (goal < 0) return null;
+    const out = [goal];
+    for (let k = goal; k !== s0; ) { k = from.get(k); out.push(k); }
+    return out.reverse();
+  }
+  // The splitters along a way of tile keys, with the side each is left by.
+  function _splitList(keys) {
+    const out = [];
+    for (let i = 0; i + 1 < keys.length; i++) {
+      const c = keyC(keys[i]), r = keyR(keys[i]);
+      const sp = beltOf(GridManager.getEntity(c, r));
+      if (!sp || !sp._splitter) continue;
+      const dc = Math.sign(keyC(keys[i + 1]) - c), dr = Math.sign(keyR(keys[i + 1]) - r);
+      const side = SPLIT_SIDES.findIndex(([sc, sr]) => sc === dc && sr === dr);
+      if (side >= 0) out.push([sp, side]);
+    }
+    return out;
+  }
+
   // Units a second leaving a splitter by each side, counted over RATE_WINDOW
   // game-seconds like the intake rates below; read by the info panel.
   function _meterSplit(sp, side, amount, gt) {
@@ -514,10 +608,43 @@ const BeltCargo = (() => {
         w.n = 0; w.t0 = gt;
       }
       route(src, dst, kind);   // builds lane.splits with the path
-      if (lane.splits) for (const [sp, side] of lane.splits) _meterSplit(sp, side, amount, gt);
     }
-    // What it took of every tile's allowance this tick (see allow()).
-    if (lane.keys) { const id = _tick(); for (const k of lane.keys) _rec(k, kind, id).used += amount; }
+    // What went by the shortest way and what overflowed down other belts,
+    // as allow() planned it this tick, and what that took of every tile's
+    // allowance (see allow()).
+    const id = _tick();
+    let main = amount;
+    const sp = lane.split;
+    if (sp && sp.id === id && sp.parts.length > 1 && lane.alts) {
+      main = Math.min(amount, sp.parts[0]);
+      let left = amount - main;
+      const gt = typeof DayNight !== 'undefined' ? DayNight.getElapsed() : _simTime;
+      for (let i = 1; i < sp.parts.length && left > 1e-12; i++) {
+        const alt = lane.alts.list[i - 1];
+        if (!alt) break;
+        const x = Math.min(left, sp.parts[i]);
+        if (!(x > 0)) continue;
+        left -= x;
+        for (const k of alt.keys) _rec(k, kind, id).used += x;
+        for (const [s2, side] of alt.splits) _meterSplit(s2, side, x, gt);
+        alt.lastT = _simTime;
+        const w = alt.win || (alt.win = { n: 0, t0: gt });
+        if (gt < w.t0) { w.n = 0; w.t0 = gt; }
+        w.n += x;
+        if (gt - w.t0 >= RATE_WINDOW) { alt.rate = w.n / (gt - w.t0); w.n = 0; w.t0 = gt; }
+        alt.acc += x / KIND[kind].upi;
+        if (alt.acc >= 1) { const whole = Math.floor(alt.acc); alt.acc -= whole; alt.credit = Math.min(CREDIT_CAP, alt.credit + whole); }
+      }
+      main += left;   // more than was planned: the main way's
+    }
+    if (lane.splits && main > 0) {
+      const gt = typeof DayNight !== 'undefined' ? DayNight.getElapsed() : _simTime;
+      for (const [s2, side] of lane.splits) _meterSplit(s2, side, main, gt);
+    }
+    if (lane.keys) for (const k of lane.keys) { const r = _rec(k, kind, id); r.used += main; r.prim += main; }
+    if (lane.mTick !== id) { lane.mTick = id; lane.mCur = 0; }
+    lane.mCur += main;
+    if (!(main > 0)) { lane.lastT = _simTime; const pr0 = _prime.get(lane.lk); if (pr0) pr0.wetAt = _simTime; return; }
     lane.lastT = _simTime;
     const pr = _prime.get(lane.lk);
     if (pr) pr.wetAt = _simTime;
@@ -529,7 +656,7 @@ const BeltCargo = (() => {
     // no items at all while the machines on its belt went on filling, and one
     // out-making its consumer jammed its belt with stock the sim still held
     // in the building.
-    lane.acc += amount / KIND[kind].upi;
+    lane.acc += main / KIND[kind].upi;
     if (lane.acc >= 1) {
       let whole = Math.floor(lane.acc);
       lane.acc -= whole;
@@ -670,13 +797,27 @@ const BeltCargo = (() => {
     _shipped(lane.src, lane.kind);
     return it;
   }
+  // An item for goods that overflowed down another belt: it follows that
+  // way (it.via) to its own door of the machine.
+  function _spawnAlt(lane, alt) {
+    const { sp } = lane;
+    const k = key(sp.c, sp.r);
+    if (!_roomAtEntry(k, KIND[lane.kind].gap)) return false;
+    const it = _mkItem(lane.kind, lane.src, sp.c, sp.r, sp.c, sp.r, 0, lane.inD[0], lane.inD[1], false, _nextSeed());
+    it.dst = lane.dst; it.pk = alt.pk; it.dp = alt.dp; it.via = alt.keys; it.vi = 0;
+    _field(alt.pk, alt.dp);
+    _aimExit(it);
+    _items(k).push(it);
+    _shipped(lane.src, lane.kind);
+    return it;
+  }
   // ── Loose items ─────────────────────────────────────────────────
   // An item with no route to a machine — its belt was cut, its destination
   // removed, or its source's belt simply leads nowhere — doesn't vanish: it
   // rolls on along the belt the way it was going and queues at the end of
   // the line. Each frame it looks for a route again (its old destination,
   // or any its source now reaches), so reconnecting the belt sets it off.
-  function _loosen(it) { it.loose = true; it.hop = null; it.stuck = 0; _looseAim(it); }
+  function _loosen(it) { it.loose = true; it.via = null; it.hop = null; it.stuck = 0; _looseAim(it); }
   // Which way `kind` from `src` really runs over belt tile (c, r): the step
   // toward the nearest machine it is routed to, or null when none of its
   // routes crosses the tile. A producer flooding its OUT belt can only point
@@ -743,7 +884,7 @@ const BeltCargo = (() => {
       const h = _nextHop(it.c, it.r, f);
       return !!h && !_isBack(it, h);
     };
-    const adopt = (dst, pk, dp) => { it.dst = dst; it.pk = pk; it.dp = dp; it.loose = false; it.hop = null; it.stuck = 0; _aimExit(it); };
+    const adopt = (dst, pk, dp) => { if (pk !== it.pk) it.via = null; it.dst = dst; it.pk = pk; it.dp = dp; it.loose = false; it.hop = null; it.stuck = 0; _aimExit(it); };
     const cands = [];
     if (it.dst && it.pk && _alive(it.dst)) cands.push([it.dst, it.pk, it.dp]);
     const m = _alive(it.src) && _found.get(it.src);
@@ -819,7 +960,7 @@ const BeltCargo = (() => {
       if (!h || (h[0] === it.hop[0] && h[1] === it.hop[1])) continue;   // same way on: no help
       if (_isBack(it, h)) continue;                                        // would turn it round
       if (!_beltAt(it.c + h[0], it.r + h[1]) || !_roomAtEntry(key(it.c + h[0], it.r + h[1]), gap)) continue;
-      it.dst = lane.dst; it.pk = lane.pk; it.dp = lane.dp;
+      it.dst = lane.dst; it.pk = lane.pk; it.dp = lane.dp; it.via = null;
       it.hop = h; it.ox = Math.sign(h[0]); it.oy = Math.sign(h[1]); it.oj = Math.abs(h[0]) + Math.abs(h[1]) > 1;
       // Already past the middle toward the old exit: pivot from the centre
       // onto the new one, rather than jumping sideways between the two arms.
@@ -949,6 +1090,21 @@ const BeltCargo = (() => {
       const d = _faceDir(it.dp, it.dst) || [it.ox, it.oy];
       it.ox = d[0]; it.oy = d[1]; it.oj = false;
       return true;
+    }
+    if (it.via) {
+      const k = key(it.c, it.r);
+      let i = it.via[it.vi] === k ? it.vi : it.via.indexOf(k, it.vi);
+      if (i < 0) i = it.via.indexOf(k);
+      const nk = i >= 0 && i + 1 < it.via.length ? it.via[i + 1] : -1;
+      const h = nk >= 0 ? [keyC(nk) - it.c, keyR(nk) - it.r] : null;
+      if (h && _beltAt(it.c + h[0], it.r + h[1]) && !(it.pos > 0 && _isBack(it, h))) {
+        it.vi = i;
+        it.ox = Math.sign(h[0]); it.oy = Math.sign(h[1]);
+        it.oj = Math.abs(h[0]) + Math.abs(h[1]) > 1;
+        it.hop = h;
+        return true;
+      }
+      it.via = null;   // off its way (the belt changed): the shortest way on
     }
     const f = _fields.get(it.pk);
     const h = f && _nextHop(it.c, it.r, f);
@@ -1103,6 +1259,22 @@ const BeltCargo = (() => {
     // fixed order the first always won the stub when both had items waiting,
     // and the other's waiting items overflowed CREDIT_CAP and were never shown.
     const spawned = [];
+    // Overflow items share the OUT stub with the lanes' own: every other
+    // frame they go first, or a line kept full by its own items never let
+    // one onto the second belt.
+    const altSpawns = () => {
+      for (const lane of _lanes.values()) {
+        if (lane.dead || !lane.alts || !_alive(lane.src) || !_alive(lane.dst)) continue;
+        for (const alt of lane.alts.list) {
+          if (alt.credit < 1) continue;
+          const it = _spawnAlt(lane, alt);
+          if (it) { alt.credit--; it.paid = true; const m = out.get(lane.src) || {}; m[lane.kind] = (m[lane.kind] || 0) + 1; out.set(lane.src, m); }
+          break;
+        }
+      }
+    };
+    _altFirst = !_altFirst;
+    if (_altFirst) altSpawns();
     for (const [lk, lane] of _lanes) {
       if (lane.dead || !_alive(lane.src) || !_alive(lane.dst)) {
         if (performance.now() - lane.at > ROUTE_TTL) _lanes.delete(lk);
@@ -1137,6 +1309,7 @@ const BeltCargo = (() => {
         _lanes.delete(lk);
       }
     }
+    if (!_altFirst) altSpawns();
     for (const lk of spawned) { const lane = _lanes.get(lk); if (lane) { _lanes.delete(lk); _lanes.set(lk, lane); } }
     // Loose spawns: a dead-end line fills with what its source is holding.
     for (const [src, kind, sp, inD] of _looseSrc) {
@@ -1631,6 +1804,15 @@ const BeltCargo = (() => {
         }
         pc = c; pr = r;
       }
+      if (lane.alts) for (const alt of lane.alts.list) {
+        if (_simTime - alt.lastT > FLOW_LIVE) continue;
+        for (let i = 0; i < alt.keys.length; i++) {
+          const k = alt.keys[i], c = keyC(k), r = keyR(k);
+          const d = i + 1 < alt.keys.length ? _dirIx(Math.sign(keyC(alt.keys[i + 1]) - c), Math.sign(keyR(alt.keys[i + 1]) - r))
+                                            : _dirIx(alt.outD[0], alt.outD[1]);
+          if (d >= 0) _flow.set(k, (_flow.get(k) || 0) | (1 << d));
+        }
+      }
     }
     return _flow;
   }
@@ -1803,7 +1985,7 @@ const BeltCargo = (() => {
     let t = _load.get(k);
     if (!t) _load.set(k, t = {});
     let r = t[kind];
-    if (!r) r = t[kind] = { tick: id, used: 0, cur: new Map(), prev: new Map(), L: -1, cap: 0, busy: 0 };
+    if (!r) r = t[kind] = { tick: id, used: 0, cur: new Map(), prev: new Map(), L: -1, cap: 0, busy: 0, prim: 0, ocur: new Map(), oprev: new Map(), OL: -1, RS: -1 };
     if (r.tick !== id) {
       // busy: how full the tile has run lately, its share of the allowance
       // used, averaged over about a second of ticks (untouched ticks count 0).
@@ -1812,7 +1994,10 @@ const BeltCargo = (() => {
       const old = r.prev;
       old.clear();
       if (gap === 1) { r.prev = r.cur; r.cur = old; } else r.cur.clear();
-      r.tick = id; r.used = 0; r.L = -1;
+      const oold = r.oprev;
+      oold.clear();
+      if (gap === 1) { r.oprev = r.ocur; r.ocur = oold; } else r.ocur.clear();
+      r.tick = id; r.used = 0; r.L = -1; r.prim = 0; r.OL = -1; r.RS = -1;
     }
     return r;
   }
@@ -1831,6 +2016,35 @@ const BeltCargo = (() => {
     }
     return (r.L = left / Math.max(1, n));
   }
+  // What lanes' own ways keep of a tile this tick: each its fair share
+  // (last tick's want, at most the tile's level), or less where its way is
+  // held to less somewhere else (`fair`, the least share it got anywhere).
+  // Overflow only takes the rest. Not what they carried last tick: overflow
+  // squeezing a lane once would then let it squeeze that lane for good.
+  const _keep = (l, w, L) => Math.min(w, L, l.fair === undefined ? Infinity : l.fair);
+  function _reserve(r, capT) {
+    if (r.RS >= 0) return r.RS;
+    const L = _level(r, capT);
+    let sum = 0;
+    for (const [l, w] of r.prev) sum += _keep(l, w, L);
+    return (r.RS = Math.min(capT, sum));
+  }
+  // The same for overflow: the most one lane's overflow may take of what
+  // the tile's own traffic leaves, shared by last tick's overflow wants.
+  function _ovLevel(r, capT) {
+    if (r.OL >= 0) return r.OL;
+    const pool = Math.max(0, capT - _reserve(r, capT));
+    let sum = 0;
+    for (const w of r.oprev.values()) sum += w;
+    if (sum <= pool) return (r.OL = Infinity);
+    const ws = [...r.oprev.values()].sort((a, b) => a - b);
+    let left = pool, n = ws.length;
+    for (const w of ws) {
+      if (w > left / n) break;
+      left -= w; n--;
+    }
+    return (r.OL = left / Math.max(1, n));
+  }
   // How much of `kind` may go from src to dst along their belt this tick,
   // `want` being what dst is after and src has. Infinity with no belt
   // between them.
@@ -1841,18 +2055,70 @@ const BeltCargo = (() => {
     if (!lane.keys) route(src, dst, kind);
     if (!lane.keys) return Infinity;
     const id = _tick(), capT = limit(kind) * _tkDt;
-    let a = Infinity;
+    let a = Infinity, fair = Infinity;
+    const short = [];
     for (const k of lane.keys) {
       const r = _rec(k, kind, id);
       r.cap = capT;
       r.cur.set(lane, (r.cur.get(lane) || 0) + want);
-      const t = Math.min(capT - r.used, _level(r, capT));
-      // Full: it held a lane back and has been running near its limit (one
-      // batch bigger than a tick's allowance on a quiet belt isn't).
-      if (t < want - 1e-9 && r.busy > 0.8) _full.set(k, _gameNow());
+      const L = _level(r, capT);
+      if (L < fair) fair = L;
+      const t = Math.min(capT - r.used, L);
+      if (t < want - 1e-9) short.push([k, r]);
       if (t < a) a = t;
     }
-    return Math.max(0, a);
+    a = Math.max(0, a);
+    lane.fair = fair;
+    let total = a;
+    const parts = [a];
+    // Overflow: what the shortest way can't carry goes down other belts
+    // that reach the same machine (a second belt laid beside a full one, a
+    // loop round), each tile only taking what its own traffic leaves free.
+    if (a < want - 1e-9) {
+      const alts = _altsOf(lane);
+      if (alts.length) {
+        const prim = new Set(lane.keys), plan = new Map();
+        // Other lanes' own ways keep their share of every tile (_reserve, less
+        // what they have already sent this tick): overflow takes the rest.
+        const ownCur = lane.mTick === id ? lane.mCur : 0;
+        for (const alt of alts) {
+          let room = want - total;
+          if (room <= 1e-9) { parts.push(0); continue; }
+          let bind = null;
+          // What the way has free (others' own ways first), then this lane's
+          // share of it against other lanes' overflow: it asks for no more
+          // than the way could carry, so a way blocked further on doesn't
+          // take a share from one that can use it.
+          const free = [];
+          let can = room;
+          for (const k of alt.keys) {
+            const r = _rec(k, kind, id);
+            r.cap = capT;
+            const mine = prim.has(k);
+            const ownKeep = mine && r.prev.has(lane) ? _keep(lane, r.prev.get(lane), _level(r, capT)) : 0;
+            const owed = Math.max(0, (_reserve(r, capT) - ownKeep) - (r.prim - (mine ? ownCur : 0)));
+            const f = capT - r.used - owed - (mine ? a : 0) - (plan.get(k) || 0);
+            free.push(f);
+            if (f < can) can = Math.max(0, f);
+          }
+          for (let i = 0; i < alt.keys.length; i++) {
+            const k = alt.keys[i], r = _rec(k, kind, id);
+            if (can > 0) r.ocur.set(lane, (r.ocur.get(lane) || 0) + can);
+            const f = Math.min(free[i], _ovLevel(r, capT) - (plan.get(k) || 0));
+            if (f < room) { room = Math.max(0, f); bind = [k, r]; }
+          }
+          parts.push(room);
+          if (room > 0) { total += room; for (const k of alt.keys) plan.set(k, (plan.get(k) || 0) + room); }
+          if (bind && total < want - 1e-9) short.push(bind);
+        }
+      }
+    }
+    lane.split = { id, parts };
+    // Full: it held a lane back (no other belt took the rest) and has been
+    // running near its limit (one batch bigger than a tick's allowance on a
+    // quiet belt isn't).
+    if (total < want - 1e-9) for (const [k, r] of short) if (r.busy > 0.8) _full.set(k, _gameNow());
+    return total;
   }
   // True while this belt tile has been holding a line back: it carries all
   // it can of something.
@@ -1866,12 +2132,19 @@ const BeltCargo = (() => {
   function tileLoad(c, r) {
     const k = key(c, r), by = {};
     for (const lane of _lanes.values()) {
-      if (lane.dead || !lane.keys || !lane.keys.includes(k)) continue;
+      if (lane.dead || !lane.keys) continue;
+      let ovf = 0;
+      if (lane.alts) for (const alt of lane.alts.list) {
+        const r2 = _simTime - alt.lastT > RATE_WINDOW * 2 ? 0 : alt.rate;
+        ovf += r2;
+        if (r2 > 0 && alt.keys.includes(k)) by[lane.kind] = (by[lane.kind] || 0) + r2;
+      }
+      if (!lane.keys.includes(k)) continue;
       let rt = 0;
       if (typeof FlowMeter !== 'undefined') {
         const f = FlowMeter.outOf(lane.src).find(x => x.kind === lane.kind);
         const l = f && f.links.find(x => x.ent === lane.dst);
-        if (l) rt = l.rate;
+        if (l) rt = Math.max(0, l.rate - ovf);
       }
       by[lane.kind] = (by[lane.kind] || 0) + rt;
     }
@@ -1892,5 +2165,5 @@ const BeltCargo = (() => {
 
   return { KIND, SPEED, rate, limit, allow, tileFull, tileLoad, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir, tileFlow, flowWanted, renderFlow, arrowsOn, setArrows,
            srcPorts: _srcPorts, dstPorts: _dstPorts, srcKinds: _srcKinds,   // a building's OUT / IN stubs and what it ships (the belt's info panel)
-           _debug: { tiles: _tiles, lanes: _lanes, srcPorts: _srcPorts, dstPorts: _dstPorts, faceDir: _faceDir, inRate: _inRate, taking: _taking, prime: _prime } };
+           _debug: { LIMIT, altsOf: _altsOf, tiles: _tiles, lanes: _lanes, srcPorts: _srcPorts, dstPorts: _dstPorts, faceDir: _faceDir, inRate: _inRate, taking: _taking, prime: _prime } };
 })();
