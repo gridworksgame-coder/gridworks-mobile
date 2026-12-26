@@ -9392,6 +9392,14 @@ function _indWin(P, wa, col) {
 // anything unusual about the context (faded, a filter, a shadow, rotated)
 // draws live as before. The grain inside a shared stamp is the patch of the
 // first window that asked for it, not its own: the same texture, elsewhere.
+//
+// Zooms (2026-12-26). Stamps not used for 30 s go (were 8): the wheel's
+// zooms are steps on a ladder now (camera.js), so a zoom comes back, and
+// its stamps with it. Tried and dropped: stamps as CPU canvases (no replay
+// of their own on the graphics card, but every CPU picture drawn is sent up
+// to the card again each frame: +3-4 ms a frame on its thread standing at
+// night), at most 4 new stamps a frame, and one record of what was asked
+// where shared by all the bitmaps (neither gained anything in fast zooms).
 const WinStamp = (() => {
   const Q = 8;                 // sub-pixel steps per device pixel
   const MAX = 160;             // device px: bigger windows (zoomed right in) draw live
@@ -9401,12 +9409,13 @@ const WinStamp = (() => {
   // position -> the key it last asked for. Buildings of one kind share their
   // windows' geometry, so the position is what tells them apart.
   let seen = new WeakMap(), seenN = 0;
+  const TTL = 30000;
   let on = true, pixels = 0, sweptAt = 0;
   const N = { hit: 0, first: 0, made: 0, live: 0 };   // counts, for stats()
   let _dbg = null;
   function sweep(now) {
     sweptAt = now;
-    for (const [k, s] of stamps) if (now - s.used > 8000) { pixels -= s.cw * s.ch; s.cv.width = s.cv.height = 0; stamps.delete(k); }
+    for (const [k, s] of stamps) if (now - s.used > TTL) { pixels -= s.cw * s.ch; s.cv.width = s.cv.height = 0; stamps.delete(k); }
     if (pixels > 6e6) {        // over budget: the least recently used go first
       const all = [...stamps].sort((p, q) => p[1].used - q[1].used);
       for (const [k, s] of all) { if (pixels <= 4e6) break; pixels -= s.cw * s.ch; s.cv.width = s.cv.height = 0; stamps.delete(k); }

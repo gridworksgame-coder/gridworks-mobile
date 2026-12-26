@@ -34,9 +34,32 @@ const Camera = (() => {
   // the limits as set, divided by the UI scale (see UI_SCALE above)
   let uiK = UI_SCALE;
   const zMin = () => ZOOM_MIN / uiK, zMax = () => ZOOM_MAX / uiK;
-  const FRICTION   = 0.88;   // velocity multiplier per frame (lower = more slide)
-  const KEY_ACCEL  = 0.8;    // keyboard acceleration per frame (world units)
+  // The wheel's zoom levels (2026-12-26). A notch is a step along a fixed
+  // ladder, zMin() * (1 + ZOOM_STEP)^n, the same step in as out. In used to
+  // be x1.12 and out x0.88, so zooming in and back out never came back to a
+  // zoom it had been at (0.336, eight notches in and eight out: 0.299), and
+  // everything kept per zoom (the ground's tiles, the lakes' tiles, the window
+  // stamps, the buildings' bitmaps) was made again at every stop. On the
+  // ladder a zoom back finds them: single notches over Pierce City's homes,
+  // the second time over them, went 25 -> 51-55 fps. A zoom off the ladder
+  // (an old save, a cinematic, a contract's camera, a pinch) goes to the
+  // next level on its way.
+  const LN_STEP = Math.log(1 + ZOOM_STEP);
+  function _zoomLevel(z, inward) {
+    const base = zMin(), k = Math.log(z / base) / LN_STEP;
+    return base * Math.pow(1 + ZOOM_STEP, inward ? Math.floor(k + 1e-6) + 1 : Math.ceil(k - 1e-6) - 1);
+  }
+  // The rates below were tuned at 60 fps, a step a frame. They are taken per
+  // 60th of a second now (2026-12-26): per frame, any dip in the frame rate
+  // slowed a WASD pan down with it, and with the frame cap off a 144 Hz
+  // screen panned the keys 2.4 times as fast as a 60 Hz one (a tester: frame
+  // drops panning toward zones, worse with WASD than with the mouse, whose
+  // drag follows the hand). At 60 fps nothing changes. _k: the last frame's
+  // length in 60ths of a second (keyboardTick).
+  const FRICTION   = 0.88;   // velocity multiplier per 60th of a second (lower = more slide)
+  const KEY_ACCEL  = 0.8;    // keyboard acceleration per 60th of a second (world units)
   const DRAG_INERTIA = 0.75; // how much drag velocity is kept on release
+  let _k = 1;
 
   let panX = 0;
   let panY = 0;
@@ -216,9 +239,10 @@ const Camera = (() => {
       panX += dx;
       panY += dy;
       clampPan();
-      // Feed velocity so inertia kicks in after release
-      vx = dx * DRAG_INERTIA;
-      vy = dy * DRAG_INERTIA;
+      // Feed velocity so inertia kicks in after release (a drag moves the
+      // camera about once a frame: per 60th of a second, that is dx / _k)
+      vx = dx * DRAG_INERTIA / _k;
+      vy = dy * DRAG_INERTIA / _k;
     },
 
     // Called on drag release to let inertia coast naturally
@@ -228,8 +252,7 @@ const Camera = (() => {
 
     zoomAt(sx, sy, delta) {
       if (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.locksInput()) return;
-      const factor = delta > 0 ? 1 + ZOOM_STEP : 1 - ZOOM_STEP;
-      let newZoom = Math.min(zMax(), Math.max(zMin(), zoom * factor));
+      let newZoom = Math.min(zMax(), Math.max(zMin(), _zoomLevel(zoom, delta > 0)));
       // Clamping pan alone still lets the player zoom out until the empty
       // world beyond a limited area fills the screen. Hold zoom at the
       // point where the allowed area exactly fills the viewport.
@@ -323,7 +346,10 @@ const Camera = (() => {
       vx = 0; vy = 0;
     },
 
-    keyboardTick(keys) {
+    // dt: the frame's length in seconds (game_loop.js; at most 0.05).
+    keyboardTick(keys, dt) {
+      _k = dt > 0 ? Math.min(3, dt * 60) : 1;
+      const k = _k, fk = Math.pow(FRICTION, k);
       const pressing =
         keys.has('ArrowLeft')  || keys.has('a') || keys.has('A') ||
         keys.has('ArrowRight') || keys.has('d') || keys.has('D') ||
@@ -335,7 +361,9 @@ const Camera = (() => {
         targetX = null;
         targetY = null;
         manualPanSeq++;
-        const accel = KEY_ACCEL / zoom;
+        // (scaled so the speed it settles at, 400 screen px a second, is the
+        // same at any frame rate)
+        const accel = KEY_ACCEL / zoom * (1 - fk) / (1 - FRICTION);
         if (keys.has('ArrowLeft')  || keys.has('a') || keys.has('A')) vx -= accel;
         if (keys.has('ArrowRight') || keys.has('d') || keys.has('D')) vx += accel;
         if (keys.has('ArrowUp')    || keys.has('w') || keys.has('W')) vy -= accel;
@@ -350,8 +378,9 @@ const Camera = (() => {
       if (targetX !== null) {
         // Smooth recentre animation — override velocity
         vx = 0; vy = 0;
-        panX += (targetX - panX) * EASE;
-        panY += (targetY - panY) * EASE;
+        const ease = 1 - Math.pow(1 - EASE, k);
+        panX += (targetX - panX) * ease;
+        panY += (targetY - panY) * ease;
         if (Math.abs(targetX - panX) < 0.5 && Math.abs(targetY - panY) < 0.5) {
           panX = targetX; panY = targetY;
           targetX = null; targetY = null;
@@ -359,11 +388,11 @@ const Camera = (() => {
         clampPan();
       } else {
         // Apply velocity then friction
-        panX += vx;
-        panY += vy;
+        panX += vx * k;
+        panY += vy * k;
         clampPan();
-        vx   *= FRICTION;
-        vy   *= FRICTION;
+        vx   *= fk;
+        vy   *= fk;
         // Kill tiny velocity to avoid infinite micro-drift
         if (Math.abs(vx) < 0.01) vx = 0;
         if (Math.abs(vy) < 0.01) vy = 0;

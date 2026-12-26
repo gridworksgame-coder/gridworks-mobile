@@ -917,7 +917,7 @@ const GameLoop = (() => {
     // lets any coasting inertia settle, it just adds no new input. Nor while
     // the apocalypse cutscene has the camera.
     const _camLocked = _pauseMenuUp() || (typeof ApocalypseSystem !== 'undefined' && ApocalypseSystem.locksInput());
-    if (!TruckSystem.getDriven() && !(typeof BioHarvester !== 'undefined' && BioHarvester.getDriven())) Camera.keyboardTick(_camLocked ? _NO_KEYS : InputManager.heldKeys);
+    if (!TruckSystem.getDriven() && !(typeof BioHarvester !== 'undefined' && BioHarvester.getDriven())) Camera.keyboardTick(_camLocked ? _NO_KEYS : InputManager.heldKeys, frameDt);
     // The camera can move without the mouse (keys, inertia), so the rubber
     // bands are re-pinned to their start tile each frame, not just on mousemove.
     InputManager.drawDragBoxes();

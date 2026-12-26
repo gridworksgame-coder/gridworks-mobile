@@ -196,7 +196,14 @@ const PowerNetwork = (() => {
   const DROP_REACH = (p) => p.type === T.POLE ? 3.5 : p.type === T.POWERTOWER ? 4.5 : 5;
   const DROP_MAX = 5, DROP_CELL = 8;
   let _drCache = null, _drKey = '', _drTypes = null;
-  function autoDropsOn() { try { return localStorage.getItem('gw_auto_drops') !== '0'; } catch (_) { return true; } }
+  // The setting is read once and kept (2026-12-26): TowerSpans asks for it on
+  // every cable tile drawn, and each read went through localStorage (~10 ms a
+  // second in Pierce City).
+  let _autoDrops = null;
+  function autoDropsOn() {
+    if (_autoDrops === null) { try { _autoDrops = localStorage.getItem('gw_auto_drops') !== '0'; } catch (_) { _autoDrops = true; } }
+    return _autoDrops;
+  }
   // Tiles from support p's centre to e's footprint (0 when over it).
   function _dropGap(p, e) {
     const c = _plCentre(p), x1 = e.col + (e.width || 1), y1 = e.row + (e.height || 1);
@@ -2091,7 +2098,7 @@ const PowerNetwork = (() => {
     dropPreview,
     autoDropsOn,
     // Options > Gameplay > Automatic Power Drops: networks are rebuilt at once.
-    setAutoDrops(on) { try { localStorage.setItem('gw_auto_drops', on ? '1' : '0'); } catch (_) {} invalidateComponents(); },
+    setAutoDrops(on) { _autoDrops = !!on; try { localStorage.setItem('gw_auto_drops', on ? '1' : '0'); } catch (_) {} invalidateComponents(); },
     // Longest overhead span (tiles, centre to centre) that links a support
     // of type a to one of type b; 0 = they never link (a pole and a pylon).
     lineSpan(a, b) {

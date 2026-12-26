@@ -2385,10 +2385,14 @@ const TowerSpans = (() => {
       for (const p of res.path) hidden.add(p);
     }
   }
+  // Automatic Power Drops on or off changes the drops without a topology
+  // change. Compared as two values, no string made: hides() runs for every
+  // cable tile drawn, every frame.
+  let verDrops = null;
   function _fresh() {
-    // Automatic Power Drops on or off changes the drops without a topology change.
-    const v = EntityRegistry.getTopologyVersion() + (typeof PowerNetwork !== 'undefined' && PowerNetwork.autoDropsOn && PowerNetwork.autoDropsOn() ? 'a' : 'b');
-    if (v !== ver) { ver = v; _rebuild(); _addLinks(); }
+    const v = EntityRegistry.getTopologyVersion();
+    const d = typeof PowerNetwork !== 'undefined' && !!PowerNetwork.autoDropsOn && PowerNetwork.autoDropsOn();
+    if (v !== ver || d !== verDrops) { ver = v; verDrops = d; _rebuild(); _addLinks(); }
   }
   // The overhead links themselves (PowerNetwork.lineLinks), which need no
   // cable at all: each drawn once, unless a cable run already strings it.

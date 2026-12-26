@@ -763,8 +763,12 @@ const WaterLook = (() => {
   // the zoom on screen the ones farthest from the view. (The longest unused
   // there too, and a pan that comes round again would find gone just what it
   // comes to next, all the way.) No more than has come in: canvas_pool.js.
+  // Zooms' sets kept: 10 (were 6; 2026-12-26). The wheel's zooms are steps
+  // on a ladder now (camera.js), so a zoom left comes back. The bytes stay
+  // capped as before (TILE_BYTES).
+  let SETS_MAX = 10;
   function trimTiles(keep) {
-    if (sets.size > 6 || tBytes > TILE_BYTES) {
+    if (sets.size > SETS_MAX || tBytes > TILE_BYTES) {
       const l = [], v = view;
       for (const s of sets.values()) for (const [id, t] of s.tiles) {
         if (t.used >= frame - 2 || (!t.cv && keep.includes(s) && s.tiles.size < 4000)) continue;
@@ -772,7 +776,7 @@ const WaterLook = (() => {
       }
       l.sort((a, b) => a[0] - b[0]);
       for (const [, s, id, t] of l) {
-        if (tBytes <= TILE_BYTES * 0.985 && (sets.size <= 6 || keep.includes(s))) continue;
+        if (tBytes <= TILE_BYTES * 0.985 && (sets.size <= SETS_MAX || keep.includes(s))) continue;
         wipeTile(t); s.tiles.delete(id);
       }
       for (const [k, s] of sets) if (!s.tiles.size && !keep.includes(s)) sets.delete(k);
@@ -1500,7 +1504,7 @@ const WaterLook = (() => {
       if (near) markStale(c0, r0, c1, r1);
     },
 
-    _dev: { few: n => { FEW = n; }, shown: () => shown, crop: v => { const was = CROP; if (v !== undefined) CROP = !!v; return was; }, sets: () => sets },
+    _dev: { few: n => { FEW = n; }, shown: () => shown, setsMax: n => { SETS_MAX = n; }, crop: v => { const was = CROP; if (v !== undefined) CROP = !!v; return was; }, sets: () => sets },
     // For checks: how many chunks of the tiles on screen have nothing laid yet,
     // and how many of those tiles are not finished.
     bare() {
