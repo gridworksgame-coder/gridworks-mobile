@@ -1590,6 +1590,8 @@ const MenuSystem = (() => {
     if (tutToggle) tutToggle.checked = !TutorialSystem.isSkipped();
     const chatterToggle = document.getElementById('opt-chatter-toggle');
     if (chatterToggle && typeof CitizenChatter !== 'undefined') chatterToggle.checked = CitizenChatter.isEnabled();
+    const arrowsToggle = document.getElementById('opt-beltarrows-toggle');
+    if (arrowsToggle && BeltCargo.arrowsOn) arrowsToggle.checked = BeltCargo.arrowsOn();
     const dropsToggle = document.getElementById('opt-drops-toggle');
     if (dropsToggle && PowerNetwork.autoDropsOn) dropsToggle.checked = PowerNetwork.autoDropsOn();
     const clockToggle = document.getElementById('opt-24hr-toggle');
@@ -2221,6 +2223,10 @@ const MenuSystem = (() => {
     const _optChatter = document.getElementById('opt-chatter-toggle');
     if (_optChatter) _optChatter.addEventListener('change', e => {
       SFX.click(); if (typeof CitizenChatter !== 'undefined') CitizenChatter.setEnabled(e.target.checked);
+    });
+    const _optArrows = document.getElementById('opt-beltarrows-toggle');
+    if (_optArrows) _optArrows.addEventListener('change', e => {
+      SFX.click(); if (BeltCargo.setArrows) BeltCargo.setArrows(e.target.checked);
     });
     const _optDrops = document.getElementById('opt-drops-toggle');
     if (_optDrops) _optDrops.addEventListener('change', e => {

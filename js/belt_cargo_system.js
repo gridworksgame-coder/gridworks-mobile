@@ -1656,6 +1656,14 @@ const BeltCargo = (() => {
     if (_hovSince < 0) _hovSince = now;
     return now - _hovSince >= HOVER_MS;
   }
+  // Options > Gameplay > Belt Flow Arrows (gw_belt_arrows = '0' is off):
+  // off, none show at all. Read once, kept in step by setArrows.
+  let _arrows = null;
+  function arrowsOn() {
+    if (_arrows === null) { try { _arrows = localStorage.getItem('gw_belt_arrows') !== '0'; } catch (_) { _arrows = true; } }
+    return _arrows;
+  }
+  function setArrows(on) { _arrows = !!on; try { localStorage.setItem('gw_belt_arrows', on ? '1' : '0'); } catch (_) {} }
   // 0..1: how strongly the arrows show this frame.
   function _flowAlpha() {
     const now = performance.now(), dt = Math.min(100, Math.max(0, now - _flowAT));
@@ -1663,7 +1671,7 @@ const BeltCargo = (() => {
     const hov = _hoverWanted(now);
     // Every way in fades (a tool picked or a panel opened as well), eased
     // at both ends so they come and go gently.
-    const want = hov || flowWanted();
+    const want = (hov || flowWanted()) && arrowsOn();
     _flowA = want ? Math.min(1, _flowA + dt / FADE_MS) : Math.max(0, _flowA - dt / FADE_MS);
     return _flowA * _flowA * (3 - 2 * _flowA);
   }
@@ -1882,7 +1890,7 @@ const BeltCargo = (() => {
     return { kind: s.kind, ago: _simTime - s.t };
   }
 
-  return { KIND, SPEED, rate, limit, allow, tileFull, tileLoad, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir, tileFlow, flowWanted, renderFlow,
+  return { KIND, SPEED, rate, limit, allow, tileFull, tileLoad, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir, tileFlow, flowWanted, renderFlow, arrowsOn, setArrows,
            srcPorts: _srcPorts, dstPorts: _dstPorts, srcKinds: _srcKinds,   // a building's OUT / IN stubs and what it ships (the belt's info panel)
            _debug: { tiles: _tiles, lanes: _lanes, srcPorts: _srcPorts, dstPorts: _dstPorts, faceDir: _faceDir, inRate: _inRate, taking: _taking, prime: _prime } };
 })();
