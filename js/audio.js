@@ -1574,10 +1574,15 @@ const FireAudio = (() => {
 
 // ── Weather beds ───────────────────────────────────────────────────
 // A weather loop that fades in to `target` over 3s on start() and back out
-// over 5s on stop(), then lets go of the bed.
+// over 5s on stop(), then lets go of the bed. Played at the Sound Effects
+// level (Options > Audio), followed while the slider moves: these used to
+// set their own level, so only muting reached them (2026-12-26).
 function makeWeatherBedAudio(src, target) {
   let audio = null;
-  let fadeInterval = null;
+  let fadeInterval = null, follow = null;
+  let lvl = 0;   // the fade, 0..target, before the Sound Effects level
+  const sfx = () => (typeof SFX !== 'undefined' && SFX.getVolume ? SFX.getVolume() : 1);
+  const apply = () => { if (audio) audio.volume = lvl * sfx(); };
 
   function clearFade() {
     if (fadeInterval) { clearInterval(fadeInterval); fadeInterval = null; }
@@ -1590,25 +1595,27 @@ function makeWeatherBedAudio(src, target) {
         // Weather is part of the general ambience: still heard over the
         // ashes once the machine beds are muted.
         audio = makeSeamlessBed(src, 1.2, true);
-        audio.volume = 0;
+        lvl = 0; apply();
         audio.start();
+        follow = setInterval(apply, 250);   // the slider, while it plays
       }
       const steps = 30;
       const inc = target / steps;
       fadeInterval = setInterval(() => {
-        audio.volume = Math.min(target, audio.volume + inc);
-        if (audio.volume >= target) clearFade();
+        lvl = Math.min(target, lvl + inc); apply();
+        if (lvl >= target) clearFade();
       }, 3000 / steps);
     },
     stop: () => {
       if (!audio) return;
       clearFade();
       const steps = 50;
-      const dec = audio.volume / steps;
+      const dec = lvl / steps;
       fadeInterval = setInterval(() => {
-        audio.volume = Math.max(0, audio.volume - dec);
-        if (audio.volume <= 0) {
+        lvl = Math.max(0, lvl - dec); apply();
+        if (lvl <= 0) {
           clearFade();
+          clearInterval(follow); follow = null;
           audio.stop();
           audio = null;
         }
@@ -1632,7 +1639,8 @@ const HeavyWindAudio = makeWeatherBedAudio('audio/sfx/heavywind.mp3', 0.5);
 //   • the hiss of driven snow.
 // Gusts are a random walk with now and then a big one, re-aimed every
 // quarter second; the howl and whistle drift left and right. Fades in over
-// four seconds and out over five, like the beds. Through SFX.bus(), with
+// four seconds and out over five, like the beds, at the Sound Effects
+// level. Through SFX.bus(), with
 // the other weather (heard over the ashes too).
 const BlizzardWindAudio = (() => {
   // A little under the storm's wind bed (about -39 dB RMS against its -36
@@ -1685,6 +1693,9 @@ const BlizzardWindAudio = (() => {
     v.roar.g.gain.setTargetAtTime(k * (0.4 + 0.6 * gust), t, T);
     v.roar.fl.frequency.setTargetAtTime(180 + 260 * gust, t, T);
     v.hiss.g.gain.setTargetAtTime(k * (0.2 + 0.3 * gust) * 0.5, t, T);
+    // At the Sound Effects level, followed as the slider moves (the slow
+    // fade-in over its first seconds, quickly after).
+    if (!v.stopping) v.out.gain.setTargetAtTime(LEVEL * SFX.getVolume(), t, t - v.t0 < 4 ? 4 / 3 : 0.1);
   }
   return {
     start() {
@@ -1702,7 +1713,8 @@ const BlizzardWindAudio = (() => {
               hiss: _layer(c, buf, out, 'highpass', 4500, 0.5, false) };
         gust = 0.5; gustTo = 0.6;
       }
-      v.out.gain.setTargetAtTime(LEVEL, c.currentTime, 4 / 3);
+      v.t0 = c.currentTime;
+      v.out.gain.setTargetAtTime(LEVEL * SFX.getVolume(), c.currentTime, 4 / 3);
       if (!timer) timer = setInterval(_step, 250);
       _step();
     },
