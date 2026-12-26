@@ -183,8 +183,8 @@ const TutorialSystem = (() => {
           pauseAnyway: true,
         },
         {
-          text: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere). Poles link to each other overhead, so cable only runs from a building to the nearest pole: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
-          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nPoles up to 4 tiles apart link to each other with an overhead line, no cable between them: cable only runs from a building to the nearest pole (up to 4 cables). Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
+          text: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere). Poles link to each other overhead, and a pole within 3 tiles of a building wires it by itself: Hold LMB and drag to place them in a line.\n\nHOOKUP DEAL: until Mae\'s Cabin has power, cables are FREE and poles are 50% off.",
+          more: "Power Pole can now be unlocked at the Research Station (E opens the Research Station from anywhere).\n\nPoles up to 4 tiles apart link to each other with an overhead line, no cable between them. A building within 3 tiles of a pole is wired to it overhead by itself (Options > Gameplay > Automatic Power Drops); cable only runs to buildings farther off (up to 4 cables). Hold LMB and drag to place one every 4 tiles.\n\nNow get Mae\'s Cabin online. HOOKUP DEAL: until it has power, cables are FREE and poles are 50% off.",
           subject: [T.POLE],
           highlight: T.POLE,
           check: () => {
@@ -901,7 +901,7 @@ const TutorialSystem = (() => {
       steps: [
         {
           text: "Belts carry goods from whatever feeds them to whatever takes from them, by the shortest belt. Which way you drag one doesn't matter.\n\nPick a belt tool to see arrows for the way goods really run.",
-          more: "Belts carry goods from whatever feeds them (a mine, a plant, a Storage Container's OUT stub) to whatever takes from them (a machine's IN stub), by the shortest way along the belt. Which way you drag a belt doesn't matter.\n\nPick a belt tool, or open a belt or a Storage Container, to see arrows on the belts: amber where goods are moving, grey where a route is laid but nothing is being sent, a small ring where a belt leads nowhere that takes its cargo.\n\nA fork shares goods out on its own; click it to set Priority or Ratio. A belt has no speed limit, so one belt carries everything its line makes and a second lane adds nothing. A belt's panel shows its line's supply and how many machines it can feed.",
+          more: "Belts carry goods from whatever feeds them (a mine, a plant, a Storage Container's OUT stub) to whatever takes from them (a machine's IN stub), by the shortest way along the belt. Which way you drag a belt doesn't matter.\n\nPick a belt tool, or open a belt or a Storage Container, to see arrows on the belts: amber where goods are moving, red where a belt is full, grey where a route is laid but nothing is being sent, a small ring where a belt leads nowhere that takes its cargo.\n\nA fork shares goods out on its own; click it to set Priority or Ratio. A belt carries each material up to its own limit: one producer always fits, but a trunk several share can run full, and then a second belt carries the rest. A belt's panel shows its line's supply and how many machines it can feed.",
           subject: [T.CONVEYOR],
           manual: true,
         },

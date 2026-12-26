@@ -29,31 +29,13 @@
 const SolidStorageSystem = (() => {
   const CAPACITY = 1000;  // units of ore (was 600 — raised so the fusion chain's larger lithium goals need a few bins, not a wall of them)
   const OUT_RATE = 90;    // max units/s it can discharge through its OUT stub
-  // A belt hand-off can't outrun the belt: what one carries of this kind
-  // (BeltCargo.rate), but never less than twice what feeds it (its producer's
-  // rate, or `need`) so a line running flat out is never throttled. Without
-  // this a fresh bin swallowed a producer's whole banked buffer in one tick.
-  function beltRate(kind, need = 0) {
-    const belt = typeof BeltCargo !== 'undefined' && BeltCargo.rate ? BeltCargo.rate(kind) : Infinity;
-    const prod = KINDS[kind] && KINDS[kind].rate ? KINDS[kind].rate() : 0;
-    return Math.min(IN_RATE, Math.max(belt, 2 * prod, 2 * need));
-  }
+  // A belt hand-off can't outrun its belt: BeltShare.cap and
+  // BeltCargo.allow hold each one to what the belt carries of that kind,
+  // shared with whatever else rides it. (It used to be the belt's rate but
+  // never less than twice what the line needs, so belts never limited a
+  // line at all.)
+  const belt = (src, dst, kind, want) => typeof BeltCargo !== 'undefined' && BeltCargo.allow ? BeltCargo.allow(src, dst, kind, want) : Infinity;
   const IN_RATE  = 90;    // max units/s it can pull in through its IN stub
-  // Coal a container's line burns: the generators and coke ovens on its OUT
-  // belt, and those fed by every container further down it. Counting only
-  // its own belt, a container that feeds another container saw no need at
-  // all and handed on coal at the bare belt rate (3/s), so a stock pile one
-  // bin back from a row of five generators (3.75/s at Normal) kept them all
-  // running short, taking turns to fire, with a full bin behind them.
-  function _lineNeed(e, seen = new Set()) {
-    if (seen.has(e)) return 0;
-    seen.add(e);
-    const { gens, bins, ovens } = CoalSystem.beltTargets(ports(e).out);
-    let need = gens.length * (EntityDefs[T.COALGENERATOR].coalPerSecond || 0.75)
-             + ovens.length * (EntityDefs[T.COKEOVEN].coalPerSec || 1.5);
-    for (const b of bins) if (b !== e) need += _lineNeed(b, seen);
-    return need;
-  }
   // Left on the producer for its own direct consumers before a bin takes
   // any surplus: RESERVE_SECONDS of its output, capped at RESERVE_FRAC of
   // its buffer. This was a flat fifth of the buffer, which for a Uranium
@@ -200,7 +182,7 @@ const SolidStorageSystem = (() => {
     // stream is still on its way (BeltCargo.reach) is skipped, not waited on.
     let left = room;
     const budget = {};
-    const allow = (kind) => (budget[kind] ??= beltRate(kind) * dt);
+    const allow = (kind) => (budget[kind] ??= IN_RATE * dt);
     for (let _i = 0; _i < run.n && left > 0; _i++) {
       const ent = run.ent[_i], _p = run.par[_i];
       const prev = _p < 0 ? null : run.ent[_p];
@@ -387,17 +369,19 @@ const SolidStorageSystem = (() => {
       // hopper coal for generators flagged this way).
       for (const g of gens) g._fedByPoweredMine = true;
 
-      // At belt pace, but enough to keep every generator and oven on the line going.
-      const genNeed = _lineNeed(e);
-      let budget = Math.min(e._stored, Math.min(OUT_RATE, beltRate('coal', genNeed)) * dt);
+      // At most OUT_RATE, and each hand-off no faster than its belt.
+      let budget = Math.min(e._stored, OUT_RATE * dt);
       const cap = CoalSystem.getHopperCapacity();
       // Generators first, split by hopper room...
       const withRoom = [];
       let total = 0;
       for (const g of gens) {
         if (g._hopperCoal === undefined) g._hopperCoal = 0;
-        const room = cap - g._hopperCoal;
-        if (room > 0 && BeltCargo.reach(e, g, 'coal')) { withRoom.push({ g, room }); total += room; }
+        let room = cap - g._hopperCoal;
+        if (room > 0 && BeltCargo.reach(e, g, 'coal')) {
+          room = Math.min(room, belt(e, g, 'coal', Math.min(room, budget)));
+          if (room > 0) { withRoom.push({ g, room }); total += room; }
+        }
       }
       let moved = 0;
       if (total > 0) {
@@ -418,7 +402,7 @@ const SolidStorageSystem = (() => {
         if (budget <= 0) break;
         if (b === e) continue;
         if (!BeltCargo.reach(e, b, e._solidType || 'coal')) continue;
-        const took = deposit(b, budget, e._solidType || 'coal');
+        const took = deposit(b, Math.min(budget, belt(e, b, e._solidType || 'coal', budget)), e._solidType || 'coal');
         BeltCargo.moved(e, b, e._solidType || 'coal', took);
         moved += took; budget -= took;
       }

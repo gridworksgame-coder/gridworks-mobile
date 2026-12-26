@@ -1590,6 +1590,8 @@ const MenuSystem = (() => {
     if (tutToggle) tutToggle.checked = !TutorialSystem.isSkipped();
     const chatterToggle = document.getElementById('opt-chatter-toggle');
     if (chatterToggle && typeof CitizenChatter !== 'undefined') chatterToggle.checked = CitizenChatter.isEnabled();
+    const dropsToggle = document.getElementById('opt-drops-toggle');
+    if (dropsToggle && PowerNetwork.autoDropsOn) dropsToggle.checked = PowerNetwork.autoDropsOn();
     const clockToggle = document.getElementById('opt-24hr-toggle');
     if (clockToggle) clockToggle.checked = DayNight.isUse24Hour();
     const fahrenheitToggle = document.getElementById('opt-fahrenheit-toggle');
@@ -2219,6 +2221,10 @@ const MenuSystem = (() => {
     const _optChatter = document.getElementById('opt-chatter-toggle');
     if (_optChatter) _optChatter.addEventListener('change', e => {
       SFX.click(); if (typeof CitizenChatter !== 'undefined') CitizenChatter.setEnabled(e.target.checked);
+    });
+    const _optDrops = document.getElementById('opt-drops-toggle');
+    if (_optDrops) _optDrops.addEventListener('change', e => {
+      SFX.click(); if (PowerNetwork.setAutoDrops) PowerNetwork.setAutoDrops(e.target.checked);
     });
     const _optClock = document.getElementById('opt-24hr-toggle');
     if (_optClock) _optClock.addEventListener('change', e => {

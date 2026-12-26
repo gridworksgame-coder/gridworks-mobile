@@ -63,8 +63,12 @@ const CokeOvenSystem = (() => {
     const withRoom = [];
     let total = 0;
     for (const o of ovens) {
-      const room = bunkerRoom(o);
-      if (room > 0 && BeltCargo.reach(src, o, 'coal')) { withRoom.push({ o, room }); total += room; }
+      let room = bunkerRoom(o);
+      // no faster than its belt carries coal (BeltCargo.allow)
+      if (room > 0 && BeltCargo.reach(src, o, 'coal')) {
+        if (BeltCargo.allow) room = Math.min(room, BeltCargo.allow(src, o, 'coal', Math.min(room, budget)));
+        if (room > 0) { withRoom.push({ o, room }); total += room; }
+      }
     }
     if (total <= 0) return 0;
     const give = Math.min(budget, total);

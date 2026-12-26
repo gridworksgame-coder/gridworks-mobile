@@ -581,11 +581,11 @@ const CoalSystem = (() => {
       // generator on the same line. That defeated the whole point of the
       // MK2 mine's doubled output, which is meant to feed two generators
       // at once.
-      // One tick's worth of belt, shared by the generators and then any bins:
-      // a mine with a banked buffer used to dump the lot into the first
-      // Storage Container it reached the moment the belt arrived. Twice the
-      // mine's own rate as a floor, so a running line is never held back.
-      let beltBudget = Math.max(BeltCargo.rate ? BeltCargo.rate('coal') : Infinity, 2 * output * burnRate) * dt;
+      // Each hand-off goes no faster than its belt carries coal
+      // (BeltCargo.allow): a mine with a banked buffer used to dump the lot
+      // into the first Storage Container it reached the moment the belt
+      // arrived. Its belt's limit is a tile's, shared by every lane over it.
+      const belt = (dst, want) => BeltCargo.allow ? BeltCargo.allow(e, dst, 'coal', want) : Infinity;
       if (e._coalBuffer > 0) {
         const withRoom = [];
         let totalSpace = 0;
@@ -596,13 +596,15 @@ const CoalSystem = (() => {
           // their mining rates (_feedShare). It used to go to whichever mine
           // ticked first: with the line oversupplied, the others shipped
           // nothing at all and their belts stood empty while they banked coal.
-          const space = Math.min(hopperCapacity() - g._hopperCoal, _feedShare(g, mineW));
+          let space = Math.min(hopperCapacity() - g._hopperCoal, _feedShare(g, mineW));
           // only once the coal has had time to travel the belt to it
-          if (space > 0 && BeltCargo.reach(e, g, 'coal')) { withRoom.push({ g, space }); totalSpace += space; }
+          if (space > 0 && BeltCargo.reach(e, g, 'coal')) {
+            space = Math.min(space, belt(g, Math.min(space, e._coalBuffer)));
+            if (space > 0) { withRoom.push({ g, space }); totalSpace += space; }
+          }
         }
         if (totalSpace > 0) {
-          const toDistribute = Math.min(e._coalBuffer, totalSpace, beltBudget);
-          beltBudget -= toDistribute;
+          const toDistribute = Math.min(e._coalBuffer, totalSpace);
           for (const { g, space } of withRoom) {
             const share = toDistribute * (space / totalSpace);
             g._hopperCoal += share;
@@ -611,20 +613,18 @@ const CoalSystem = (() => {
           }
         }
         // Then any Coke Oven on the line, into its coal bunker.
-        if (ovens.length && e._coalBuffer > 0 && beltBudget > 0) {
-          const took = CokeOvenSystem.pushCoal(e, ovens, Math.min(e._coalBuffer, beltBudget));
+        if (ovens.length && e._coalBuffer > 0) {
+          const took = CokeOvenSystem.pushCoal(e, ovens, e._coalBuffer);
           e._coalBuffer -= took;
-          beltBudget -= took;
         }
         // Whatever the generators couldn't take overflows into any Storage
         // Container on the line — generators always eat first, so a bin
         // banks surplus rather than competing with them.
         for (const b of bins) {
-          if (e._coalBuffer <= 0 || beltBudget <= 0) break;
+          if (e._coalBuffer <= 0) break;
           if (!BeltCargo.reach(e, b, 'coal')) continue;
-          const took = SolidStorageSystem.deposit(b, Math.min(e._coalBuffer, beltBudget), 'coal');
+          const took = SolidStorageSystem.deposit(b, Math.min(e._coalBuffer, belt(b, e._coalBuffer)), 'coal');
           e._coalBuffer -= took;
-          beltBudget -= took;
           BeltCargo.moved(e, b, 'coal', took);
         }
       }

@@ -1097,10 +1097,8 @@ const BeltShare = (() => {
     split(all, base, 0);
     return out;
   }
-  return {
-    // The most `dst` may take from `src` this tick. `stock` is what src holds
-    // now (read at the source's first draw of the tick), `want` what dst is after.
-    cap(src, dst, stock, want, kind) {
+  // The fair share alone (cap() adds the belt's limit).
+  function share(src, dst, stock, want, kind) {
       if (!src || !dst || !(want > 0)) return Infinity;
       let m = S.get(src);
       if (!m) S.set(src, m = {});
@@ -1118,6 +1116,17 @@ const BeltShare = (() => {
       if (!prev || prev.size === 0 || (prev.size === 1 && prev.has(dst))) return Infinity;
       if (!s.alloc) s.alloc = forkfill(s.base, prev, src, kind);
       return s.alloc.has(dst) ? s.alloc.get(dst) : s.base / (prev.size + 1);
+  }
+  return {
+    // The most `dst` may take from `src` this tick. `stock` is what src holds
+    // now (read at the source's first draw of the tick), `want` what dst is
+    // after. Also no more than the belt between them carries this tick
+    // (BeltCargo.allow), asked only when there is something to send.
+    cap(src, dst, stock, want, kind) {
+      const s = share(src, dst, stock, want, kind);
+      if (!src || !dst || !(want > 0) || typeof BeltCargo === 'undefined' || !BeltCargo.allow) return s;
+      const w = Math.min(want, s, stock == null ? want : stock);
+      return w > 0 ? Math.min(s, BeltCargo.allow(src, dst, kind, w)) : s;
     },
   };
 })();

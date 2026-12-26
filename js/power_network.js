@@ -180,6 +180,123 @@ const PowerNetwork = (() => {
     return (_plCache = { pairs, of });
   }
 
+  // ── Service drops ──────────────────────────────────────────────
+  // A building that draws power, with no cable touching it, is wired from
+  // the nearest Power Pole, Power Tower or HV pylon in reach by an overhead
+  // drop: no cable to draw (a tester, then Pierce, 2026-12-26). Homes,
+  // shops and works touching each other share power anyway, so a touching
+  // block of them is one cluster and gets one drop. A cluster that already
+  // has a cable on any side is left as it is: a drop never joins a building
+  // to a second network it wasn't on (old saves keep their networks).
+  // Reach, from the support's centre to the nearest edge of the building:
+  // DROP_REACH. Derived from where things stand, never saved, like
+  // lineLinks. Off in Options > Gameplay > Automatic Power Drops
+  // (gw_auto_drops = '0'); floodFill crosses drops both ways, TowerSpans
+  // draws them (render_grid_electric.js).
+  const DROP_REACH = (p) => p.type === T.POLE ? 3.5 : p.type === T.POWERTOWER ? 4.5 : 5;
+  const DROP_MAX = 5, DROP_CELL = 8;
+  let _drCache = null, _drKey = '', _drTypes = null;
+  function autoDropsOn() { try { return localStorage.getItem('gw_auto_drops') !== '0'; } catch (_) { return true; } }
+  // Tiles from support p's centre to e's footprint (0 when over it).
+  function _dropGap(p, e) {
+    const c = _plCentre(p), x1 = e.col + (e.width || 1), y1 = e.row + (e.height || 1);
+    return Math.hypot(Math.max(e.col - c.x, 0, c.x - x1), Math.max(e.row - c.y, 0, c.y - y1));
+  }
+  // [wc, wr, bc, br]: the tile just outside e on the side facing p, and e's
+  // tile beside it: where TowerSpans clamps the drop to the wall.
+  function _dropAt(p, e) {
+    const c = _plCentre(p), w = e.width || 1, h = e.height || 1;
+    const bc = Math.min(e.col + w - 1, Math.max(e.col, Math.floor(c.x)));
+    const br = Math.min(e.row + h - 1, Math.max(e.row, Math.floor(c.y)));
+    const dx = c.x < e.col ? e.col - c.x : c.x > e.col + w ? c.x - (e.col + w) : 0;
+    const dy = c.y < e.row ? e.row - c.y : c.y > e.row + h ? c.y - (e.row + h) : 0;
+    if (dx > 0 && dx >= dy) return c.x < e.col ? [e.col - 1, br, e.col, br] : [e.col + w, br, e.col + w - 1, br];
+    if (dy > 0) return c.y < e.row ? [bc, e.row - 1, bc, e.row] : [bc, e.row + h, bc, e.row + h - 1];
+    return [bc, e.row + h, bc, e.row + h - 1];
+  }
+  function _dropTypes() {
+    if (_drTypes) return _drTypes;
+    const skip = new Set([T.WIRE, T.POLE, T.POWERTOWER, T.HVPYLON, T.LAMP, T.CAMERA, T.GOVERNOR, T.PROTECTOR, T.PROTECTOR2, T.PROTECTOR3].filter(t => t !== undefined));
+    const s = new Set([T.HOUSE, T.COMMERCIAL, T.INDUSTRIAL, T.CELLTOWER, T.FIBERHUB, T.EVCHARGER,
+      ...(typeof POWERED_PARK_TYPES !== 'undefined' ? POWERED_PARK_TYPES : [])].filter(t => t !== undefined));
+    for (const t of Object.keys(EntityDefs)) if ((EntityDefs[t] && EntityDefs[t].powerInput || 0) > 0) s.add(t);
+    for (const t of skip) s.delete(t);
+    return (_drTypes = [...s].sort());
+  }
+  // { of: Map(entity -> [entities it drops to]), pairs: [[support, building, at]],
+  //   loose: [{ members, d, box }] every cluster with no cable (d: its drop's gap, Infinity with none) }
+  function dropLinks() {
+    const on = autoDropsOn(), key = EntityRegistry.getTopologyVersion() + (on ? 'a' : 'b');
+    if (_drCache && key === _drKey) return _drCache;
+    _drKey = key;
+    const of = new Map(), pairs = [], loose = [];
+    _drCache = { of, pairs, loose };
+    if (!on) return _drCache;
+    const relays = [...EntityRegistry.getByType(T.POLE), ...EntityRegistry.getByType(T.POWERTOWER), ...(T.HVPYLON ? EntityRegistry.getByType(T.HVPYLON) : [])];
+    if (!relays.length) return _drCache;
+    const grid = new Map();
+    for (const p of relays) {
+      const c = _plCentre(p), k = Math.floor(c.x / DROP_CELL) + ',' + Math.floor(c.y / DROP_CELL);
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(p);
+    }
+    const done = new Set();
+    for (const t of _dropTypes()) for (const e of EntityRegistry.getByType(t)) {
+      if (done.has(e) || GridManager.getEntity(e.col, e.row) !== e) continue;
+      const members = [e];
+      done.add(e);
+      let wired = false;
+      for (let i = 0; i < members.length && i < 4000; i++) {
+        const m = members[i], prop = isProperty(m);
+        for (const n of GridManager.getNeighbours(m.col, m.row)) {
+          const ne = n.entity;
+          if (!ne || ne === m) continue;
+          if (_wireLike(ne)) { wired = true; continue; }
+          if (prop && !done.has(ne) && isProperty(ne)) { done.add(ne); members.push(ne); }
+        }
+      }
+      if (wired) continue;
+      let best = null, bm = null, bd = Infinity, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const m of members) {
+        x0 = Math.min(x0, m.col); y0 = Math.min(y0, m.row);
+        x1 = Math.max(x1, m.col + (m.width || 1)); y1 = Math.max(y1, m.row + (m.height || 1));
+        const gx0 = Math.floor((m.col - DROP_MAX) / DROP_CELL), gx1 = Math.floor((m.col + (m.width || 1) + DROP_MAX) / DROP_CELL);
+        const gy0 = Math.floor((m.row - DROP_MAX) / DROP_CELL), gy1 = Math.floor((m.row + (m.height || 1) + DROP_MAX) / DROP_CELL);
+        for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) for (const p of grid.get(gx + ',' + gy) || []) {
+          const d = _dropGap(p, m);
+          if (d > DROP_REACH(p)) continue;
+          // Nearest wins; a tie goes to the support and building first in
+          // reading order, so the same world always wires the same way.
+          if (d < bd - 1e-9 || (Math.abs(d - bd) <= 1e-9 && (p.row - best.row || p.col - best.col || m.row - bm.row || m.col - bm.col) < 0)) { bd = d; best = p; bm = m; }
+        }
+      }
+      loose.push({ members, d: bd, box: [x0, y0, x1, y1] });
+      if (!best) continue;
+      pairs.push([best, bm, _dropAt(best, bm)]);
+      if (!of.has(best)) of.set(best, []);
+      of.get(best).push(bm);
+      of.set(bm, [best]);
+    }
+    return _drCache;
+  }
+  // The drops a pole, tower or pylon put down at (col, row) would make:
+  // each cable-less cluster in reach that it would be nearer to than its
+  // drop now. [[ghost, building, at]], for the placement preview.
+  function dropPreview(type, col, row) {
+    const d = EntityDefs[type];
+    if (!d || !autoDropsOn()) return [];
+    const g = { type, col, row, width: d.width || 1, height: d.height || 1, powered: true };
+    const c = _plCentre(g), reach = DROP_REACH(g), out = [];
+    for (const L of dropLinks().loose) {
+      const [x0, y0, x1, y1] = L.box;
+      if (c.x < x0 - reach || c.x > x1 + reach || c.y < y0 - reach || c.y > y1 + reach) continue;
+      let bm = null, bd = Infinity;
+      for (const m of L.members) { const dd = _dropGap(g, m); if (dd < bd) { bd = dd; bm = m; } }
+      if (bm && bd <= reach && bd < L.d - 1e-9) out.push([g, bm, _dropAt(g, bm)]);
+    }
+    return out;
+  }
+
   // ── HV overhead lines ───────────────────────────────────────────
   // Every HV Transmission Pylon links to its neighbours within its def's
   // hvSpan (tiles, centre to centre): the shortest links that join them all
@@ -1053,6 +1170,7 @@ const PowerNetwork = (() => {
 
   // BFS from a seed tile; returns deduplicated connected entities
   function floodFill(startCol, startRow, visited) {
+    const _drops = dropLinks().of;
     const component = [];
     const seen      = new Set();   // dedup multi-tile entities
     const queue = [{ col: startCol, row: startRow }];
@@ -1168,6 +1286,17 @@ const PowerNetwork = (() => {
           visited[pidx] = 1;
           queue.push({ col: p.col, row: p.row });
         }
+      }
+
+      // Along a service drop (dropLinks): support to building, building to
+      // support, no cable between.
+      const _dl = _drops.get(entity);
+      if (_dl) for (const p of _dl) {
+        if (!canConnect(p) || p.failed) continue;
+        const pidx = p.row * COLS + p.col;
+        if (visited[pidx]) continue;
+        visited[pidx] = 1;
+        queue.push({ col: p.col, row: p.row });
       }
 
       // Across a well's open crater tiles (see _buildCraterMap).
@@ -1958,6 +2087,11 @@ const PowerNetwork = (() => {
     recomputeWireHops: forceRecomputeWireHops,
     hvLinks,
     lineLinks,
+    dropLinks,
+    dropPreview,
+    autoDropsOn,
+    // Options > Gameplay > Automatic Power Drops: networks are rebuilt at once.
+    setAutoDrops(on) { try { localStorage.setItem('gw_auto_drops', on ? '1' : '0'); } catch (_) {} invalidateComponents(); },
     // Longest overhead span (tiles, centre to centre) that links a support
     // of type a to one of type b; 0 = they never link (a pole and a pylon).
     lineSpan(a, b) {

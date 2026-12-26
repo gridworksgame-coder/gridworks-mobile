@@ -2386,7 +2386,8 @@ const TowerSpans = (() => {
     }
   }
   function _fresh() {
-    const v = EntityRegistry.getTopologyVersion();
+    // Automatic Power Drops on or off changes the drops without a topology change.
+    const v = EntityRegistry.getTopologyVersion() + (typeof PowerNetwork !== 'undefined' && PowerNetwork.autoDropsOn && PowerNetwork.autoDropsOn() ? 'a' : 'b');
     if (v !== ver) { ver = v; _rebuild(); _addLinks(); }
   }
   // The overhead links themselves (PowerNetwork.lineLinks), which need no
@@ -2398,6 +2399,9 @@ const TowerSpans = (() => {
       if (have.has(a.col + ',' + a.row + '|' + b.col + ',' + b.row) || have.has(b.col + ',' + b.row + '|' + a.col + ',' + a.row)) continue;
       spans.push({ a, b, path: [] });
     }
+    // Service drops with no cable at all (PowerNetwork.dropLinks): pole top
+    // to the building's wall, drawn as the cable-run drops above are.
+    if (PowerNetwork.dropLinks) for (const [a, b, at] of PowerNetwork.dropLinks().pairs) spans.push({ a, b, path: [], drop: at });
   }
   return {
     hides(e) { _fresh(); return hidden.has(e); },
@@ -2687,6 +2691,13 @@ function renderLinePlacement(type, col, row, t) {
   ctx.fillStyle = 'rgba(127,208,255,0.04)'; ctx.fill();
   ctx.setLineDash([]); ctx.lineCap = 'round';
   const TA = towerTips(g), gx = cx, gy = (row + g.height) * TILE;
+  // The buildings it would wire with a drop of its own (dropPreview).
+  if (PowerNetwork.dropPreview) {
+    const vx0 = (col - 8) * TILE, vx1 = (col + 9) * TILE, vy0 = (row - 8) * TILE, vy1 = (row + 9) * TILE;
+    ctx.globalAlpha = 0.9;
+    for (const [gh, b, at] of PowerNetwork.dropPreview(type, col, row)) _drawServiceDrop(gh, b, [], at, t, vx0, vx1, vy0, vy1);
+    ctx.globalAlpha = 1;
+  }
   for (const p of P.inReach) {
     const near = p === P.near, poles = (type === T.POLE) + (p.type === T.POLE);
     const lw = type === T.HVPYLON || p.type === T.HVPYLON ? 1.15 : poles === 2 ? 0.7 : 0.85;

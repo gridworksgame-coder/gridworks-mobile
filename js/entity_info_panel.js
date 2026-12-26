@@ -571,8 +571,7 @@ const EntityInfoPanel = (() => {
   // one's own "Enough For" row uses, so a line's count is the sum of its
   // mines' — over what one machine draws at its normal rate (for the Core
   // Works and the Spent Fuel Pool, which take in batches, the most they will
-  // take). Belts set no limit: the sim moves whatever its producers make,
-  // however many feed one belt, so neither does this. Storage Containers
+  // take), no more than one belt carries (BeltCargo.limit). Storage Containers
   // aren't counted as consumers: they take whatever arrives.
   // Which leg of the spent fuel line a belt is on: true past a pool's
   // COOLED FUEL OUT, false between a reactor and a pool.
@@ -698,6 +697,21 @@ const EntityInfoPanel = (() => {
     for (const b of list) { const l = (EntityDefs[b.type] || {}).label || b.type; by.set(l, (by.get(l) || 0) + 1); }
     return [...by].map(([l, n]) => `${n} ${_plural(l, n)}`).join(', ');
   }
+  // Capacity: each material riding this belt tile, at its real rate against
+  // what one belt carries of it, and whether it is holding a line back.
+  function beltCapacityRow(e, kind, row) {
+    const BC = typeof BeltCargo !== 'undefined' ? BeltCargo : null;
+    if (!BC || !BC.tileLoad) return row('Capacity', 'Each material up to its own limit', 'dim');
+    const name = (k) => (typeof SolidStorageSystem !== 'undefined' && SolidStorageSystem.label && SolidStorageSystem.label(k)) || k;
+    const loads = BC.tileLoad(e.col, e.row);
+    if (!loads.length) {
+      return row('Capacity', kind ? `Up to ${_fmtN(BC.limit(kind))}/s of ${name(kind)}` : 'Each material up to its own limit', 'dim');
+    }
+    const full = loads.some(l => l.full);
+    const txt = loads.map(l => `${name(l.kind)} ${_fmtN(l.rate)} of ${_fmtN(l.limit)}/s (${Math.round(100 * l.rate / l.limit)}%)`).join(', ');
+    return row('Capacity', txt + (full ? ': full, holding its line back. Lay a second belt, or split the line' : ''), full ? 'warn' : 'dim');
+  }
+
   function beltFeedRows(e, kind, row) {
     let feeds = _beltFeeds(kind).filter(([, per]) => per > 0);
     if (!feeds.length) return [];
@@ -730,6 +744,13 @@ const EntityInfoPanel = (() => {
           + (unpowered ? ` (${unpowered} unpowered: nothing until they are)` : ''), supply > 0 ? '' : 'bad'));
         if (stored > 0) rows.push(row('In Storage', `${Math.round(stored)} more banked in ${_countNames(bins)}, sent on as machines need it`, 'dim'));
       }
+    }
+    // One belt carries only so much (BeltCargo.limit): a line making more
+    // feeds only that much down any one belt.
+    const lim = typeof BeltCargo !== 'undefined' && BeltCargo.limit ? BeltCargo.limit(kind) : Infinity;
+    if (supply > lim + 1e-6) {
+      rows.push(row('Belt Limit', `One belt carries ${_fmtN(lim)}/s of this: lay a second belt for the rest`, 'warn'));
+      supply = lim;
     }
     if (!(supply > 0)) {
       const emptyBin = line.sources.some(b => b.type === T.SOLIDSTORAGE);
@@ -4927,11 +4948,11 @@ const EntityInfoPanel = (() => {
       section(
         row('Carrying',  hasLine ? material : withRate(material, e._flowRate)),
         ...feed,
-        // Belts never hold a line back (the sim's hand-offs take at least
-        // twice what the line needs), so one belt is always enough; and they
-        // run from feeder to taker, not the way they were dragged.
+        // What rides this tile against what one belt carries of it
+        // (BeltCargo.tileLoad / limit); belts run from feeder to taker, not
+        // the way they were dragged.
         ...(e._udgBelt ? [] : [
-          row('Capacity',  'No limit: one belt carries its line\'s whole supply', 'dim'),
+          beltCapacityRow(e, kind, row),
           row('Direction', 'From what feeds it to what takes from it, whichever way it was laid. Arrows on the belts show the way while this panel is open', 'dim'),
         ]),
         ...(e._udgBelt ? [

@@ -6538,6 +6538,13 @@ window.addEventListener('pointerdown', e => {
             </label>
           </div>
           <div class="options-row">
+            <div class="opx-text"><label class="options-label" for="opt-drops-toggle">Automatic Power Drops</label><div class="opx-hint">A building with no cable is wired from the nearest Power Pole, Power Tower or HV pylon in reach by an overhead line. Off: run a cable to it yourself.</div></div>
+            <label class="opt-toggle">
+              <input type="checkbox" id="opt-drops-toggle">
+              <span class="opt-toggle-slider"></span>
+            </label>
+          </div>
+          <div class="options-row">
             <div class="opx-text"><label class="options-label" for="opt-autosave">Autosave</label><div class="opx-hint">How often the game saves by itself.</div></div>
             <div class="options-slider-wrap">
               <input type="range" class="options-slider" id="opt-autosave" min="0" max="600" step="30" value="180" aria-valuemin="0" aria-valuemax="600" aria-label="Autosave interval, off to 10 minutes">

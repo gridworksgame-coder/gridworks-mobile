@@ -377,7 +377,7 @@ const BeltCargo = (() => {
     const inD  = _faceDir(best.sp, src);
     const outD = _faceDir(best.dp, dst);
     if (!inD || !outD) return null;
-    Object.assign(lane, { dead: false, sp: best.sp, pk: best.pk, dp: best.dp, inD, outD, len: best.d + 1, path: null });
+    Object.assign(lane, { dead: false, sp: best.sp, pk: best.pk, dp: best.dp, inD, outD, len: best.d + 1, path: null, keys: null });
     return lane;
   }
   // The belt tiles from `src`'s OUT stub to `dst`'s IN stub, in order, as
@@ -389,16 +389,17 @@ const BeltCargo = (() => {
     if (!lane) return null;
     if (!lane.path) {
       const f = _field(lane.pk, lane.dp);
-      const path = [], cs = [], rs = [];
+      const path = [], cs = [], rs = [], keys = [];
       let c = lane.sp.c, r = lane.sp.r;
       for (let n = 0; n < 6000; n++) {
-        path.push(c + ',' + r); cs.push(c); rs.push(r);
+        path.push(c + ',' + r); cs.push(c); rs.push(r); keys.push(key(c, r));
         if (key(c, r) === lane.pk) break;
         const h = _nextHop(c, r, f);
         if (!h) break;
         c += h[0]; r += h[1];
       }
       lane.path = path;
+      lane.keys = keys;   // the same tiles as tile keys, for the belt limits
       // Conveyor Splitters on the way, with the side each is left by, so
       // moved() can meter every splitter's ways out for its info panel.
       lane.splits = [];
@@ -515,6 +516,8 @@ const BeltCargo = (() => {
       route(src, dst, kind);   // builds lane.splits with the path
       if (lane.splits) for (const [sp, side] of lane.splits) _meterSplit(sp, side, amount, gt);
     }
+    // What it took of every tile's allowance this tick (see allow()).
+    if (lane.keys) { const id = _tick(); for (const k of lane.keys) _rec(k, kind, id).used += amount; }
     lane.lastT = _simTime;
     const pr = _prime.get(lane.lk);
     if (pr) pr.wetAt = _simTime;
@@ -1538,7 +1541,7 @@ const BeltCargo = (() => {
     }
   }
 
-  function clear() { _tiles.clear(); _lanes.clear(); _fields.clear(); _prime.clear(); _seenOn.clear(); _inAcc.clear(); _inRate.clear(); _scanQ = null; _owed = 0; _owedReal = 0; }
+  function clear() { _load.clear(); _full.clear(); _tiles.clear(); _lanes.clear(); _fields.clear(); _prime.clear(); _seenOn.clear(); _inAcc.clear(); _inRate.clear(); _scanQ = null; _owed = 0; _owedReal = 0; }
 
   // ── Save / load ─────────────────────────────────────────────────
   // Every item out on the belts, where it is and where it's headed, so a
@@ -1641,6 +1644,29 @@ const BeltCargo = (() => {
   }
   // Shown while a belt tool is in hand, or a belt's or a Storage Container's
   // panel is open.
+  // Also once the cursor has rested on a belt for HOVER_MS (Pierce,
+  // 2026-12-26: 1.5 s, then half that); moving along the line keeps them
+  // up, they fade in and out.
+  const HOVER_MS = 750, FADE_MS = 450;
+  let _hovSince = -1, _flowA = 0, _flowAT = 0;
+  function _hoverWanted(now) {
+    const s = typeof InputManager !== 'undefined' && InputManager.state;
+    const on = !!(s && GridManager.inBounds(s.hoverCol, s.hoverRow) && _beltAt(s.hoverCol, s.hoverRow));
+    if (!on) { _hovSince = -1; return false; }
+    if (_hovSince < 0) _hovSince = now;
+    return now - _hovSince >= HOVER_MS;
+  }
+  // 0..1: how strongly the arrows show this frame.
+  function _flowAlpha() {
+    const now = performance.now(), dt = Math.min(100, Math.max(0, now - _flowAT));
+    _flowAT = now;
+    const hov = _hoverWanted(now);
+    // Every way in fades (a tool picked or a panel opened as well), eased
+    // at both ends so they come and go gently.
+    const want = hov || flowWanted();
+    _flowA = want ? Math.min(1, _flowA + dt / FADE_MS) : Math.max(0, _flowA - dt / FADE_MS);
+    return _flowA * _flowA * (3 - 2 * _flowA);
+  }
   function flowWanted() {
     const tool = typeof InputManager !== 'undefined' && InputManager.state && InputManager.state.selectedTool;
     if (tool === T.CONVEYOR || tool === T.UNDERGNDCONVEYOR || tool === T.CONVEYORSPLITTER) return true;
@@ -1654,15 +1680,18 @@ const BeltCargo = (() => {
   // where a route is laid but nothing is being sent. Tiles no route crosses
   // get a small grey ring (a branch that leads to nothing that takes it).
   function renderFlow(g, cStart, cEnd, rStart, rEnd, t) {
-    if (!flowWanted()) return;
+    const alpha = _flowAlpha();
+    if (!(alpha > 0.01)) return;
     const map = _flowMap();
     const z = typeof Camera !== 'undefined' ? Camera.zoom : 1;
-    const lw = Math.max(1.1, 1.5 / z);
+    const lw = Math.max(1.3, 1.8 / z);
     // Zoomed out an arrow a fifth of a tile is a speck: grow them, and draw
     // only every third tile of a run so they don't merge into a line.
     const grow = Math.min(2.4, Math.max(1, 0.8 / z));
     const step = z < 0.6 ? 3 : 1;
-    const live = [], idle = [], none = [];
+    // Full: a tile at its limit (tileFull), arrows in a muted red.
+    const live = [], idle = [], none = [], full = [];
+    const now = _gameNow();
     for (let r = rStart; r <= rEnd; r++) for (let c = cStart; c <= cEnd; c++) {
       const b = _beltAt(c, r);
       if (!b || b._udgBelt && GridManager.getEntity(c, r) !== b) continue;
@@ -1670,13 +1699,16 @@ const BeltCargo = (() => {
       if (step > 1 && (c + r) % step) continue;
       if (!bits) { none.push(c, r); continue; }
       const n = ((bits | (bits >> 4)) & 15).toString(2).replace(/0/g, '').length;
+      const ft = _full.size ? _full.get(key(c, r)) : undefined;
+      const hot = ft !== undefined && now - ft >= 0 && now - ft < FULL_SHOW;
       for (let d = 0; d < 4; d++) {
         const on = bits & (1 << d), off = !on && (bits & (16 << d));
-        if (on || off) (on ? live : idle).push(c, r, d, n);
+        if (on || off) (on ? (hot ? full : live) : idle).push(c, r, d, n);
       }
     }
-    if (!live.length && !idle.length && !none.length) return;
+    if (!live.length && !idle.length && !none.length && !full.length) return;
     g.save();
+    g.globalAlpha *= alpha;
     g.lineCap = 'round'; g.lineJoin = 'round';
     const head = (list, fill, stroke) => {
       g.beginPath();
@@ -1693,31 +1725,150 @@ const BeltCargo = (() => {
         g.lineTo(cx - dc * s * 0.6 - px * s * 0.9, cy - dr * s * 0.6 - py * s * 0.9);
         g.closePath();
       }
+      // A soft dark halo first, so they stand out on snow (Pierce,
+      // 2026-12-26: "in snow its kinda hard to see"), then the outline.
+      g.lineWidth = lw * 3.2; g.strokeStyle = 'rgba(0,0,0,0.16)'; g.stroke();
+      g.lineWidth = lw * 2;   g.strokeStyle = 'rgba(0,0,0,0.22)'; g.stroke();
       g.lineWidth = lw; g.strokeStyle = stroke; g.stroke();
       g.fillStyle = fill; g.fill();
     };
-    // Kept quiet (Pierce, 2026-12-26: "a bit more lowkey"): small, see-through, no pulse.
-    if (idle.length) head(idle, 'rgba(160,166,176,0.45)', 'rgba(0,0,0,0.3)');
-    if (live.length) head(live, 'rgba(232,176,92,0.62)', 'rgba(30,16,0,0.4)');
+    // Kept quiet (Pierce, 2026-12-26: "a bit more lowkey"): small, no pulse;
+    // then made clearer ("make sure theyre visible").
+    // Dark outlines so they read on snow and on dark belts alike.
+    if (idle.length) head(idle, 'rgba(186,192,202,0.8)', 'rgba(16,18,22,0.75)');
+    if (live.length) head(live, 'rgba(244,182,84,0.95)', 'rgba(40,20,0,0.85)');
+    if (full.length) head(full, 'rgba(236,92,70,0.95)', 'rgba(48,6,0,0.85)');
     if (none.length) {
       g.beginPath();
       for (let i = 0; i < none.length; i += 2) {
         const cx = none[i] * TILE + TILE / 2, cy = none[i + 1] * TILE + TILE / 2;
         const rr = TILE * 0.09 * grow; g.moveTo(cx + rr, cy); g.arc(cx, cy, rr, 0, Math.PI * 2);
       }
-      g.lineWidth = lw * 0.8; g.strokeStyle = 'rgba(150,156,164,0.4)'; g.stroke();
+      g.lineWidth = lw * 2.4; g.strokeStyle = 'rgba(0,0,0,0.4)'; g.stroke();
+      g.lineWidth = lw * 0.8; g.strokeStyle = 'rgba(176,182,192,0.7)'; g.stroke();
     }
     g.restore();
   }
 
-  // What a belt can physically carry of `kind`, units per game-second:
-  // items packed nose to tail (gap apart) moving at SPEED. The sim uses it to
-  // keep a hand-off from emptying a whole buffer in one tick (a mine's
-  // backlog into a fresh Storage Container, say), so stock arrives at the
-  // pace the belt shows it arriving.
+  // What a belt shows packed of `kind`, units per game-second: items nose to
+  // tail (gap apart) moving at SPEED.
   function rate(kind) {
     const K = KIND[kind];
     return K ? SPEED / K.gap * K.upi : Infinity;
+  }
+
+  // ── Belt limits ──────────────────────────────────────────────────
+  // A belt tile carries at most limit(kind) units a game-second of each
+  // kind, whatever lanes share it (a tester, then Pierce, 2026-12-26: belts
+  // had no limit, so splitting a line or laying a second belt never did
+  // anything). Kinds are limited apart: a belt carrying coal and coke has
+  // the full figure for each. The limit is the packed belt's own rate,
+  // raised where one strong producer alone would outrun it: an MK2 Coal
+  // Mine digs 4-5.5 coal/s and was always meant to feed one line of about
+  // seven generators; an MK2 Sulfur Mine digs 2/s. So one producer always
+  // fits on one belt with room over, and it is trunks shared by several
+  // that run full. Every hand-off along a belt asks allow() first (BeltShare
+  // .cap does for the pulling machines; mines, bins and coke ovens that push
+  // ask it themselves), and moved() books what went. While a tile is over
+  // its limit, its lanes share it max-min fair by what each wanted the tick
+  // before, so a machine that wants little gets all of it and the rest is
+  // split evenly; while it isn't, a lane takes what is left. Derived each
+  // tick, nothing saved.
+  const LIMIT = { coal: 8, sulfur: 4, he3pellets: 1.2 };
+  function limit(kind) { return KIND[kind] ? (LIMIT[kind] ?? rate(kind)) : Infinity; }
+  const _load = new Map();   // tile key -> { kind: { tick, used, cur, prev, L } }
+  const _full = new Map();   // tile key -> game time it last held a lane back
+  const FULL_SHOW = 2;       // game-seconds a held-back tile counts as full
+  let _tk = -1, _tkT = 0, _tkDt = 0.1;
+  // This sim tick's id, and how many game-seconds a tick is (_tkDt): read
+  // off the game clock between the first asks of two ticks, so fast forward
+  // gets its bigger steps.
+  function _tick() {
+    const id = typeof SIM_TICK_ID !== 'undefined' ? SIM_TICK_ID : 0;
+    if (id === _tk) return id;
+    const now = _gameNow(), n = id - _tk;
+    if (_tk >= 0 && n > 0 && n < 50 && now > _tkT) _tkDt = Math.min(1, (now - _tkT) / n);
+    _tk = id; _tkT = now;
+    return id;
+  }
+  function _rec(k, kind, id) {
+    let t = _load.get(k);
+    if (!t) _load.set(k, t = {});
+    let r = t[kind];
+    if (!r) r = t[kind] = { tick: id, used: 0, cur: new Map(), prev: new Map(), L: -1, cap: 0, busy: 0 };
+    if (r.tick !== id) {
+      // busy: how full the tile has run lately, its share of the allowance
+      // used, averaged over about a second of ticks (untouched ticks count 0).
+      const gap = id - r.tick;
+      r.busy = (r.busy * 0.9 + 0.1 * (r.cap > 0 ? Math.min(1, r.used / r.cap) : 0)) * Math.pow(0.9, Math.min(50, Math.max(0, gap - 1)));
+      const old = r.prev;
+      old.clear();
+      if (gap === 1) { r.prev = r.cur; r.cur = old; } else r.cur.clear();
+      r.tick = id; r.used = 0; r.L = -1;
+    }
+    return r;
+  }
+  // The most one lane may take of a tile over its limit: the level where
+  // last tick's wants, each capped at it, add up to the allowance.
+  function _level(r, capT) {
+    if (r.L >= 0) return r.L;
+    let sum = 0;
+    for (const w of r.prev.values()) sum += w;
+    if (sum <= capT) return (r.L = Infinity);
+    const ws = [...r.prev.values()].sort((a, b) => a - b);
+    let left = capT, n = ws.length;
+    for (const w of ws) {
+      if (w > left / n) break;
+      left -= w; n--;
+    }
+    return (r.L = left / Math.max(1, n));
+  }
+  // How much of `kind` may go from src to dst along their belt this tick,
+  // `want` being what dst is after and src has. Infinity with no belt
+  // between them.
+  function allow(src, dst, kind, want) {
+    if (!(want > 0) || !src || !dst || src === dst || !KIND[kind]) return Infinity;
+    const lane = _lane(src, dst, kind);
+    if (!lane) return Infinity;
+    if (!lane.keys) route(src, dst, kind);
+    if (!lane.keys) return Infinity;
+    const id = _tick(), capT = limit(kind) * _tkDt;
+    let a = Infinity;
+    for (const k of lane.keys) {
+      const r = _rec(k, kind, id);
+      r.cap = capT;
+      r.cur.set(lane, (r.cur.get(lane) || 0) + want);
+      const t = Math.min(capT - r.used, _level(r, capT));
+      // Full: it held a lane back and has been running near its limit (one
+      // batch bigger than a tick's allowance on a quiet belt isn't).
+      if (t < want - 1e-9 && r.busy > 0.8) _full.set(k, _gameNow());
+      if (t < a) a = t;
+    }
+    return Math.max(0, a);
+  }
+  // True while this belt tile has been holding a line back: it carries all
+  // it can of something.
+  function tileFull(c, r) {
+    const t = _full.get(key(c, r));
+    return t !== undefined && _gameNow() - t >= 0 && _gameNow() - t < FULL_SHOW;
+  }
+  // [{ kind, rate, limit, full }] of what rides this belt tile: each lane
+  // through it at what its source has really been sending its taker lately
+  // (FlowMeter), for the belt's info panel.
+  function tileLoad(c, r) {
+    const k = key(c, r), by = {};
+    for (const lane of _lanes.values()) {
+      if (lane.dead || !lane.keys || !lane.keys.includes(k)) continue;
+      let rt = 0;
+      if (typeof FlowMeter !== 'undefined') {
+        const f = FlowMeter.outOf(lane.src).find(x => x.kind === lane.kind);
+        const l = f && f.links.find(x => x.ent === lane.dst);
+        if (l) rt = l.rate;
+      }
+      by[lane.kind] = (by[lane.kind] || 0) + rt;
+    }
+    const full = tileFull(c, r);
+    return Object.keys(by).map(kind => ({ kind, rate: by[kind], limit: limit(kind), full })).sort((a, b) => b.rate - a.rate);
   }
 
   // What has really been riding this belt tile lately: { kind, ago } or null.
@@ -1731,7 +1882,7 @@ const BeltCargo = (() => {
     return { kind: s.kind, ago: _simTime - s.t };
   }
 
-  return { KIND, SPEED, rate, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir, tileFlow, flowWanted, renderFlow,
+  return { KIND, SPEED, rate, limit, allow, tileFull, tileLoad, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir, tileFlow, flowWanted, renderFlow,
            srcPorts: _srcPorts, dstPorts: _dstPorts, srcKinds: _srcKinds,   // a building's OUT / IN stubs and what it ships (the belt's info panel)
            _debug: { tiles: _tiles, lanes: _lanes, srcPorts: _srcPorts, dstPorts: _dstPorts, faceDir: _faceDir, inRate: _inRate, taking: _taking, prime: _prime } };
 })();
