@@ -438,6 +438,16 @@ const SolidStorageSystem = (() => {
     e._outRate = (e._outRate || 0) + (((e._outThisTick || 0) / dt) - (e._outRate || 0)) * k;
   }
 
-  return { CAPACITY, OUT_RATE, online, ports, isIn, isOut, space, deposit, resetTickFlags, tick,
+  // Units a second really leaving the bin: the larger of its own tally and
+  // what FlowMeter saw it hand over. Some consumers take from a bin without
+  // touching _outThisTick (a Graphitization Furnace drawing coke read
+  // "Going Out 0.0" while FlowMeter had it delivering 0.56/s).
+  function sentRate(e) {
+    let met = 0;
+    if (typeof FlowMeter !== 'undefined') for (const f of FlowMeter.outOf(e)) met += f.total;
+    return Math.max(e._outRate || 0, met);
+  }
+
+  return { CAPACITY, OUT_RATE, online, ports, isIn, isOut, space, deposit, resetTickFlags, tick, sentRate,
            isSourceOf, drawFrom, remarkOutBelts, label: (k) => LABELS[k] || null, KINDS, reserveOf };
 })();

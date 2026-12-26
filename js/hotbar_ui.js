@@ -470,16 +470,29 @@ const HOTBAR_CATEGORIES = [
       ['Solar',            [T.SOLAR, T.SOLAR2, T.SOLAR3]],
       ['Wind',             [T.WIND, T.WIND2, T.WIND3]],
       ['Geothermal',       [T.GEOWELL, T.GEOTURBINE]],
-      ['Coal',             [T.COALMINE, T.COALMINE2, T.COALGENERATOR, T.COKEOVEN, T.GRAPHITEFURNACE]],
-      ['Water',            [T.WATEREXTRACTOR]],
-      ['Oil',              [T.PUMPJACK, T.PUMPJACK2, T.REFINERY, T.FUELGEN]],
+      ['Coal',             [T.COALGENERATOR]],
+      ['Oil',              [T.FUELGEN]],
       ['Hydro',            [T.HYDROGENERATOR, T.DAM, T.HYDROTURBINE, T.SHAFT]],
-      ['Nuclear',          [T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.CHEMICALPLANT, T.FUELPLANT, T.NUCLEARREACTOR, T.COOLINGTOWER, T.STEAMTURBINE, T.STEAMTURBINE2, T.SPENTFUELPOOL]],
-      ['Advanced Nuclear', [T.REPROCESSOR, T.MOXPLANT, T.ADVREACTOR, T.COOLINGTOWER2]],
-      ['Fusion',           [T.ELECTROLYZER, T.LITHIUMMINE, T.LITHIUMPROCESSPLANT, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.TRITIUMBREEDER, T.FUSIONFUELPLANT, T.HELIUMWELL, T.HELIUMWELL2, T.CRYOPLANT, T.HULKINGFUSIONREACTOR]],
-      ['Advanced Fusion',  [T.HE3SEPARATOR, T.ADVFUSIONREACTOR, T.MHDRING]],
-      ['Field Core',       [T.RAREEARTHMINE, T.LEACHPLANT, T.SCMILL, T.COREWORKS]],
-      ['Storage',          [T.SOLIDSTORAGE, T.OILSTORAGE, T.GASSTORAGE]],
+      ['Nuclear',          [T.NUCLEARREACTOR, T.COOLINGTOWER, T.STEAMTURBINE, T.STEAMTURBINE2]],
+      ['Advanced Nuclear', [T.ADVREACTOR, T.COOLINGTOWER2]],
+      ['Fusion',           [T.HULKINGFUSIONREACTOR]],
+      ['Advanced Fusion',  [T.ADVFUSIONREACTOR, T.MHDRING]],
+    ]),
+  },
+  {
+    // What digs, pumps, refines and stores the fuels and materials, apart
+    // from the plants that make power (a tester, 2026-12-26: mines and
+    // storage in Generation made little sense and would crowd it late on).
+    id:    'resources',
+    label: 'Resources',
+    groups: _hotbarGroups([
+      ['Coal',          [T.COALMINE, T.COALMINE2, T.COKEOVEN, T.GRAPHITEFURNACE]],
+      ['Water',         [T.WATEREXTRACTOR]],
+      ['Oil',           [T.PUMPJACK, T.PUMPJACK2, T.REFINERY]],
+      ['Nuclear Fuel',  [T.URANIUMMINE, T.SULFURMINE, T.SULFURMINE2, T.CHEMICALPLANT, T.FUELPLANT, T.SPENTFUELPOOL, T.REPROCESSOR, T.MOXPLANT]],
+      ['Fusion Fuel',   [T.ELECTROLYZER, T.LITHIUMMINE, T.LITHIUMPROCESSPLANT, T.ATMOSCOLLECTOR, T.HABERBOSCH, T.WASHTOWER, T.TRITIUMBREEDER, T.FUSIONFUELPLANT, T.HELIUMWELL, T.HELIUMWELL2, T.CRYOPLANT, T.HE3SEPARATOR]],
+      ['Field Core',    [T.RAREEARTHMINE, T.LEACHPLANT, T.SCMILL, T.COREWORKS]],
+      ['Storage',       [T.SOLIDSTORAGE, T.OILSTORAGE, T.GASSTORAGE]],
     ]),
   },
   {

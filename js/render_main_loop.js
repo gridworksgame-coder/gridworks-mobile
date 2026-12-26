@@ -3415,6 +3415,9 @@ RenderSystem.render = function (t, inputState) {
       BeltCargo.render(t);
       // Pipes crossing over belts, on top of the cargo passing under them.
       if (typeof renderPipesOverBelts === 'function') renderPipesOverBelts(t);
+      // Arrows for the way goods really run, while a belt tool or a belt's or
+      // Storage Container's panel is in use (belt_cargo_system.js).
+      if (BeltCargo.renderFlow) BeltCargo.renderFlow(ctx, cStart, cEnd, rStart, rEnd, t);
 
       if (typeof ContractSystem !== 'undefined') ContractSystem.renderGrade(ctx);
       if (typeof ScenarioSystem !== 'undefined' && ScenarioSystem.renderGrade) ScenarioSystem.renderGrade(ctx);   // a scenario's own climate

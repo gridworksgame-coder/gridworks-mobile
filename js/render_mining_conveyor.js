@@ -646,6 +646,16 @@ function _conveyorLayout(e, t, full = true) {
         idc = dc; idr = dr;
       });
     }
+    // Where goods really run over this tile (BeltCargo's routes) beats the
+    // guess above, when they run one way only: the cleats then move the way
+    // the items do. Two ways (a stretch two producers share) keeps the guess.
+    if (typeof BeltCargo !== 'undefined' && BeltCargo.tileFlow) {
+      const fl = BeltCargo.tileFlow(e.col, e.row);
+      if (fl.length === 1) {
+        const i = dirs.findIndex(([dc, dr]) => dc === fl[0][0] && dr === fl[0][1]);
+        if (i >= 0 && connected[i]) { pdc = fl[0][0]; pdr = fl[0][1]; }
+      }
+    }
     return { connected, pdc, pdr, full: true };
 }
 

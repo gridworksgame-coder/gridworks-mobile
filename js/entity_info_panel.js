@@ -4478,7 +4478,7 @@ const EntityInfoPanel = (() => {
       const frac   = cap > 0 ? stored / cap : 0;
       const pct    = Math.round(frac * 100);
       const online = SolidStorageSystem.online(e);
-      const inR    = e._inRate  || 0, outR = e._outRate || 0;
+      const inR    = e._inRate  || 0, outR = SolidStorageSystem.sentRate ? SolidStorageSystem.sentRate(e) : (e._outRate || 0);
       const kind   = e._solidType
         ? (SolidStorageSystem.label(e._solidType) || e._solidType[0].toUpperCase() + e._solidType.slice(1))
           + (e._solidType === 'pellets' ? (e._pelletMode === 'dhe3' ? ' (D-He3)' : ' (D-T)') : '')
@@ -4494,12 +4494,20 @@ const EntityInfoPanel = (() => {
         bar(frac, '#d09040'),
         row('Fill Level',   `${pct}%`, pct >= 99 ? 'bad' : pct > 60 ? 'neutral' : 'good'),
         ...(() => { const hz = typeof LightningDamageSystem !== 'undefined' && LightningDamageSystem.hazardOf(e); return hz ? [row('Explosion Risk', `${hz.what}: levels ~${Math.round(hz.radius)} tiles if struck or burned`, 'bad')] : []; })(),
-        row('Coming In',    `${inR.toFixed(1)} units/s`, inR > 0.05 ? 'good' : 'dim'),
-        row('Going Out',    `${outR.toFixed(1)} units/s (max ${SolidStorageSystem.OUT_RATE})`, outR > 0.05 ? 'good' : 'dim'),
+        // Two places under 1/s: a bin feeding a reactor sends ~0.04/s, which
+        // read as "0.0" and looked stopped.
+        row('Coming In',    `${inR.toFixed(inR < 1 ? 2 : 1)} units/s`, inR > 0.005 ? 'good' : 'dim'),
+        row('Going Out',    `${outR.toFixed(outR < 1 ? 2 : 1)} units/s (max ${SolidStorageSystem.OUT_RATE})`, outR > 0.005 ? 'good' : 'dim'),
         row('OUT Belt',     e._outLinked ? (e._solidType === 'coal' || !e._solidType ? 'Feeding generators' : 'Belt connected') : 'Not connected', e._outLinked ? 'good' : 'dim'),
+        // A bin only sends what the machines on its OUT belt take, so a
+        // stopped output is them being full, not the bin broken (a tester
+        // took it for a bug, 2026-12-26).
+        ...(e._outLinked && stored > 0.5 && outR < 0.005 && online && !e._draining
+          ? [row('Output Idle', 'Nothing on its OUT belt needs more right now (full, or not running). It sends again as soon as they do', 'neutral')] : []),
         ...(outR > inR + 0.5 && stored > 0 ? [row('Runs Dry In', `~${Math.ceil(stored / (outR - inR))}s`, 'neutral')] : []),
       );
       section(
+        row('Output Rule',  'Sends only what the machines on its OUT belt use; it never pushes stock onto a line that needs none', 'dim'),
         row('Power Draw',   'None: no grid connection needed'),
         row('Upkeep',       `$${EntityDefs[T.SOLIDSTORAGE].upkeep}/s`),
       );
@@ -4919,6 +4927,13 @@ const EntityInfoPanel = (() => {
       section(
         row('Carrying',  hasLine ? material : withRate(material, e._flowRate)),
         ...feed,
+        // Belts never hold a line back (the sim's hand-offs take at least
+        // twice what the line needs), so one belt is always enough; and they
+        // run from feeder to taker, not the way they were dragged.
+        ...(e._udgBelt ? [] : [
+          row('Capacity',  'No limit: one belt carries its line\'s whole supply', 'dim'),
+          row('Direction', 'From what feeds it to what takes from it, whichever way it was laid. Arrows on the belts show the way while this panel is open', 'dim'),
+        ]),
         ...(e._udgBelt ? [
           row('Axis',    e._udgAxis === 'v' ? 'Vertical ▮ (hover + R to rotate)' : 'Horizontal ▬ (hover + R to rotate)', 'dim'),
           row('Tunnel',  (udgBeltPartner(e.col, e.row, e._udgAxis === 'v' ? 0 : 1, e._udgAxis === 'v' ? 1 : 0, e._udgAxis)

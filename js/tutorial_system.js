@@ -892,6 +892,50 @@ const TutorialSystem = (() => {
       ],
     },
     {
+      // How belts behave, once a few are down (tester feedback, 2026-12-26:
+      // dragged belts "went the opposite way", a fork didn't split, belts
+      // seemed to have no limit). Fires once for old saves with belts too.
+      id: 'belt_rules',
+      title: 'How Belts Work',
+      trigger: () => EntityRegistry.getByType(T.CONVEYOR).size >= 4,
+      steps: [
+        {
+          text: "Belts carry goods from whatever feeds them to whatever takes from them, by the shortest belt. Which way you drag one doesn't matter.\n\nPick a belt tool to see arrows for the way goods really run.",
+          more: "Belts carry goods from whatever feeds them (a mine, a plant, a Storage Container's OUT stub) to whatever takes from them (a machine's IN stub), by the shortest way along the belt. Which way you drag a belt doesn't matter.\n\nPick a belt tool, or open a belt or a Storage Container, to see arrows on the belts: amber where goods are moving, grey where a route is laid but nothing is being sent, a small ring where a belt leads nowhere that takes its cargo.\n\nA fork shares goods out on its own; click it to set Priority or Ratio. A belt has no speed limit, so one belt carries everything its line makes and a second lane adds nothing. A belt's panel shows its line's supply and how many machines it can feed.",
+          subject: [T.CONVEYOR],
+          manual: true,
+        },
+      ],
+    },
+    {
+      // A Storage Container's output standing still with stock in it: the
+      // machines on its OUT belt are full. Shown once, after 20 game-seconds.
+      id: 'bin_idle',
+      title: 'Storage Holds Its Stock',
+      trigger: (() => {
+        const since = new WeakMap();
+        return () => {
+          const now = typeof DayNight !== 'undefined' ? DayNight.getElapsed() : 0;
+          for (const b of EntityRegistry.getByType(T.SOLIDSTORAGE)) {
+            if (b._outLinked && (b._stored || 0) >= 20 && SolidStorageSystem.sentRate(b) < 0.005 && !b._draining && SolidStorageSystem.online(b)) {
+              const s = since.get(b);
+              if (s === undefined) since.set(b, now);
+              else if (now - s >= 20) return true;
+            } else since.delete(b);
+          }
+          return false;
+        };
+      })(),
+      steps: [
+        {
+          text: "A Storage Container has stopped sending. That's normal: it only sends what the machines on its OUT belt use, and right now they are full.\n\nIt starts again as soon as they need more.",
+          more: "A Storage Container has stopped sending, with stock still in it. That's normal: a container only sends what the machines on its OUT belt actually use, and never pushes goods onto a line that needs none.\n\nRight now everything on its OUT belt is full or not running. As soon as one of them needs more, the container sends again.\n\nOpen the container to see Coming In and Going Out; its panel says when the output is idle.",
+          subject: [T.SOLIDSTORAGE],
+          manual: true,
+        },
+      ],
+    },
+    {
       id: 'coal',
       title: 'Scaling Up',
       trigger: () => Progression.isReady(T.COALGENERATOR) || Progression.isUnlocked(T.COALGENERATOR),

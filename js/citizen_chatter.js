@@ -786,7 +786,7 @@ const CitizenChatter = (() => {
     const cat = _catOf.get(t), id = String(t);
     const skip = ['WIRE', 'POLE', 'POWERTOWER', 'HVPYLON', 'PROTECTOR', 'TRUCK', 'HAULER', 'ROAD', 'BRIDGE', 'PATHTOOL', 'FISHINGPOLE', 'DRONECHARGER'];
     if (skip.some(n => T[n] !== undefined && t === T[n])) return null;
-    if (cat === 'generation') {
+    if (cat === 'generation' || cat === 'resources') {
       if (/fusion|tokamak/.test(id)) return 'fusion';
       if (/nuclear|reactor|uranium|mox/.test(id)) return 'nuclear';
       if (/coal|oil|gas|diesel|biofuel|coke|refin|pumpjack/.test(id)) return 'dirty';

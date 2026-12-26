@@ -1592,6 +1592,124 @@ const BeltCargo = (() => {
     return out;
   }
 
+  // ── Flow map and overlay ─────────────────────────────────────────
+  // A belt has no direction of its own: goods run from whatever feeds the
+  // network to whatever takes from it, by the shortest belt route (_lane),
+  // whichever way the belt was dragged. A tester (2026-12-26) dragged belts
+  // one way, saw them run the other, and a fork that never split. So: the
+  // way goods really go over each tile, from the routes items follow.
+  // Per tile key, bits: 1 << d for a route that moved goods in the last
+  // FLOW_LIVE game-seconds, 16 << d for one that is laid but idle (its
+  // machine is full, nothing down a bin's line needs it). d indexes D4.
+  const FLOW_LIVE = 6;
+  const FLOW_TTL  = 500;          // ms the map is reused
+  let _flowAt = -1e9;
+  const _flow = new Map();
+  const _dirIx = (dc, dr) => dc > 0 ? 0 : dc < 0 ? 1 : dr > 0 ? 2 : dr < 0 ? 3 : -1;
+  function _flowMap() {
+    const now = performance.now();
+    if (now - _flowAt < FLOW_TTL) return _flow;
+    _flowAt = now;
+    _flow.clear();
+    for (const lane of _lanes.values()) {
+      if (!_alive(lane.src) || !_alive(lane.dst)) continue;
+      const path = route(lane.src, lane.dst, lane.kind);   // re-walks a stale lane; null if the belt was cut
+      if (!path || lane.dead || path.length < 1) continue;
+      const live = _simTime - (lane.lastT ?? -1e9) <= FLOW_LIVE;
+      let pc = null, pr = null;
+      for (let i = 0; i <= path.length; i++) {
+        let c, r;
+        if (i < path.length) { const s = path[i], j = s.indexOf(','); c = +s.slice(0, j); r = +s.slice(j + 1); }
+        if (pc !== null) {
+          // The last tile points into the machine it feeds.
+          const d = i < path.length ? _dirIx(Math.sign(c - pc), Math.sign(r - pr))
+                                    : (lane.outD ? _dirIx(lane.outD[0], lane.outD[1]) : -1);
+          if (d >= 0) { const k = key(pc, pr); _flow.set(k, (_flow.get(k) || 0) | ((live ? 1 : 16) << d)); }
+        }
+        pc = c; pr = r;
+      }
+    }
+    return _flow;
+  }
+  // The live directions goods run over belt tile (c, r), as [dc, dr] pairs
+  // (empty when nothing is moving over it). ConveyorLayout runs the cleats
+  // by this when there is exactly one.
+  function tileFlow(c, r) {
+    const b = _flowMap().get(key(c, r)) || 0, out = [];
+    for (let d = 0; d < 4; d++) if (b & (1 << d)) out.push(D4[d]);
+    return out;
+  }
+  // Shown while a belt tool is in hand, or a belt's or a Storage Container's
+  // panel is open.
+  function flowWanted() {
+    const tool = typeof InputManager !== 'undefined' && InputManager.state && InputManager.state.selectedTool;
+    if (tool === T.CONVEYOR || tool === T.UNDERGNDCONVEYOR || tool === T.CONVEYORSPLITTER) return true;
+    if (typeof EntityInfoPanel !== 'undefined' && EntityInfoPanel.isOpen && EntityInfoPanel.isOpen()) {
+      const e = EntityInfoPanel.target;
+      if (e && (e.type === T.CONVEYOR || e.type === T.SOLIDSTORAGE)) return true;
+    }
+    return false;
+  }
+  // Arrows over the belt tiles in view: soft amber where goods are moving, grey
+  // where a route is laid but nothing is being sent. Tiles no route crosses
+  // get a small grey ring (a branch that leads to nothing that takes it).
+  function renderFlow(g, cStart, cEnd, rStart, rEnd, t) {
+    if (!flowWanted()) return;
+    const map = _flowMap();
+    const z = typeof Camera !== 'undefined' ? Camera.zoom : 1;
+    const lw = Math.max(1.1, 1.5 / z);
+    // Zoomed out an arrow a fifth of a tile is a speck: grow them, and draw
+    // only every third tile of a run so they don't merge into a line.
+    const grow = Math.min(2.4, Math.max(1, 0.8 / z));
+    const step = z < 0.6 ? 3 : 1;
+    const live = [], idle = [], none = [];
+    for (let r = rStart; r <= rEnd; r++) for (let c = cStart; c <= cEnd; c++) {
+      const b = _beltAt(c, r);
+      if (!b || b._udgBelt && GridManager.getEntity(c, r) !== b) continue;
+      const bits = map.get(key(c, r)) || 0;
+      if (step > 1 && (c + r) % step) continue;
+      if (!bits) { none.push(c, r); continue; }
+      const n = ((bits | (bits >> 4)) & 15).toString(2).replace(/0/g, '').length;
+      for (let d = 0; d < 4; d++) {
+        const on = bits & (1 << d), off = !on && (bits & (16 << d));
+        if (on || off) (on ? live : idle).push(c, r, d, n);
+      }
+    }
+    if (!live.length && !idle.length && !none.length) return;
+    g.save();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const head = (list, fill, stroke) => {
+      g.beginPath();
+      for (let i = 0; i < list.length; i += 4) {
+        const [dc, dr] = D4[list[i + 2]];
+        const s = TILE * (list[i + 3] > 1 ? 0.11 : 0.14) * grow;
+        // Several ways out of a tile: each arrow sits toward its own side.
+        const off = list[i + 3] > 1 ? TILE * 0.2 * Math.min(grow, 1.6) : 0;
+        const cx = list[i] * TILE + TILE / 2 + dc * off, cy = list[i + 1] * TILE + TILE / 2 + dr * off;
+        const px = -dr, py = dc;   // across the arrow
+        g.moveTo(cx + dc * s, cy + dr * s);
+        g.lineTo(cx - dc * s * 0.6 + px * s * 0.9, cy - dr * s * 0.6 + py * s * 0.9);
+        g.lineTo(cx - dc * s * 0.15, cy - dr * s * 0.15);
+        g.lineTo(cx - dc * s * 0.6 - px * s * 0.9, cy - dr * s * 0.6 - py * s * 0.9);
+        g.closePath();
+      }
+      g.lineWidth = lw; g.strokeStyle = stroke; g.stroke();
+      g.fillStyle = fill; g.fill();
+    };
+    // Kept quiet (Pierce, 2026-12-26: "a bit more lowkey"): small, see-through, no pulse.
+    if (idle.length) head(idle, 'rgba(160,166,176,0.45)', 'rgba(0,0,0,0.3)');
+    if (live.length) head(live, 'rgba(232,176,92,0.62)', 'rgba(30,16,0,0.4)');
+    if (none.length) {
+      g.beginPath();
+      for (let i = 0; i < none.length; i += 2) {
+        const cx = none[i] * TILE + TILE / 2, cy = none[i + 1] * TILE + TILE / 2;
+        const rr = TILE * 0.09 * grow; g.moveTo(cx + rr, cy); g.arc(cx, cy, rr, 0, Math.PI * 2);
+      }
+      g.lineWidth = lw * 0.8; g.strokeStyle = 'rgba(150,156,164,0.4)'; g.stroke();
+    }
+    g.restore();
+  }
+
   // What a belt can physically carry of `kind`, units per game-second:
   // items packed nose to tail (gap apart) moving at SPEED. The sim uses it to
   // keep a hand-off from emptying a whole buffer in one tick (a mine's
@@ -1613,7 +1731,7 @@ const BeltCargo = (() => {
     return { kind: s.kind, ago: _simTime - s.t };
   }
 
-  return { KIND, SPEED, rate, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir,
+  return { KIND, SPEED, rate, route, moved, produced, reach, movedFromBins, snapshot, update, render, prepare, drawUpTo, clear, stats, serialise, loadState, kindAt, sinceOut, flowDir, tileFlow, flowWanted, renderFlow,
            srcPorts: _srcPorts, dstPorts: _dstPorts, srcKinds: _srcKinds,   // a building's OUT / IN stubs and what it ships (the belt's info panel)
            _debug: { tiles: _tiles, lanes: _lanes, srcPorts: _srcPorts, dstPorts: _dstPorts, faceDir: _faceDir, inRate: _inRate, taking: _taking, prime: _prime } };
 })();
